@@ -224,16 +224,17 @@ owner: ops-lead
 ---
 
 ### Phase 3：Semantic CI 门禁与知识自消化闭环（预计 1 天）
-- **实现文件**：`src/ci.mjs`（知识轨部分）+ 知识消化入口（`src/sleep.mjs` Stage 1）+ 闭环演示数据与验证脚本 `eval/phase3-knowledge-ci.mjs`。
+- **实现文件**：`src/ci.mjs`（知识轨 Semantic CI）+ `src/sleep.mjs`（Stage 1 知识消化入口）+ 单元测试 `test/phase3-knowledge-ci.test.mjs` + 闭环验证与基线对比脚本 `eval/phase3-knowledge-ci.mjs`。
 - **交付内容**：
-  1. `Knowledge PR` 生命周期：新文档或审批通过的用户纠错写入 `pr/kb-<id>` 分支；
-  2. **Semantic CI 知识门禁**：
-     - 静态检查：Frontmatter 合法性 + 同 `rule_key`/同项目潜在冲突检测；
-     - 爆炸半径靶向回归：复用并整合 Phase 0 胜出的 **引用原文扩展 BM25 + `gaps.json` 缺口监听匹配 + 影响排序**，在预算内仅复核受影响历史回答（含唤醒旧拒答）并核查邻近稳定项；
-     - 生成结构化 **PR Diff & Impact Report**（更新项、唤醒项、稳定保持项、冲突阻断项）；
-  3. 绿灯自动 `git merge` 并标记唤醒的 `gaps.json` 条目；存在未决冲突时自动阻断合并并输出 `@Owner` 确认单；验证 `git revert` 后问答立刻回退。
+  1. `Knowledge PR` 生命周期（`src/sleep.mjs`）：`createKnowledgePR` 将新文档或审批通过的纠错写入 `pr/kb-<id>` 分支；`digestKnowledgePR` 跑门禁，绿灯自动 `--no-ff` 合入并标记唤醒的 `logs/gaps.json` 条目为 `resolved`，红灯阻断合并并保留 `@Owner` 确认单；
+  2. **Semantic CI 知识门禁（`src/ci.mjs`，零冗余复用 `store.mjs` 与 `awake.mjs`）**：
+     - 轻量静态检查 + 冲突拦截：复用 `store.readDoc` 做必要字段检查，直接复用 `store.mountKnowledge().conflicts` 检测同层同生效期 `rule_key` 冲突（命中即零 LLM 短路阻断并生成 `@Owner` 确认单）；
+     - 精确挂载 Diff + 爆炸半径靶向回归：先按 `(project, role, asOf)` 比对 `main` 与 PR 分支的挂载视图（零挂载变化的邻近项目/角色/草案直接 0 Token 排除）；对挂载发生变化的去重历史问答（统一合并 `traces.jsonl` 与未决 `gaps.json`），复用 `awake.searchDocs` 做引用原文扩展 BM25 初筛 + 1 次 LLM 影响排序（识别无引用关联、旧 `GAP` 唤醒与独立凭证保底稳态项），在 `ci_review_budget` 内调用 `awake.ask(..., { record: false })` 独立复答并识别语义冲突；
+     - 生成结构化 **PR Diff & Impact Report**（更新项 `updated`、唤醒项 `awakened`、稳定保持项 `preserved`、零开销排除项 `unaffected_count`、冲突阻断与 `@Owner` 确认单）；
+  3. 完整闭环验证：绿灯合入后复答立即生效，冲突 PR 被精准阻断，`git revert` 后回答与引用立刻回退。
 - **验收门禁**：
-  - 在多项目样例库（1 份公司通用政策 + 2 个并行项目 Alder/Birch + 草案 + 财务例外 + 1 条无引用旧拒答 + 1 条受独立凭证保底的稳态问答）上，完整跑通 **接入 → 问答 → 反馈/更新 → Knowledge PR CI 报告 → Merge → 复答变化 → 一键 Revert 还原**，验证受影响项更新、旧拒答唤醒、邻近项目与凭证保底项 **0 误改**。
+  - 单元测试 `test/phase3-knowledge-ci.test.mjs` 确定性覆盖静态冲突阻断、挂载零开销隔离、旧拒答唤醒、独立凭证稳态保底、合入与 `git revert` 回滚；
+  - 实测脚本 `eval/phase3-knowledge-ci.mjs` 在多项目样例库（公司通用政策 + 并行项目 Alder/Birch + 草案 + 财务例外 + 无显式引用更新 + 无引用旧拒答 + 独立凭证保底稳态问答）上真实调用 DeepSeek，跑通 **接入 → 问答 → Knowledge PR CI 报告（对比沿引用传播 / 全量重答 / Semantic CI）→ Merge → 复答变化 → 一键 Revert 还原 + 冲突 PR 阻断**，验证受影响项更新、旧拒答唤醒、邻近项目与凭证保底项 **0 误改**。
 - **Commit 节点**：`Phase 3: 实现 Knowledge PR 语义 CI 门禁、爆炸半径回归与一键回退闭环`
 
 ---

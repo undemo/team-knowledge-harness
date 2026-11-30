@@ -74,7 +74,7 @@ export async function completeWithPi(systemPrompt, userPrompt) {
   return { text, tokens: last.usage?.totalTokens ?? 0 };
 }
 
-function parseJson(text) {
+export function parseJson(text) {
   return JSON.parse(text.trim().replace(/^```(?:json)?\s*|\s*```$/g, ''));
 }
 
@@ -199,10 +199,11 @@ export async function readAndAnswer({
   }
 
   const retrievedIds = shown.map((d) => d.id);
+  const state = parsed.state || 'RESOLVED';
   return {
-    state: parsed.state || 'RESOLVED',
+    state,
     answer: parsed.answer ?? '',
-    citations: collectCitations(parsed, retrievedIds),
+    citations: state === 'GAP' ? [] : collectCitations(parsed, retrievedIds),
     missing_premise: parsed.missing_premise ?? null,
     followup: parsed.followup ?? null,
     retrieved_doc_ids: retrievedIds,
@@ -277,6 +278,7 @@ export async function ask(store, {
   asOf = new Date().toISOString().slice(0, 10),
   userId = 'anonymous',
   sessionId = 'default',
+  record = true,
   complete = completeWithPi,
 }) {
   const mounted = store.mountKnowledge({ project, role, asOf });
@@ -317,7 +319,7 @@ export async function ask(store, {
         tokens: 0,
         calls: 0,
       };
-      appendTrace(store.root, trace);
+      if (record) appendTrace(store.root, trace);
       return trace;
     }
   }
@@ -353,17 +355,18 @@ export async function ask(store, {
     mounted_doc_ids: mounted.docs.map((d) => d.id),
     ...res,
   };
-  appendTrace(store.root, trace);
-
-  if (trace.state === 'GAP') {
-    recordGap(store.root, {
-      project,
-      role,
-      question,
-      missing_premise: trace.missing_premise,
-      followup: trace.followup,
-      userId,
-    });
+  if (record) {
+    appendTrace(store.root, trace);
+    if (trace.state === 'GAP') {
+      recordGap(store.root, {
+        project,
+        role,
+        question,
+        missing_premise: trace.missing_premise,
+        followup: trace.followup,
+        userId,
+      });
+    }
   }
 
   return trace;

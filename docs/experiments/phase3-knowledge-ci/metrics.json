@@ -1,0 +1,138 @@
+{
+  "comparison": [
+    {
+      "method": "citation_only",
+      "reviewed": 1,
+      "impacted_recall": "1/3",
+      "non_cited_hit": "0/1",
+      "gap_awakened": "0/1",
+      "stable_mis_edits": "0/7",
+      "tokens": 839,
+      "vs_full_pct": "-88.1%"
+    },
+    {
+      "method": "full_reanswer",
+      "reviewed": 10,
+      "impacted_recall": "3/3",
+      "non_cited_hit": "1/1",
+      "gap_awakened": "1/1",
+      "stable_mis_edits": "0/7",
+      "tokens": 7028,
+      "vs_full_pct": "0.0%"
+    },
+    {
+      "method": "semantic_ci",
+      "reviewed": 3,
+      "impacted_recall": "3/3",
+      "non_cited_hit": "1/1",
+      "gap_awakened": "1/1",
+      "stable_mis_edits": "0/7",
+      "tokens": 5247,
+      "vs_full_pct": "-25.3%"
+    }
+  ],
+  "pr1": {
+    "branch": "pr/kb-alder-q4-update",
+    "mergeCommit": "d11c436d26ba6efad69b46175ec343f597d195c3",
+    "revertCommit": "117976172061aa3f3911b81c50d8004d8757adc3",
+    "resolvedGapIds": [
+      "gap_f9440e13"
+    ],
+    "updated": [
+      {
+        "key": "q1_direct_seats",
+        "summary": "Self-approval seat limit increased from 18 to 27 under the new rule effective 2026-11-02.",
+        "citations": [
+          "alder-seats-v2",
+          "alder-orion-voucher"
+        ]
+      },
+      {
+        "key": "q2_indirect_coop",
+        "summary": "Q4 Addendum now allows an optional expedited Net-14 settlement with a 1.5% fee, superseding the previous no-expedited-option answer.",
+        "citations": [
+          "alder-coop-guide",
+          "alder-coop-addendum"
+        ]
+      }
+    ],
+    "awakened": [
+      {
+        "key": "q3_gap_yubikey",
+        "gap_id": "gap_f9440e13",
+        "citations": [
+          "alder-hw-stipend"
+        ]
+      }
+    ],
+    "preserved": [
+      {
+        "key": "q4_voucher_stable",
+        "reviewed": false,
+        "reason": "The Orion 30-seat guarantee is preserved by independent voucher EV-904 regardless of standard threshold changes."
+      },
+      {
+        "key": "q5_meal_stable",
+        "reviewed": false,
+        "reason": "The travel meal cap is unaffected by any of the added or removed documents."
+      },
+      {
+        "key": "q6_vpn_stable",
+        "reviewed": false,
+        "reason": "The SSO VPN staging requirement is unrelated to the seat, cooperative, or stipend changes."
+      },
+      {
+        "key": "q10_finance_seats",
+        "reviewed": false,
+        "reason": "The added cooperative settlement addendum and hardware key stipend do not affect the executive review seat cap or the independent Orion voucher."
+      }
+    ],
+    "unaffected_count": 3
+  },
+  "rollback_check": {
+    "after_merge_seats": {
+      "answer": "Under the current rule effective 2026-11-02, a team lead may self-approve Alder partner launches up to 27 seats; anything above 27 requires VP sign-off [alder-seats-v2]. Note the separate contractual exception: Partner Orion is guaranteed 30 launch seats regardless of the standard threshold [alder-orion-voucher].",
+      "citations": [
+        "alder-seats-v2",
+        "alder-orion-voucher"
+      ]
+    },
+    "after_revert_seats": {
+      "answer": "A team lead may self-approve Alder partner launches up to 18 seats; launches above 18 seats require VP sign-off [alder-seats-v1]. Note: Partner Orion has a separate contractual guarantee of 30 launch seats regardless of the standard threshold [alder-orion-voucher].",
+      "citations": [
+        "alder-seats-v1",
+        "alder-orion-voucher"
+      ]
+    },
+    "after_merge_gap": {
+      "state": "RESOLVED",
+      "answer": "Engineers may claim up to $75 reimbursement per year for YubiKey hardware security keys, effective 2026-11-02 [alder-hw-stipend].",
+      "citations": [
+        "alder-hw-stipend"
+      ]
+    },
+    "after_revert_gap": {
+      "state": "GAP"
+    }
+  },
+  "pr2_conflict_blocked": {
+    "branch": "pr/kb-alder-meal-conflict",
+    "status": "blocked",
+    "calls": 0,
+    "owner_confirmations": [
+      {
+        "kind": "structural",
+        "rule_key": "travel_meal_cap",
+        "doc_ids": [
+          "alder-meal-cap-a",
+          "alder-meal-cap-b"
+        ],
+        "owners": [
+          "ops-lead",
+          "travel-lead"
+        ],
+        "question": "Resolve conflicting active rules for \"travel_meal_cap\" (alder-meal-cap-a vs alder-meal-cap-b, effective 2026-11-01)."
+      }
+    ]
+  }
+}

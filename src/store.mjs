@@ -227,6 +227,16 @@ export function openWorkspace(dir) {
   const diff = (fromRef = 'HEAD', toRef) =>
     run(toRef ? ['diff', `${fromRef}..${toRef}`] : ['diff', fromRef]);
 
+  const changedFiles = (fromRef, toRef = 'HEAD') =>
+    run(['diff', '--name-status', `${fromRef}..${toRef}`])
+      .trim()
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => {
+        const [status, ...rest] = line.split('\t');
+        return { status: status[0], path: rest.at(-1) };
+      });
+
   const revertCommit = (hash) => {
     const parents = run(['rev-list', '--parents', '-n', '1', hash]).trim().split(/\s+/).slice(1);
     run(['revert', '--no-edit', ...(parents.length > 1 ? ['-m', '1'] : []), hash]);
@@ -310,7 +320,7 @@ export function openWorkspace(dir) {
 
   return {
     root, head, currentBranch, commit, checkout, createBranch, mergeBranch,
-    deleteBranch, diff, revertCommit, log,
+    deleteBranch, diff, changedFiles, revertCommit, log,
     writeDoc, readDoc, listProjects, mountKnowledge,
     readHarness, writeHarness, readScopedHarness,
   };
