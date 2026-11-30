@@ -1,0 +1,7 @@
+.tools/
+data/
+models/
+.env
+/results/
+.env.*
+.DS_Store

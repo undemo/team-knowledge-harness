@@ -1,0 +1,71 @@
+{
+  "documents": 511962,
+  "overall": {
+    "questions": 500,
+    "scored": 470,
+    "recall10": 0.4753486997635935,
+    "hit10": 0.5276595744680851
+  },
+  "byType": {
+    "basic": {
+      "questions": 175,
+      "scored": 175,
+      "recall10": 0.5657142857142857,
+      "hit10": 0.5657142857142857
+    },
+    "semantic": {
+      "questions": 125,
+      "scored": 125,
+      "recall10": 0.168,
+      "hit10": 0.168
+    },
+    "intra_document_reasoning": {
+      "questions": 40,
+      "scored": 40,
+      "recall10": 0.8,
+      "hit10": 0.8
+    },
+    "project_related": {
+      "questions": 40,
+      "scored": 40,
+      "recall10": 0.44618055555555547,
+      "hit10": 0.775
+    },
+    "constrained": {
+      "questions": 30,
+      "scored": 30,
+      "recall10": 0.5,
+      "hit10": 0.6
+    },
+    "conflicting_info": {
+      "questions": 20,
+      "scored": 20,
+      "recall10": 0.725,
+      "hit10": 0.85
+    },
+    "completeness": {
+      "questions": 20,
+      "scored": 20,
+      "recall10": 0.4033333333333333,
+      "hit10": 0.7
+    },
+    "miscellaneous": {
+      "questions": 20,
+      "scored": 20,
+      "recall10": 0.8,
+      "hit10": 0.8
+    },
+    "high_level": {
+      "questions": 10,
+      "scored": 0,
+      "recall10": null,
+      "hit10": null
+    },
+    "info_not_found": {
+      "questions": 20,
+      "scored": 0,
+      "recall10": null,
+      "hit10": null
+    }
+  }
+}
