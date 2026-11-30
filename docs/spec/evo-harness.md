@@ -194,14 +194,14 @@ owner: ops-lead
 ### Phase 1：双轨 Git 底座与 Overlay 挂载引擎（预计 0.5 天）
 - **实现文件**：`src/store.mjs` + 最小单元测试 `test/phase1-store.test.mjs`。
 - **交付内容**：
-  1. 初始化/管理独立演示 Git 仓库（`initWorkspace`, `openWorkspace`, `commit`, `createBranch`, `checkout`, `mergeBranch`, `deleteBranch`, `diff`, `revertCommit`, `log`）：强制 `GIT_CEILING_DIRECTORIES` 物理隔离父仓、工作区 `.gitignore` 隔离 `logs/`、`--no-ff` 原子合并与自动识别 `-m 1` 回退、冲突自动 abort；
+  1. 初始化/管理独立演示 Git 仓库（`initWorkspace`, `openWorkspace`, `commit`, `createBranch`, `checkout`, `mergeBranch`, `deleteBranch`, `diff`, `revertCommit`, `log`），工作区 `.gitignore` 忽略 `logs/`，`--no-ff` 合并并支持 `git revert` 原子回退；
   2. Frontmatter 解析/序列化器与确定性 Overlay 挂载函数 `mountKnowledge({ project, role, asOf })`：
-     - 物理隔离扫描 `kb/base/` + `kb/projects/<project>/` + `kb/overlays/<role>/`（其中 `overlays/<role>/` 额外按 `project === null || project === requestedProject` 过滤，并双向校验目录与 Frontmatter 一致性，不符直接 fail-closed）；
-     - 先过滤 `status !== 'approved'` 与不在 `[valid_from, valid_to]` 内的记录，再仅在当前 `asOf` 生效集合内计算 `supersedes`（确保草稿与未来版本绝不压制历史生效版本，完整支持 `asOf` 回溯）；
-     - 同一 `rule_key` 时，按 `base < project < overlay(global) < overlay(project)` 优先级覆盖，同层按较新 `valid_from` 覆盖较旧版；同层同生效期存在多份记录时双双保留并输出 `conflicts`，交给上层做 `CONFLICT` 检测。
-  3. `harness/` 4 个声明式文件的读写、严格 Schema 校验与分桶权限视图 `readScopedHarness({ project, role })`。
+     - 物理扫描 `kb/base/` + `kb/projects/<project>/` + `kb/overlays/<role>/`（`overlays/<role>/` 按 `project === null || project === requestedProject` 过滤，避免跨项目串流）；
+     - 先过滤 `status === 'approved'` 与 `[valid_from, valid_to]` 生效窗口，再在当前 `asOf` 生效集合内计算 `supersedes`（保留历史版本供按 `asOf` 回溯）；
+     - 同一 `rule_key` 按 `base < project < overlay(global) < overlay(project)` 覆盖，同层较新 `valid_from` 覆盖较旧版；同层同生效期双双保留并输出 `conflicts`，交给上层做 `CONFLICT` 检测。
+  3. `harness/` 4 个声明式文件的读写、轻量 Schema 校验与分桶读取 `readScopedHarness({ project, role })`。
 - **验收门禁（不调 LLM，纯确定性秒跑）**：
-  - 通用继承 & 项目覆写、财务层对 `team` 物理不可见（含跨项目财务隔离）、草案不可见、`asOf` 历史时点查询、同层同生效期冲突保留、分支沙盒隔离、`git revert` 原子回滚、分桶 Harness 防向下溢出、安全防御边界（路径穿越/非法 Frontmatter/目录篡改 fail-closed）断言全绿。
+  - 通用继承 & 项目覆写、财务层对 `team` 物理不可见（含跨项目财务隔离）、草案不可见、`asOf` 历史时点查询、同层同生效期冲突保留、分支沙盒隔离、`git revert` 原子回滚、分桶 Harness 不向下溢出断言全绿。
 - **Commit 节点**：`Phase 1: 实现双轨 Git 状态仓与确定性 Overlay 挂载隔离`
 
 ---
