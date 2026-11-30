@@ -161,7 +161,7 @@ owner: ops-lead
 
 #### 运行账本：`logs/`（追加记录，不污染源码）
 
-- `logs/traces.jsonl`：每次问答完整轨迹（`trace_id, session_id, user_id, role, project, as_of, mounted_doc_ids, page_in_doc_ids, state, answer, citations, tokens`）。
+- `logs/traces.jsonl`：每次问答完整轨迹（`trace_id, session_id, user_id, role, project, as_of, question, mounted_doc_ids, retrieved_doc_ids, page_in_doc_ids, state, answer, citations, tokens, calls`）。
 - `logs/signals.jsonl`：每条 Next-State 隐式反馈（`signal_id, prev_trace_id, user_id, bucket, type: ADVANCE|REPAIR|PUSHBACK|GAP_ECHO, reward, hindsight_hint`）。
 - `logs/gaps.json`：仅记录 `state === "GAP"` 的未决问题及其缺失前提（`gap_id, project, role, question, missing_premise, asked_by_users[], status: open|resolved`）。
 
@@ -207,17 +207,17 @@ owner: ops-lead
 ---
 
 ### Phase 2：日间 Awake 引擎 — 按需 Page-In 分页与四态路由（预计 1 天）
-- **实现文件**：`src/awake.mjs` + 留出集消融脚本 `eval/phase2-paging.mjs`。
+- **实现文件**：`src/awake.mjs` + 单元测试 `test/phase2-awake.test.mjs` + 留出集消融与端到端脚本 `eval/phase2-paging.mjs`。
 - **交付内容**：
-  1. 基于 `node:sqlite` `:memory:` FTS5 的挂载视图检索引擎（自动读取对应 `project::role` 桶的 `aliases.json` 做轻量查询扩展）；
-  2. **渐进式按需 Page-In**：初筛取 Top-K 截断片段；若片段命中 `retrieval.json` 触发词或模型首轮返回 `need_page_in: [doc_ids]`，仅对指定 1–2 篇拉取全文重答（严格受 `page_in_max_docs` 上限约束）；
+  1. 基于 `node:sqlite` `:memory:` FTS5 的挂载视图检索引擎（中英文统一分词，自动读取对应 `project::role` 桶的 `aliases.json` 做轻量查询扩展）；
+  2. **统一单步按需扩展（Page-In / 改写补搜）**：初筛取 Top-K 文档（短文档直接读全文，超过 `snippet_chars` 的长文档首轮给 800 字目录预览并标注总长与 `retrieval.json` `page_in_triggers` 风险提示，不因静态词盲目强制重答）；模型首轮能作答直接 1 次调用结束，否则最多发起 1 次聚焦扩展——`page_in` 在新一轮无状态调用中仅对至多 `page_in_max_docs` 篇长文档展开全文（其余保持紧凑预览），或 `rewrite_search` 改写查询补搜挂载库；
   3. **四态结构化路由**（`RESOLVED / CLARIFY / GAP / CONFLICT`）：
-     - 项目未指明且跨项目命中不同规则 → 返回 `CLARIFY` 及候选项目列表；
-     - 证据不足 → 自动发起 1 次改写补充检索；仍不足则返回 `GAP`（指明缺失前提与确认方向），并自动写入 `logs/gaps.json`；
-     - 发现互斥有效证据 → 返回 `CONFLICT`（并列双方来源、生效时间与最小分歧确认问题）；
+     - 项目未指明时，在挂载层按当前 `role/asOf/approved` 零 LLM 探测各项目命中，跨项目命中不同规则或命中项目覆写时直接返回 `CLARIFY` 及候选项目列表（绝不向 LLM 泄露跨项目正文）；
+     - 命中 `mounted.conflicts` 任一文档时保底拉齐冲突配对文档，与正文发现的互斥有效证据统一返回 `CONFLICT`（并列双方来源、生效时间与最小确认问题）；
+     - 证据不足经 1 次改写补搜仍缺失时返回 `GAP`（指明缺失前提与确认方向），并去重写入 `logs/gaps.json`；
   4. 每次问答追加写入 `logs/traces.jsonl`。
 - **验收门禁（真实实测 + 消融验证）**：
-  - 从 EnterpriseRAG-Bench 未参与调试的 500 题中按 4 类（常规、项目、冲突、缺证据）分层抽取 **48 道留出题**（避开 `2026-11-30` 前 8 题和 `pi-bm25` 的 12 题），实测 4 组对比：**直接问答 vs 固定 2400 字截断 vs 全读前 5 篇全文 vs 按需 Page-In**，归档准确率、事实完整度、引用支撑、平均 Token；
+  - 从 EnterpriseRAG-Bench 未参与调试的 500 题中按 4 类（常规、项目、冲突、缺证据）分层抽取 **48 道留出题**（避开 `2026-11-30` 前 8 题和 `pi-bm25` 的 12 题），复跑 `src/awake.mjs` 同一阅读器实测 4 组对比：**直接问答 vs 固定 2400 字截断 vs 全读前 5 篇全文 vs 按需 Page-In**，归档准确率、事实完整度、引用支撑、平均 Token；
   - 跑通 1 组多轮端到端交互用例（项目模糊→主动澄清→用户指定项目→准确作答；缺证据→补搜→写入 `gaps.json`；冲突→双源并列推动确认）。
 - **Commit 节点**：`Phase 2: 实现日间按需 Page-In 分页、四态交互路由与 48 题留出集消融`
 

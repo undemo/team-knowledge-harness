@@ -1,0 +1,70 @@
+[
+  {
+    "trace_id": "tr_06977cc2",
+    "project": null,
+    "state": "CLARIFY",
+    "calls": 0,
+    "tokens": 0,
+    "citations": [],
+    "page_in_doc_ids": [],
+    "answer": "Project not specified. Matching project rules exist for: Alder, Birch. Which project are you asking about?"
+  },
+  {
+    "trace_id": "tr_86d9be47",
+    "project": "Alder",
+    "state": "RESOLVED",
+    "calls": 1,
+    "tokens": 507,
+    "citations": [
+      "alder-v2"
+    ],
+    "page_in_doc_ids": [],
+    "rewrite_query": null,
+    "answer": "The Alder partner launch approval threshold is 27 seats, effective 2026-11-02 [alder-v2]."
+  },
+  {
+    "trace_id": "tr_38896f95",
+    "project": "Alder",
+    "state": "RESOLVED",
+    "calls": 2,
+    "tokens": 1891,
+    "citations": [
+      "alder-long"
+    ],
+    "page_in_doc_ids": [
+      "alder-long"
+    ],
+    "rewrite_query": null,
+    "answer": "Yes, the Alder regional pilot exception was approved: final sign-off by Priya Desai on 2026-11-02 approved a 15-day invoice deferral with zero penalty [alder-long]."
+  },
+  {
+    "trace_id": "tr_5a63c015",
+    "project": "Alder",
+    "state": "GAP",
+    "calls": 2,
+    "tokens": 1717,
+    "citations": [
+      "alder-cap-a",
+      "alder-cap-b",
+      "alder-v2",
+      "alder-long"
+    ],
+    "page_in_doc_ids": [],
+    "rewrite_query": "Alder ergonomic standing desk reimbursement cap equipment allowance",
+    "answer": "The supplied records do not contain any policy on ergonomic standing desk reimbursement for Alder. The only Alder records present cover travel meal caps [alder-cap-a][alder-cap-b], a partner launch seat threshold [alder-v2], and a truncated regional pilot exception note [alder-long]."
+  },
+  {
+    "trace_id": "tr_bd21cd32",
+    "project": "Alder",
+    "state": "CONFLICT",
+    "calls": 1,
+    "tokens": 941,
+    "citations": [
+      "alder-cap-a",
+      "alder-cap-b"
+    ],
+    "page_in_doc_ids": [],
+    "rewrite_query": null,
+    "answer": "Two active records with the same rule_key (meal_cap) and the same effective date (2026-11-02) give different caps: $500 per trip from ops-lead [alder-cap-a] and $800 per trip from travel-lead [alder-cap-b]. No resolution is provided, so both are presented without choosing one."
+  }
+]
