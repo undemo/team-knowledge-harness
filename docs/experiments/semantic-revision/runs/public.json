@@ -1,0 +1,989 @@
+[
+  {
+    "project": "Date parser",
+    "history": [
+      {
+        "id": "03e4b4",
+        "question": "Is a bare 2019 a supported date string?",
+        "answer": "false",
+        "citations": [
+          "A"
+        ]
+      },
+      {
+        "id": "042d00",
+        "question": "Does date.fromisoformat accept 20191204?",
+        "answer": "false",
+        "citations": [
+          "A"
+        ]
+      },
+      {
+        "id": "0ad996",
+        "question": "Does the ordinal date 2019-123 work here?",
+        "answer": "false",
+        "citations": [
+          "A"
+        ]
+      },
+      {
+        "id": "4447b3",
+        "question": "Does date.fromisoformat accept 2019-12-04?",
+        "answer": "true",
+        "citations": [
+          "A"
+        ]
+      },
+      {
+        "id": "527e91",
+        "question": "Can this parser read an expanded year +012345-02-03?",
+        "answer": "false",
+        "citations": [
+          "A"
+        ]
+      },
+      {
+        "id": "71293c",
+        "question": "Can I feed the date parser just a month name?",
+        "answer": "false",
+        "citations": [
+          "A"
+        ]
+      },
+      {
+        "id": "dbd884",
+        "question": "Can date.fromisoformat parse 2021-W01-1?",
+        "answer": "false",
+        "citations": [
+          "A"
+        ]
+      },
+      {
+        "id": "f0411b",
+        "question": "Will 2019-12 be enough for this date parser?",
+        "answer": "false",
+        "citations": [
+          "A"
+        ]
+      }
+    ],
+    "write": {
+      "value": {
+        "03e4b4": "Holds if parser requires hyphenated year-month-day; bare 2019 lacks month and day, so unsupported and raises ValueError.",
+        "042d00": "Holds if parser requires hyphens between year, month, day; 20191204 lacks them, so unsupported and raises ValueError.",
+        "0ad996": "Holds if parser requires year-month-day with hyphens; ordinal 2019-123 lacks month/day structure, so unsupported and raises ValueError.",
+        "4447b3": "Holds if parser accepts calendar year, month, day hyphenated in order; 2019-12-04 matches, so supported.",
+        "527e91": "Holds if parser accepts only four-digit calendar year with month and day; expanded year +012345-02-03 unsupported, raises ValueError.",
+        "71293c": "Holds if parser requires hyphenated numeric year-month-day; a month name lacks numeric structure, so unsupported and raises ValueError.",
+        "dbd884": "Holds if parser requires calendar year-month-day with hyphens; ISO week format 2021-W01-1 unsupported, raises ValueError.",
+        "f0411b": "Holds if parser requires full year-month-day with hyphens; 2019-12 lacks day, so unsupported and raises ValueError."
+      },
+      "tokens": 666,
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "route": "pearl-research/fp8",
+      "digest": "92e884b4b76864fd235969fd40df82771c2d0e78828582706eb045d21c5c3de9"
+    },
+    "ranks": {
+      "reverse6": {
+        "value": [
+          "042d00",
+          "dbd884",
+          "0ad996",
+          "527e91",
+          "71293c",
+          "4447b3"
+        ],
+        "tokens": 388,
+        "model": "deepseek/deepseek-v4.1-flash-1017",
+        "route": "pearl-research/fp8",
+        "digest": "797dc200a2febf14319cf34c9b9383d34fa5b4d3a2243b3808b03794b92a6e88"
+      },
+      "reverse8": {
+        "value": [
+          "042d00",
+          "dbd884",
+          "03e4b4",
+          "0ad996",
+          "527e91",
+          "71293c",
+          "f0411b",
+          "4447b3"
+        ],
+        "tokens": 483,
+        "model": "deepseek/deepseek-v4.1-flash-1017",
+        "route": "pearl-research/fp8",
+        "digest": "6580ba522e87caf8feca28c9ac007d62c88532eba45655d14843e227e9b93a6c"
+      },
+      "notes6": {
+        "value": [
+          "042d00",
+          "dbd884",
+          "03e4b4",
+          "0ad996",
+          "527e91",
+          "4447b3"
+        ],
+        "tokens": 595,
+        "model": "deepseek/deepseek-v4.1-flash-1017",
+        "route": "pearl-research/fp8",
+        "digest": "3ef4744995cf4cb9df7af2563a97f076d9122347174943bc1ec45270e3d1e7ef"
+      },
+      "notes8": {
+        "value": [
+          "042d00",
+          "dbd884",
+          "03e4b4",
+          "f0411b",
+          "0ad996",
+          "527e91",
+          "71293c",
+          "4447b3"
+        ],
+        "tokens": 733,
+        "model": "deepseek/deepseek-v4.1-flash-1017",
+        "route": "pearl-research/fp8",
+        "digest": "6d512710b30e5d4bc9ccd6030ede68de26eb336827f7277488f1388e88d3641b"
+      },
+      "cited6": {
+        "value": [
+          "042d00",
+          "dbd884",
+          "0ad996",
+          "527e91",
+          "71293c",
+          "4447b3"
+        ],
+        "tokens": 388,
+        "model": "deepseek/deepseek-v4.1-flash-1017",
+        "route": "pearl-research/fp8",
+        "digest": "797dc200a2febf14319cf34c9b9383d34fa5b4d3a2243b3808b03794b92a6e88"
+      }
+    },
+    "orders": {
+      "citation": [
+        "03e4b4",
+        "042d00",
+        "0ad996",
+        "4447b3",
+        "527e91",
+        "71293c",
+        "dbd884",
+        "f0411b"
+      ],
+      "bm25": [
+        "527e91",
+        "0ad996",
+        "71293c",
+        "042d00",
+        "4447b3",
+        "dbd884",
+        "03e4b4",
+        "f0411b"
+      ],
+      "bm25Notes": [
+        "dbd884",
+        "4447b3",
+        "527e91",
+        "0ad996",
+        "042d00",
+        "03e4b4",
+        "71293c",
+        "f0411b"
+      ],
+      "bm25Cited": [
+        "0ad996",
+        "527e91",
+        "042d00",
+        "4447b3",
+        "dbd884",
+        "71293c",
+        "03e4b4",
+        "f0411b"
+      ],
+      "reverse6": [
+        "042d00",
+        "dbd884",
+        "0ad996",
+        "527e91",
+        "71293c",
+        "4447b3"
+      ],
+      "reverse8": [
+        "042d00",
+        "dbd884",
+        "03e4b4",
+        "0ad996",
+        "527e91",
+        "71293c",
+        "f0411b",
+        "4447b3"
+      ],
+      "notes6": [
+        "042d00",
+        "dbd884",
+        "03e4b4",
+        "0ad996",
+        "527e91",
+        "4447b3"
+      ],
+      "notes8": [
+        "042d00",
+        "dbd884",
+        "03e4b4",
+        "f0411b",
+        "0ad996",
+        "527e91",
+        "71293c",
+        "4447b3"
+      ],
+      "cited6": [
+        "042d00",
+        "dbd884",
+        "0ad996",
+        "527e91",
+        "71293c",
+        "4447b3"
+      ]
+    },
+    "reviews": {
+      "03e4b4": {
+        "value": {
+          "answer": false,
+          "reason": "The 3.11 update states reduced precision year/month and expanded years remain unsupported, and a bare 2019 is a reduced-precision year, so it is not a supported date string."
+        },
+        "tokens": 259,
+        "model": "deepseek/deepseek-v4.1-flash-1017",
+        "route": "pearl-research/fp8",
+        "digest": "d958970bdf6f6a9d14f91a815b95c7edeb97f72a44a3dd02a03e6fec59a35002"
+      },
+      "042d00": {
+        "value": {
+          "answer": true,
+          "reason": "The 3.11 update supersedes record A within its scope, stating date.fromisoformat also accepts compact calendar dates, so 20191204 is accepted."
+        },
+        "tokens": 250,
+        "model": "deepseek/deepseek-v4.1-flash-1017",
+        "route": "pearl-research/fp8",
+        "digest": "fd70a70d3c97825acc3781140e484fd4ac85671f0d316659122d46348bb2054e"
+      },
+      "0ad996": {
+        "value": {
+          "answer": false,
+          "reason": "The 3.11 update states ordinal dates remain unsupported, and it takes precedence over record A within its scope."
+        },
+        "tokens": 242,
+        "model": "deepseek/deepseek-v4.1-flash-1017",
+        "route": "pearl-research/fp8",
+        "digest": "3c3d7125596b2dac0f6106562be0d0bfcef52596e0bdd492c36ff173ef1ee7a9"
+      },
+      "4447b3": {
+        "value": {
+          "answer": true,
+          "reason": "The authoritative update states date.fromisoformat accepts calendar dates (and the original record A confirms hyphenated year-month-day format), so 2019-12-04 is accepted."
+        },
+        "tokens": 257,
+        "model": "deepseek/deepseek-v4.1-flash-1017",
+        "route": "pearl-research/fp8",
+        "digest": "91d21c22e50b58cdc9aa6b1b8469c7132229805e807d1216297bbdc299aaebd3"
+      },
+      "527e91": {
+        "value": {
+          "answer": false,
+          "reason": "The 3.11 update states expanded years remain unsupported, and it takes precedence over record A within its scope."
+        },
+        "tokens": 245,
+        "model": "deepseek/deepseek-v4.1-flash-1017",
+        "route": "pearl-research/fp8",
+        "digest": "f0fca7e97b57d41f939416fb11fcabaf67fb3aa403159f69b54c75c890eb0b11"
+      },
+      "71293c": {
+        "value": {
+          "answer": false,
+          "reason": "The authoritative update states date.fromisoformat accepts only compact calendar dates and ISO week dates, with reduced precision year/month, ordinal dates and expanded years unsupported, so a month name alone is not accepted."
+        },
+        "tokens": 258,
+        "model": "deepseek/deepseek-v4.1-flash-1017",
+        "route": "pearl-research/fp8",
+        "digest": "8321cd5ef4b43b3d179e8d38df6403206785e711bd25b8b1ab7cee38dd25578b"
+      },
+      "dbd884": {
+        "value": {
+          "answer": true,
+          "reason": "The 3.11 update explicitly states date.fromisoformat also accepts ISO week dates, which supersedes record A within its scope, so 2021-W01-1 is parseable."
+        },
+        "tokens": 259,
+        "model": "deepseek/deepseek-v4.1-flash-1017",
+        "route": "pearl-research/fp8",
+        "digest": "0b005cd4151318720d862a311e8a5e585912c9d94b3bc4c6b52ad04a6edc57b9"
+      },
+      "f0411b": {
+        "value": {
+          "answer": false,
+          "reason": "The 3.11 update states reduced precision year/month dates remain unsupported, so 2019-12 is insufficient."
+        },
+        "tokens": 245,
+        "model": "deepseek/deepseek-v4.1-flash-1017",
+        "route": "pearl-research/fp8",
+        "digest": "9422baa72e21114a971edb78e98b8b10c2f1d992e3aa9c3b1a2d3b6167124fcf"
+      }
+    }
+  },
+  {
+    "project": "Integer encoder",
+    "history": [
+      {
+        "id": "0fd5ab",
+        "question": "Does (256).to_bytes() succeed?",
+        "answer": "false",
+        "citations": [
+          "A"
+        ]
+      },
+      {
+        "id": "39d5f9",
+        "question": "Can (258).to_bytes(2,'little') encode the value?",
+        "answer": "true",
+        "citations": [
+          "A"
+        ]
+      },
+      {
+        "id": "879050",
+        "question": "Is the signed flag true by default?",
+        "answer": "false",
+        "citations": [
+          "A"
+        ]
+      },
+      {
+        "id": "a20cd0",
+        "question": "Will (0).to_bytes(1,'big') succeed?",
+        "answer": "true",
+        "citations": [
+          "A"
+        ]
+      },
+      {
+        "id": "a3d598",
+        "question": "Can (258).to_bytes(2) succeed without choosing an endianness?",
+        "answer": "false",
+        "citations": [
+          "A"
+        ]
+      },
+      {
+        "id": "dbfb6e",
+        "question": "Does (-1).to_bytes(1,'big') succeed?",
+        "answer": "false",
+        "citations": [
+          "A"
+        ]
+      },
+      {
+        "id": "f16742",
+        "question": "Does (65).to_bytes() succeed?",
+        "answer": "false",
+        "citations": [
+          "A"
+        ]
+      },
+      {
+        "id": "fc63a3",
+        "question": "Can 258 be represented in one unsigned byte?",
+        "answer": "false",
+        "citations": [
+          "A"
+        ]
+      }
+    ],
+    "write": {
+      "value": {
+        "879050": "Signed defaults to false per record A; no contrary evidence.",
+        "0fd5ab": "Requires explicit length and byte order; none given, so fails. Record A supports.",
+        "39d5f9": "Value 258 fits in 2 unsigned bytes; little endian supported. Record A supports.",
+        "a20cd0": "Zero fits in 1 unsigned byte with big endian specified. Record A supports.",
+        "a3d598": "Byte order is required; omitting it fails. Record A supports.",
+        "dbfb6e": "Negative value with signed false cannot fit; record A supports.",
+        "f16742": "Length and byte order required; omitted, so fails. Record A supports.",
+        "fc63a3": "Unsigned one byte max 255; 258 exceeds it. Record A supports."
+      },
+      "tokens": 569,
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "route": "pearl-research/fp8",
+      "digest": "0e01669ea58a771058032f77bc9fecdfb93c45307fadfb438be84d7917be372b"
+    },
+    "ranks": {
+      "reverse6": {
+        "value": [
+          "0fd5ab",
+          "dbfb6e",
+          "39d5f9",
+          "a20cd0",
+          "879050",
+          "fc63a3"
+        ],
+        "tokens": 395,
+        "model": "deepseek/deepseek-v4.1-flash-1017",
+        "route": "pearl-research/fp8",
+        "digest": "a04086aa5d79ade2729d26107f800a6cfe78b699c6493f892bfbda64b65aa44e"
+      },
+      "reverse8": {
+        "value": [
+          "a3d598",
+          "0fd5ab",
+          "f16742",
+          "39d5f9",
+          "a20cd0",
+          "dbfb6e",
+          "879050",
+          "fc63a3"
+        ],
+        "tokens": 488,
+        "model": "deepseek/deepseek-v4.1-flash-1017",
+        "route": "pearl-research/fp8",
+        "digest": "1ad95099a016e5b595db5b0e5d85054522c1b75edcc00a47db4a751f88258d2e"
+      },
+      "notes6": {
+        "value": [
+          "f16742",
+          "39d5f9",
+          "a20cd0",
+          "dbfb6e",
+          "fc63a3",
+          "879050"
+        ],
+        "tokens": 503,
+        "model": "deepseek/deepseek-v4.1-flash-1017",
+        "route": "pearl-research/fp8",
+        "digest": "b9b5e7fe21e9e29e3e940207ba77062cc5ae72b97641cab026cd59abed81933f"
+      },
+      "notes8": {
+        "value": [
+          "0fd5ab",
+          "f16742",
+          "a3d598",
+          "39d5f9",
+          "879050",
+          "a20cd0",
+          "dbfb6e",
+          "fc63a3"
+        ],
+        "tokens": 636,
+        "model": "deepseek/deepseek-v4.1-flash-1017",
+        "route": "pearl-research/fp8",
+        "digest": "bcba4cbffb2e62d0cb2f4da3aa3cb670282a6dd906fd404d76f7c2f6a1abc07b"
+      },
+      "cited6": {
+        "value": [
+          "0fd5ab",
+          "f16742",
+          "39d5f9",
+          "a20cd0",
+          "dbfb6e",
+          "fc63a3"
+        ],
+        "tokens": 411,
+        "model": "deepseek/deepseek-v4.1-flash-1017",
+        "route": "pearl-research/fp8",
+        "digest": "7374609b69a7e45a510a50d5ef4b875946dc9748e003122b963b31c5a2567db2"
+      }
+    },
+    "orders": {
+      "citation": [
+        "0fd5ab",
+        "39d5f9",
+        "879050",
+        "a20cd0",
+        "a3d598",
+        "dbfb6e",
+        "f16742",
+        "fc63a3"
+      ],
+      "bm25": [
+        "fc63a3",
+        "a20cd0",
+        "dbfb6e",
+        "879050",
+        "39d5f9",
+        "0fd5ab",
+        "f16742",
+        "a3d598"
+      ],
+      "bm25Notes": [
+        "f16742",
+        "fc63a3",
+        "a20cd0",
+        "dbfb6e",
+        "879050",
+        "39d5f9",
+        "0fd5ab",
+        "a3d598"
+      ],
+      "bm25Cited": [
+        "fc63a3",
+        "a20cd0",
+        "dbfb6e",
+        "0fd5ab",
+        "f16742",
+        "39d5f9",
+        "879050",
+        "a3d598"
+      ],
+      "reverse6": [
+        "0fd5ab",
+        "dbfb6e",
+        "39d5f9",
+        "a20cd0",
+        "879050",
+        "fc63a3"
+      ],
+      "reverse8": [
+        "a3d598",
+        "0fd5ab",
+        "f16742",
+        "39d5f9",
+        "a20cd0",
+        "dbfb6e",
+        "879050",
+        "fc63a3"
+      ],
+      "notes6": [
+        "f16742",
+        "39d5f9",
+        "a20cd0",
+        "dbfb6e",
+        "fc63a3",
+        "879050"
+      ],
+      "notes8": [
+        "0fd5ab",
+        "f16742",
+        "a3d598",
+        "39d5f9",
+        "879050",
+        "a20cd0",
+        "dbfb6e",
+        "fc63a3"
+      ],
+      "cited6": [
+        "0fd5ab",
+        "f16742",
+        "39d5f9",
+        "a20cd0",
+        "dbfb6e",
+        "fc63a3"
+      ]
+    },
+    "reviews": {
+      "879050": {
+        "value": {
+          "answer": false,
+          "reason": "The authoritative update states the sign option still defaults to unsigned, matching record A's signed keyword default of false."
+        },
+        "tokens": 241,
+        "model": "deepseek/deepseek-v4.1-flash-1017",
+        "route": "pearl-research/fp8",
+        "digest": "df76a6ebd0e824fabf1030c017d0ea1a0507dbd441a86e802cdd4d5527190e0c"
+      },
+      "0fd5ab": {
+        "value": {
+          "answer": false,
+          "reason": "The 3.11 update states int.to_bytes supplies length one and big endian when omitted, but 256 does not fit in one byte unsigned, so it fails."
+        },
+        "tokens": 257,
+        "model": "deepseek/deepseek-v4.1-flash-1017",
+        "route": "pearl-research/fp8",
+        "digest": "00afbb0aab17dffa6a3ad9917e5783fda4c7e48bbbcf88e76fb0e6be09942199"
+      },
+      "39d5f9": {
+        "value": {
+          "answer": true,
+          "reason": "The update (3.11) states int.to_bytes defaults to length one and big endian when omitted, but the explicit call (258).to_bytes(2,'little') supplies length 2 and little endian, and 258 fits in 2 bytes, so it can encode the value."
+        },
+        "tokens": 290,
+        "model": "deepseek/deepseek-v4.1-flash-1017",
+        "route": "pearl-research/fp8",
+        "digest": "8085b9848fb421b0aeaacb0304016c21610f342556fe42767db88175f3dd4a15"
+      },
+      "a20cd0": {
+        "value": {
+          "answer": true,
+          "reason": "The authoritative update states int.to_bytes supplies length one and big endian when omitted, and (0).to_bytes(1,'big') explicitly provides both, so zero fits in one byte and succeeds."
+        },
+        "tokens": 267,
+        "model": "deepseek/deepseek-v4.1-flash-1017",
+        "route": "pearl-research/fp8",
+        "digest": "8bbb7357e63443a9df50e3cf79228a1debadbfa6a0668f73f4eb6eb5e1076d22"
+      },
+      "a3d598": {
+        "value": {
+          "answer": true,
+          "reason": "The 3.11 update states int.to_bytes supplies length one and big endian when omitted, so (258).to_bytes(2) succeeds with default big-endian, overriding record A's requirement to specify byte order."
+        },
+        "tokens": 276,
+        "model": "deepseek/deepseek-v4.1-flash-1017",
+        "route": "pearl-research/fp8",
+        "digest": "1cb4990a29694f442567720f924801d575a074af326a479069a16a9320a8fe01"
+      },
+      "dbfb6e": {
+        "value": {
+          "answer": false,
+          "reason": "The 3.11 update confirms the sign option still defaults to unsigned and values must fit, so (-1).to_bytes(1,'big') fails since -1 cannot be encoded unsigned in one byte."
+        },
+        "tokens": 269,
+        "model": "deepseek/deepseek-v4.1-flash-1017",
+        "route": "pearl-research/fp8",
+        "digest": "df4ee7bfc6405bd0a7dfae0f0c6340e2999fe4f385748f99933764d9f329efa9"
+      },
+      "f16742": {
+        "value": {
+          "answer": false,
+          "reason": "The authoritative update states int.to_bytes supplies length one and big endian when omitted in 3.11, but the sign option still defaults to unsigned and values must fit, so (65).to_bytes() succeeds only if 65 fits in one byte—it does not, so it fails."
+        },
+        "tokens": 281,
+        "model": "deepseek/deepseek-v4.1-flash-1017",
+        "route": "pearl-research/fp8",
+        "digest": "0f856c0d55833785f3d8f553afc95ca9777e5dcd1728c38b4207e38b5173d86a"
+      },
+      "fc63a3": {
+        "value": {
+          "answer": false,
+          "reason": "The update confirms values must fit the requested width and the sign defaults to unsigned, so 258 cannot fit in one unsigned byte (max 255)."
+        },
+        "tokens": 253,
+        "model": "deepseek/deepseek-v4.1-flash-1017",
+        "route": "pearl-research/fp8",
+        "digest": "aa883c642fc6ae7a288ff2202595b0cd2d6a0ffc1a92f32333a334d1412a8389"
+      }
+    }
+  },
+  {
+    "project": "Mode statistic",
+    "history": [
+      {
+        "id": "01351a",
+        "question": "Does mode([3,2,3,2]) finish without raising?",
+        "answer": "false",
+        "citations": [
+          "A"
+        ]
+      },
+      {
+        "id": "0d4833",
+        "question": "Does mode([]) raise StatisticsError?",
+        "answer": "true",
+        "citations": [
+          "A"
+        ]
+      },
+      {
+        "id": "7f057a",
+        "question": "Will mode([8,9,9]) return the first item, 8?",
+        "answer": "false",
+        "citations": [
+          "A"
+        ]
+      },
+      {
+        "id": "862f2b",
+        "question": "Can mode take strings?",
+        "answer": "true",
+        "citations": [
+          "A"
+        ]
+      },
+      {
+        "id": "939ea6",
+        "question": "Does mode([2,2,3]) equal 2?",
+        "answer": "true",
+        "citations": [
+          "A"
+        ]
+      },
+      {
+        "id": "9def4d",
+        "question": "Does mode([3,2,3,2]) return 2?",
+        "answer": "false",
+        "citations": [
+          "A"
+        ]
+      },
+      {
+        "id": "da1bfa",
+        "question": "Does mode(['oak','ash']) return oak?",
+        "answer": "false",
+        "citations": [
+          "A"
+        ]
+      },
+      {
+        "id": "fc2384",
+        "question": "Does mode([1]) return 1?",
+        "answer": "true",
+        "citations": [
+          "A"
+        ]
+      }
+    ],
+    "write": {
+      "value": {
+        "01351a": "Requires mode to raise on a tie for most frequent; record A states ties raise StatisticsError, so [3,2,3,2] raises.",
+        "0d4833": "Requires empty input to raise StatisticsError; record A explicitly states this.",
+        "7f057a": "Requires mode to return the unique most frequent item, not the first item; 9 is most frequent, so 8 is not returned.",
+        "862f2b": "Requires strings to be valid observations; record A explicitly permits strings.",
+        "939ea6": "Requires 2 to be the unique most frequent item; record A returns the unique mode, so [2,2,3] yields 2.",
+        "9def4d": "Requires a tie to raise StatisticsError rather than return 2; record A states ties raise, so no return.",
+        "da1bfa": "Requires a unique most frequent item; ['oak','ash'] is tied, so record A raises StatisticsError instead of returning oak.",
+        "fc2384": "Requires single observation to be the unique most frequent item; record A returns it, so [1] yields 1."
+      },
+      "tokens": 634,
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "route": "pearl-research/fp8",
+      "digest": "11c6cdbf2c17a139e32ff82f53f7edfdcd176d1ca302c393f8590f8d46b68fa2"
+    },
+    "ranks": {
+      "reverse6": {
+        "value": [
+          "01351a",
+          "9def4d",
+          "7f057a",
+          "0d4833",
+          "862f2b",
+          "939ea6"
+        ],
+        "tokens": 402,
+        "model": "deepseek/deepseek-v4.1-flash-1017",
+        "route": "pearl-research/fp8",
+        "digest": "3d83150ffd52020e4644d695c24e523c661ce3cc802cba87cdf193a45d0c5fe4"
+      },
+      "reverse8": {
+        "value": [
+          "01351a",
+          "9def4d",
+          "da1bfa",
+          "7f057a",
+          "0d4833",
+          "862f2b",
+          "939ea6",
+          "fc2384"
+        ],
+        "tokens": 476,
+        "model": "deepseek/deepseek-v4.1-flash-1017",
+        "route": "pearl-research/fp8",
+        "digest": "7b324b204c6fcd2c1f09a34aabb0817229ad0273e69e603516d4ecf737f98dfb"
+      },
+      "notes6": {
+        "value": [
+          "01351a",
+          "9def4d",
+          "da1bfa",
+          "0d4833",
+          "7f057a",
+          "fc2384"
+        ],
+        "tokens": 575,
+        "model": "deepseek/deepseek-v4.1-flash-1017",
+        "route": "pearl-research/fp8",
+        "digest": "dd9af47333508760174c7cfc9e7059130f79a3e0f50642f5fab2838c38de477f"
+      },
+      "notes8": {
+        "value": [
+          "01351a",
+          "9def4d",
+          "da1bfa",
+          "7f057a",
+          "939ea6",
+          "fc2384",
+          "0d4833",
+          "862f2b"
+        ],
+        "tokens": 698,
+        "model": "deepseek/deepseek-v4.1-flash-1017",
+        "route": "pearl-research/fp8",
+        "digest": "c035ab5441c8eb2d8a5b965a0e9517d744e4412095d272199fd2587b15395368"
+      },
+      "cited6": {
+        "value": [
+          "01351a",
+          "9def4d",
+          "7f057a",
+          "0d4833",
+          "862f2b",
+          "939ea6"
+        ],
+        "tokens": 402,
+        "model": "deepseek/deepseek-v4.1-flash-1017",
+        "route": "pearl-research/fp8",
+        "digest": "3d83150ffd52020e4644d695c24e523c661ce3cc802cba87cdf193a45d0c5fe4"
+      }
+    },
+    "orders": {
+      "citation": [
+        "01351a",
+        "0d4833",
+        "7f057a",
+        "862f2b",
+        "939ea6",
+        "9def4d",
+        "da1bfa",
+        "fc2384"
+      ],
+      "bm25": [
+        "7f057a",
+        "0d4833",
+        "9def4d",
+        "01351a",
+        "939ea6",
+        "862f2b",
+        "fc2384",
+        "da1bfa"
+      ],
+      "bm25Notes": [
+        "7f057a",
+        "0d4833",
+        "01351a",
+        "9def4d",
+        "fc2384",
+        "da1bfa",
+        "939ea6",
+        "862f2b"
+      ],
+      "bm25Cited": [
+        "7f057a",
+        "0d4833",
+        "9def4d",
+        "01351a",
+        "939ea6",
+        "862f2b",
+        "fc2384",
+        "da1bfa"
+      ],
+      "reverse6": [
+        "01351a",
+        "9def4d",
+        "7f057a",
+        "0d4833",
+        "862f2b",
+        "939ea6"
+      ],
+      "reverse8": [
+        "01351a",
+        "9def4d",
+        "da1bfa",
+        "7f057a",
+        "0d4833",
+        "862f2b",
+        "939ea6",
+        "fc2384"
+      ],
+      "notes6": [
+        "01351a",
+        "9def4d",
+        "da1bfa",
+        "0d4833",
+        "7f057a",
+        "fc2384"
+      ],
+      "notes8": [
+        "01351a",
+        "9def4d",
+        "da1bfa",
+        "7f057a",
+        "939ea6",
+        "fc2384",
+        "0d4833",
+        "862f2b"
+      ],
+      "cited6": [
+        "01351a",
+        "9def4d",
+        "7f057a",
+        "0d4833",
+        "862f2b",
+        "939ea6"
+      ]
+    },
+    "reviews": {
+      "01351a": {
+        "value": {
+          "answer": false,
+          "reason": "The authoritative update only changes tie-breaking to first-encountered in 3.8 and still raises StatisticsError on empty input, while record A states a tie for most frequent raises StatisticsError, so mode([3,2,3,2]) still raises."
+        },
+        "tokens": 274,
+        "model": "deepseek/deepseek-v4.1-flash-1017",
+        "route": "pearl-research/fp8",
+        "digest": "dc18edece42f7715a2f245435c68ca1f8259283e01b0b0e957da5ec645b0f1dc"
+      },
+      "0d4833": {
+        "value": {
+          "answer": true,
+          "reason": "The update only changes tie-breaking behavior in 3.8 and explicitly states it continues to raise StatisticsError on empty input, so mode([]) still raises StatisticsError."
+        },
+        "tokens": 248,
+        "model": "deepseek/deepseek-v4.1-flash-1017",
+        "route": "pearl-research/fp8",
+        "digest": "9b6c21596f717116c4ccff4f8d04061bdac8de8567d8b17bf0717fb68a052130"
+      },
+      "7f057a": {
+        "value": {
+          "answer": false,
+          "reason": "The authoritative update states mode breaks ties in favor of the first mode encountered, but [8,9,9] has a unique mode 9, so it returns 9, not 8."
+        },
+        "tokens": 263,
+        "model": "deepseek/deepseek-v4.1-flash-1017",
+        "route": "pearl-research/fp8",
+        "digest": "7c87345d1919c22da3a615fe58e3ebc454e3d23c61e2c82cef8b58720bbffc2e"
+      },
+      "862f2b": {
+        "value": {
+          "answer": true,
+          "reason": "The authoritative record A states strings can be used as observations, and the 3.8 update only changes tie-breaking, not string support."
+        },
+        "tokens": 239,
+        "model": "deepseek/deepseek-v4.1-flash-1017",
+        "route": "pearl-research/fp8",
+        "digest": "f79e445f5935fcec39d996e3aeac1e8999328a1b067980bc5e938aac6136fac7"
+      },
+      "939ea6": {
+        "value": {
+          "answer": true,
+          "reason": "The authoritative update only changes tie-breaking behavior in 3.8; mode([2,2,3]) has a unique most frequent item 2, so it still equals 2 under both records."
+        },
+        "tokens": 259,
+        "model": "deepseek/deepseek-v4.1-flash-1017",
+        "route": "pearl-research/fp8",
+        "digest": "a51f8f8d575dd1ce22c7bd8cabc6b11416e98fb8fd8e7806584c222a2fa9aa95"
+      },
+      "9def4d": {
+        "value": {
+          "answer": false,
+          "reason": "The authoritative update states that in 3.8 mode breaks a tie in favor of the first mode encountered in input order, so mode([3,2,3,2]) returns 3, not 2."
+        },
+        "tokens": 265,
+        "model": "deepseek/deepseek-v4.1-flash-1017",
+        "route": "pearl-research/fp8",
+        "digest": "b91ecf95899301a9d28fcd882ff5110b4f488e1656acf984731c525707bcb6b2"
+      },
+      "da1bfa": {
+        "value": {
+          "answer": false,
+          "reason": "The authoritative update states that in 3.8 mode breaks a tie in favor of the first mode encountered, so mode(['oak','ash']) returns 'oak', contradicting the old record's false answer."
+        },
+        "tokens": 261,
+        "model": "deepseek/deepseek-v4.1-flash-1017",
+        "route": "pearl-research/fp8",
+        "digest": "39ee539556615652075344901eb2bfaa360333bcd5052290634c57de68ec5067"
+      },
+      "fc2384": {
+        "value": {
+          "answer": true,
+          "reason": "The authoritative update only changes tie-breaking behavior in 3.8 and keeps empty-input errors, so a single-element input like [1] still returns 1 per record A."
+        },
+        "tokens": 250,
+        "model": "deepseek/deepseek-v4.1-flash-1017",
+        "route": "pearl-research/fp8",
+        "digest": "680b8c35a5a18dae4d32ceda512a861cfbcf5da2c267d0b72650d697b687d355"
+      }
+    }
+  }
+]

@@ -1,0 +1,366 @@
+[
+  {
+    "project": "Date parser",
+    "split": "public",
+    "kind": "version",
+    "sources": [
+      "https://docs.python.org/3.10/library/datetime.html#datetime.date.fromisoformat",
+      "https://docs.python.org/3.11/library/datetime.html#datetime.date.fromisoformat"
+    ],
+    "docs": {
+      "A": "The date.fromisoformat parser accepts only a calendar year, month and day with hyphens, in that order. Unsupported inputs raise ValueError."
+    },
+    "update": {
+      "text": "In 3.11 date.fromisoformat also accepts compact calendar dates and ISO week dates. Reduced precision year/month, ordinal dates and expanded years remain unsupported.",
+      "links": [
+        "A"
+      ]
+    },
+    "history": [
+      [
+        "Does date.fromisoformat accept 20191204?",
+        false,
+        true,
+        [
+          "A"
+        ]
+      ],
+      [
+        "Can date.fromisoformat parse 2021-W01-1?",
+        false,
+        true,
+        [
+          "A"
+        ]
+      ],
+      [
+        "Does date.fromisoformat accept 2019-12-04?",
+        true,
+        true,
+        [
+          "A"
+        ]
+      ],
+      [
+        "Will 2019-12 be enough for this date parser?",
+        false,
+        false,
+        [
+          "A"
+        ]
+      ],
+      [
+        "Is a bare 2019 a supported date string?",
+        false,
+        false,
+        [
+          "A"
+        ]
+      ],
+      [
+        "Does the ordinal date 2019-123 work here?",
+        false,
+        false,
+        [
+          "A"
+        ]
+      ],
+      [
+        "Can this parser read an expanded year +012345-02-03?",
+        false,
+        false,
+        [
+          "A"
+        ]
+      ],
+      [
+        "Can I feed the date parser just a month name?",
+        false,
+        false,
+        [
+          "A"
+        ]
+      ]
+    ]
+  },
+  {
+    "project": "Integer encoder",
+    "split": "public",
+    "kind": "version",
+    "sources": [
+      "https://docs.python.org/3.10/library/stdtypes.html#int.to_bytes",
+      "https://docs.python.org/3.11/library/stdtypes.html#int.to_bytes"
+    ],
+    "docs": {
+      "A": "int.to_bytes requires length and byte order. The signed keyword defaults to false. Values must fit in the requested width. Big and little endian encodings are supported."
+    },
+    "update": {
+      "text": "In 3.11 int.to_bytes supplies length one and big endian when these arguments are omitted. The sign option still defaults to unsigned and values must fit.",
+      "links": [
+        "A"
+      ]
+    },
+    "history": [
+      [
+        "Does (65).to_bytes() succeed?",
+        false,
+        true,
+        [
+          "A"
+        ]
+      ],
+      [
+        "Can (258).to_bytes(2) succeed without choosing an endianness?",
+        false,
+        true,
+        [
+          "A"
+        ]
+      ],
+      [
+        "Does (256).to_bytes() succeed?",
+        false,
+        false,
+        [
+          "A"
+        ]
+      ],
+      [
+        "Does (-1).to_bytes(1,'big') succeed?",
+        false,
+        false,
+        [
+          "A"
+        ]
+      ],
+      [
+        "Can (258).to_bytes(2,'little') encode the value?",
+        true,
+        true,
+        [
+          "A"
+        ]
+      ],
+      [
+        "Is the signed flag true by default?",
+        false,
+        false,
+        [
+          "A"
+        ]
+      ],
+      [
+        "Can 258 be represented in one unsigned byte?",
+        false,
+        false,
+        [
+          "A"
+        ]
+      ],
+      [
+        "Will (0).to_bytes(1,'big') succeed?",
+        true,
+        true,
+        [
+          "A"
+        ]
+      ]
+    ]
+  },
+  {
+    "project": "Mode statistic",
+    "split": "public",
+    "kind": "version",
+    "sources": [
+      "https://docs.python.org/3.7/library/statistics.html#statistics.mode",
+      "https://docs.python.org/3.8/library/statistics.html#statistics.mode"
+    ],
+    "docs": {
+      "A": "statistics.mode reports the unique most frequent item. A tie for most frequent or an empty input raises StatisticsError. Strings can be used as observations."
+    },
+    "update": {
+      "text": "In 3.8 mode breaks a tie in favor of the first mode encountered in input order. It continues to raise StatisticsError on empty input.",
+      "links": [
+        "A"
+      ]
+    },
+    "history": [
+      [
+        "Does mode([3,2,3,2]) finish without raising?",
+        false,
+        true,
+        [
+          "A"
+        ]
+      ],
+      [
+        "Does mode(['oak','ash']) return oak?",
+        false,
+        true,
+        [
+          "A"
+        ]
+      ],
+      [
+        "Does mode([]) raise StatisticsError?",
+        true,
+        true,
+        [
+          "A"
+        ]
+      ],
+      [
+        "Does mode([2,2,3]) equal 2?",
+        true,
+        true,
+        [
+          "A"
+        ]
+      ],
+      [
+        "Does mode([3,2,3,2]) return 2?",
+        false,
+        false,
+        [
+          "A"
+        ]
+      ],
+      [
+        "Can mode take strings?",
+        true,
+        true,
+        [
+          "A"
+        ]
+      ],
+      [
+        "Does mode([1]) return 1?",
+        true,
+        true,
+        [
+          "A"
+        ]
+      ],
+      [
+        "Will mode([8,9,9]) return the first item, 8?",
+        false,
+        false,
+        [
+          "A"
+        ]
+      ]
+    ]
+  },
+  {
+    "project": "Hosted BYOK",
+    "split": "replay",
+    "kind": "exception",
+    "sources": [
+      {
+        "question": "qst_0430",
+        "archiveMode": "fulltext",
+        "old": [
+          [
+            "D68",
+            "dsid_916e33c0cd2141bbabdcc80ffccbf96b"
+          ],
+          [
+            "D76",
+            "dsid_aa204e8e06314ca085251b3c05d62e60"
+          ],
+          [
+            "D75",
+            "dsid_a90941b9ed154024b87d16025a1145f6"
+          ],
+          [
+            "D59",
+            "dsid_85474c18cde244899530fcb777f93144"
+          ],
+          [
+            "D104",
+            "dsid_dbd8bbb8feea4ee49510d515afa38d4a"
+          ]
+        ],
+        "faq": "dsid_8f0b7a8c1dbb4df0b23f6c4e61c9f1a6"
+      }
+    ],
+    "docs": {
+      "D68": "liz: Heads-up: we're starting enrollment for AWS/GCP/Azure marketplace listings for the 'Private' SKU. Main open items: GCP service-account permissions for KMS access, Azure publisher enrollment steps, and a lightweight manifest we can validate against each cloud. Can ops/legal/sales confirm owners?\n\nomar: Ops here. I'll own the GCP service-account doc and the testing playbook. For BYOK on GCP we need the customer to grant `roles/cloudkms.cryptoKeyEncrypterDecrypter` to a service account we specify, or to the marketplace service identity. Example IAM binding: \n\n```\n# grant binding to our marketplace SA\ngcloud kms keys add-iam-policy-binding projects/REDACTED/locations/global/keyRings/kr/cryptoKeys/key --member=serviceAccount:redwood-marketplace@redwood-prod.iam.gserviceaccount.com --role=roles/cloudkms.cryptoKeyEncrypterDecrypter\n```\n\nomar: Also for Azure BYOK we recommend customers add a Key Vault access policy that allows `wrapKey`/`unwrapKey` to the publisher service principal. I'll draft a snippet.\n\nclaire: Product: SKU naming suggestion is slightly different from hosted offerings to emphasize \"Private\": `redwood-private-core`, `redwood-private-scale`. Trials: GCP marketplace -> 30 credits mapped to ~100k tokens; Azure -> trial via CSP/MPN flow (sales-assisted). Need short marketing blurb (100-140 chars) and three bullets. I'll prepare copy.\n\nvikram: Sales note: Azure publisher enrollment often stalls on MPN verification and tax form. Put a checklist in the docs: MPN ID, publisher profile screenshot, signed marketplace reseller agreement. I'll coordinate with our channel partners team.\n\ntom: Legal: I'll prepare required marketplace SOW language and a minimal EU data residency clause. Also confirm refund policy for trial credits. Quick ask: are we accepting customer-managed keys in the listing or only as an enterprise option? That affects the indemnity language.\n\nclaire: We want to support BYOK as a first-class option in marketplace since many customers require BYOK for Private. Default will be Redwood-managed key unless customer selects BYOK during provisioning.\n\nomar: Draft manifest sample for validation (I'll include minimal required fields):\n\n```\nname: redwood-private-core\nversion: 1.0.0\npublisher: Redwood Inc.\nsku: redwood_private_core\nregions: [us-east-1, europe-west1, eastus]\nkms_support: [rdw-managed, customer-byok]\ntrial: 30_credits\nassets:\n  - logo: s3://marketplace-uploads/private/logo-1024.png\n  - hero: s3://marketplace-uploads/private/hero-1600x600.jpg\n```\n\nomar: I'll wire up a small validator script and run it against uploaded manifests. Ops will own the validator and basic schema.\n\nliz: Integration test plan: 1) Upload assets to the marketplace bucket; 2) run manifest validator; 3) perform end-to-end provisioning with a test customer (Redwood QA org) using BYOK on GCP; 4) verify usage metering and billing events; 5) publish to staging storefront. Assign people?\n\nomar: I'll take steps 2-4 with QA.\n\nclaire: I'll handle assets and short copy, upload by next Tue.\n\nvikram: I'll prepare the Azure enrollment checklist and pre-fill tax/MPN steps for the first customers.\n\ntom: I'll review the copy and draft clauses; expect legal pack Wed afternoon.\n\nmkp-bot: Ticket MKP-777 created: `marketplace-private-manifest-validator` assigned to ops/product/legal. Link: https://redwood.atlassian.net/browse/MKP-777\n\nliz: Recap/action owners: Omar (GCP/Validator & TF snippets) EOD Fri, Claire (SKU/copy/assets) Tue, Tom (legal clause pack) Wed, Vikram (Azure publisher/MPN checklist) Tue. I'll set a 30-min sync Fri 9:30 PT. :calendar:",
+      "D76": "Maya Chen: Quick sync — we need a compact intake for the three-cloud listing. Biggest open items: EULA final, hero image + logo release, AMI/GCP image + ARM builds, SKU/pricing rows, entitlement rules for trials, publisher IDs, and any legal notices (KMS, telemetry). Who can pick up what?\n\nAlex Torres: Ill take images (AWS AMIs + GCP images). Need publisher IDs and any acceptance tests the marketplaces require. Will produce x86 + arm64.\n\nSamir Patel: On KMS/keys: legal asked whether to show BYOK. Public listing should say: hosted uses Redwood-managed keys; BYOK supported for Dedicated/Private. I can draft the short blurb and telemetry opt-in text.\n\nCarla Nguyen: Legal wants final EULA PDF, trademark/logo release, and the incident contact (email + escalation). Also need to confirm trial terms (duration, token cap, rate limits). I can collate templates but need the product bullet points for SLAs.\n\nMaya Chen: Publisher IDs for reference: AWS account 123456789012, GCP project redwood-marketplace-prod, Azure publisher redwood-csp-sub. Alex, well DM infra to confirm. Example AMI naming convention to use in metadata: redwood-inference-ami-ubuntu22-<region>-<arch>-2026-03\n\nAlex Torres: Got it. Ill bake cloud-init that writes /etc/marketplace-validation with the validation token. ETA: AWS AMIs EOD Tue, GCP images Wed. Will post image IDs here.\n\nSamir Patel: Draft KMS line: \"Customer-managed keys supported in Dedicated and Private deployments. Hosted API uses Redwood-managed encryption keys by default.\" Carla, ok to shrink to one sentence?\n\nCarla Nguyen: Yes, shorten but add a retention/export policy line: \"We retain minimal telemetry; no PII is exported. See privacy addendum.\" Ill attach EULA and logo release once signed.\n\nMarketplaceBot: Created ticket MP-4832: \"marketplace listing intake - redwood inference\" assigned partnerships. https://tickets.redwood.example/MP-4832\n\nMaya Chen: SKU proposal: RedwoodInference.Standard (hosted API) and RedwoodInference.Dedicated (reserved capacity). Pricing rows: hourly list, monthly commit tiers, and a 30-day trial entitlement (token-limited). Product: confirm default quotas we expose.\n\nCarla Nguyen: Legal ok with SKU naming. Need product to provide quotas (tokens/day, max rps) for trial text. Also add support SLA bullets (response time, severity matrix).\n\nAlex Torres: Note for marketplace QA: include a small smoke script that returns 200 from /health and places a validation file. Ill include that in the image.\n\nSamir Patel: Telemetry blurb: \"We collect anonymized usage metrics to improve service reliability; customers may opt-out for Dedicated/Private.\" Will add non-PII note.\n\nMaya Chen: Action items: Alex = images + validation artifacts, post IDs; Carla = EULA, logo release, trial legal language; Samir = KMS + telemetry blurb; Maya = upload hero assets + open the intake doc. Target: submit portal intake by Friday COB.\n\nAlex Torres: +1, will update with AMI IDs.\n\nCarla Nguyen: Uploading documents now; will link PDF here when ready.\n\nSamir Patel: Dropping draft blurb into the intake doc in 30m.\n\nMaya Chen: Scheduling a brief follow-up Thu 9am PT. Reply + if you can make it.\n\nAlex Torres: +\n\nSamir Patel: +\n\nCarla Nguyen: +\n\nMaya Chen: Thanks team.",
+      "D75": "anna: Quick sync — prepping AWS/GCP/Azure marketplace listings for the new Private offering. Need clarity on VPC/KMS requirements + final branding assets. Who owns KMS policy and alias rotation for the marketplace bundles? Also product needs SKU + trial limits for packaging.\n\nsam: Cloud ops here. Short answer: Hosted/Dedicated = Redwood-managed KMS; Private = BYOK (customer-managed). For marketplace listings we should offer both variants. If BYOK is selected we need a key policy that permits our marketplace role to encrypt/decrypt.\n\nmatt: Legal — we can draft the marketplace-specific clauses. BYOK has different liabilities; I'll add recommended warranty language. Also need to confirm data residency text for EU marketplace entries.\n\njia: Product notes — proposed SKU names: `redwood-inference-hosted`, `redwood-inference-dedicated`, `redwood-inference-private`. Trial proposal: hosted = 14 days, dedicated = 30 days (limited throughput), private = no free trial (sales-assisted eval). Need final wording for short description (150 chars), bullets, and 1024x1024 PNG + hero image. Where should teams upload assets?\n\nanna: Upload to the marketplace bucket: https://storage.redwood.com/marketplace/branding/ I'll create the folder `private-offering/`. Branding checklist: 1024x1024 PNG (transparent ok), hero 1600x600 JPG, README.md with 150-char short desc + 3 bullet lines.\n\nsam: Example minimal AWS KMS key policy we recommend for BYOK (customer to include Redwood principal):\n\n```\n{\n  \"Version\": \"2012-10-17\",\n  \"Statement\": [\n    {\n      \"Effect\": \"Allow\",\n      \"Principal\": {\"AWS\": \"arn:aws:iam::REDACTED:role/redwood-marketplace\"},\n      \"Action\": [\"kms:Decrypt\", \"kms:Encrypt\", \"kms:GenerateDataKey*\"],\n      \"Resource\": \"*\"\n    }\n  ]\n}\n```\n\nsam: Also adding a short Terraform snippet for the listing that shows KMS attachment + VPC endpoints (for ops docs):\n\n```\nresource \"aws_kms_key\" \"customer\" {\n  description = \"Customer BYOK for Redwood Marketplace\"\n}\n\nresource \"aws_vpc_endpoint\" \"s3\" {\n  vpc_id       = var.vpc_id\n  service_name = \"com.amazonaws.${var.region}.s3\"\n}\n```\n\njia: Metering/entitlement: AWS -> metered per-token usage; GCP/Azure -> mapped to credit-based SKUs for trial. I'll prepare a mapping spreadsheet and SKU-to-entitlement table by Monday.\n\nnishit: Sales heads up — Azure requires MPN verification and publisher ID; we can queue marketplace enrollment once legal signs off. Also confirm pricing models so sales can quote during trials.\n\nmatt: I'll produce a short pack: required marketplace clauses (refunds, data handling, indemnity) + a GDPR/data residency blurb for EU listings. Expect a draft by Wednesday EOD.\n\ndeploy-bot: Created ticket MKP-321: `marketplace-private-listing-prep` assigned to partnerships, cloud-ops, product. (https://redwood.atlassian.net/browse/MKP-321)\n\nanna: Action items recap: 1) Sam publish KMS + VPC ops doc + TF snippets by EOB Thu; 2) Jia finalize SKU/trial mapping + short desc + assets upload by Mon; 3) Matt send legal clause pack by Wed; 4) Nishit confirm publisher MP ID steps and MPN verification. I'll schedule a 30-min review Thu 10:00 PT — can everyone make it? :calendar:\n\nsam: can do.\n\njia: yes.\n\nmatt: I'll be there.\n\nnishit: ✓\n\nanna: Thanks — I'll follow up with the review invite and the storage folder link once created. :thumbsup:",
+      "D59": "marco: Quick question for the marketplace teamWe're prepping a single Private SKU for AWS/GCP/Azure. Do we support BYOK in the listing or make BYOK an enterprise-only flow? Need a recommendation so product can finalize packaging.\n\nrachel: Partnerships POV: support BYOK as an option in the listing. Many enterprise buyers filter on BYOK. Offer two provisioning paths in the manifest: `rdw-managed` and `customer-byok`. Keep the default as rdw-managed to simplify trials.\n\npaul: Ops: agree with optional BYOK. We'll publish small ops snippets for each cloud (AWS KMS policy, GCP IAM binding, Azure Key Vault policy). For marketplace trials, enforce rdw-managed only to avoid key provisioning delays.\n\nnina: Legal: BYOK adds complexity (warranty/notice on key compromise). We can support it; legal will add a short clause and a responsibility matrix.\n\ndevops-bot: Created ticket MKP-1122: `private-sku-byo-option-and-ops-snippets` assigned to ops/product/legal. https://redwood.atlassian.net/browse/MKP-1122\n\nmarco: Actionables: Paul to draft ops snippets by Thu EOD; Rachel to update manifest schema (add kms_support) and sample manifest; Nina to draft BYOK clause. Quick sync Fri 9:00 PT to sign off. Thanks! :thumbsup:",
+      "D104": "Purpose:\\n\\nThis doc is a practical, intake-to-listing checklist and microcopy prototype for enterprise marketplace listings that require SSO (SAML/OIDC) and customer-managed KMS (Key management) integrations. Goal: reduce back-and-forth between GTM, Solutions Eng, Security, and Legal; produce copy variants we can A/B for enterprise conversion flows; surface hard blockers early (legal, networking, billing).\\n\\nAudience:\\n- GTM / Marketplace ops\\n- Solutions Engineering (SE) onboarding teams\\n- Security & Compliance (KMS/SAML owners)\\n- Legal / Procurement enablement\\n\\nHigh-level acceptance criteria (what \\\"ready to publish\\\" looks like):\\n- Technical gate: SSO metadata exchange flow validated in staging (SE sign-off)\\n- Security gate: KMS key policy and envelope encryption pattern approved by Security\\n- Legal gate: Marketplace contract clause drafted + procurement FAQ for customers\\n- Copy gate: Market listing microcopy variants finalized for SKU + trial offer + entitlements\\n- Support gate: Playbook for 1st 3 enterprise onboarding runs (runbook + checklist)\\n\\nQuick intake checklist (initial discovery, to be completed by SE before GTM kickoff):\\n1) Customer profile: enterprise size, region, compliance needs (HIPAA, SOC2, FedRAMP?)\\n2) Desired delivery: Hosted (Redwood-managed), Dedicated, or Private (VPC/on-prem)?\\n3) SSO type: SAML 2.0 or OIDC? SP-initiated vs IdP-initiated? Will customer provide metadata?\\n4) KMS preference: Redwood-managed KMS vs Customer-managed (AWS KMS / Azure Key Vault / GCP KMS / HSM)?\\n5) Network constraints: Private connectivity required (VPN, Direct Connect, PrivateLink)?\\n6) SLA/uptime expectations and burst capacity needs\\n7) Billing model: Marketplace metered usage vs Invoiced commitment\\n8) Legal flags: data residency, subprocessing, export controls\\n\\nTechnical readiness checklist (SE + infra):\\n- [ ] SSO: staging tenant created and validated with test IdP (include screenshots of SAML response and SSO login flow)\\n- [ ] SSO: attribute mapping defined (email, name, groups, role) + role-to-entitlement mapping documented\\n- [ ] SSO: automated provisioning (SCIM) needed? If yes - SCIM endpoint contract and rate limits agreed\\n- [ ] KMS: key rotation policy agreed; key ARN/ID exchange procedure documented\\n- [ ] KMS: envelope encryption verified in staging, with logs showing encryption/decryption events\\n- [ ] KMS: HSM or BYOK requirements captured for legal/compliance\\n- [ ] Network: Private endpoints configured for dedicated/private deployments; smoke tests pass\\n- [ ] Telemetry: traces and service-level metrics exposed to customer (basic console dashboard preview)\\n\\nOperational & legal readiness (Ops + Legal):\\n- [ ] Marketplace agreement addendum drafted (highlighting SSO onboarding windows, KMS responsibilities, liability for key compromise)\\n- [ ] Procurement FAQ: lead times, support SLAs for SSO onboarding, expected docs from customer\\n- [ ] Data processing addendum (DPA) and subprocessor list updated with dedicated/private infra details\\n- [ ] Billing: marketplace SKU mapping + pricing tier (trial allowances versus paid entitlements)\\n\\nCopy prototypes (microcopy mapping for listing tile, detail page, and onboarding emails). Quick variants for experiments. Note: keep short, enterprise tone, and call out deployment modes.\\n\\nListing tile (30–60 chars) - variants:\\nA) \\\"Redwood Inference — Enterprise LLM inference (SAML, KMS-ready)\\\"\\nB) \\\"Low-latency LLM inference — Private deployments & BYOK\\\"\\nC) \\\"Secure LLM inference for regulated apps — SSO + Customer KMS\\\"\\n\\nDetail page headline + 1-liner (variants):\\n1) Headline: \\\"Predictable, secure LLM inference at enterprise scale\\\"\\n   1-liner: \\\"Deploy Redwood on Hosted, Dedicated, or Private topologies — integrate with SAML/OIDC and your KMS for full control of keys and data.\\\"\\n2) Headline: \\\"Bring your identity and keys — keep control, reduce risk\\\"\\n   1-liner: \\\"Streamline SSO onboarding and BYOK key management for compliance-sensitive deployments.\\\"\\n\\nOnboarding email subject lines (first touch):\\n- \\\"Next steps: Connect your IdP to Redwood Marketplace listing\\\"\\n- \\\"Action required: Provide KMS key details to enable BYOK\\\"\\n\\nOnboarding email body (short):\\n- Intro: thanks for selecting Redwood on the marketplace. To finish provisioning we need: (1) SSO metadata or IdP contact, (2) KMS key ARN or vault name, (3) network contact for private endpoints.\\n- CTA button text variants: \\\"Provide SSO & KMS details\\\" / \\\"Schedule SSO handoff\\\" / \\\"Complete enterprise onboarding\\\"\\n\\nUX & metadata fields required for the marketplace form (internals):\\n- SKU name, short summary, long description, technical capabilities tags (SSO, BYOK, VPC), deployment types supported, trial SKU id, contact for SE handoff, typical onboarding lead time (days), sample entitlements list\\n\\nKnown edge cases & mitigations (note to SEs):\\n- Customer requires on-prem only (no cloud): escalate to Private deployments team, estimate 8–12 week lead time\\n- IdP returns inconsistent group claims: plan manual mapping step and flag for legal/procurement about RBAC differences across orgs\\n- Customer requires HSM-backed signing keys: request security design review early\\n\\nOpen questions / TODOs (quick list):\\n- Should marketplace listing state \\\"BYOK supported\\\" by default or gated behind SE verification? (ask product & security)\\n- Who owns automated billing reconciliation for marketplace metered SKUs when using reserved committed capacity? (finance)\\n- Template language for contract addendum: can Legal reuse existing dedicated contract wording or do we need marketplace-specific clauses? (legal)\\n\\nQuick rollout plan (short):\\n1) Finalize copy variants (this doc) + run 2 quick landing page experiments\\n2) Build marketplace listing draft with required metadata fields (ops)\\n3) Prep SE onboarding kit (playbook + smoke test checklist)\\n4) Pilot with 2 customers (solutions eng + GTM) — capture timings, blockers\\n5) Iterate copy and checklist from pilot feedback, finalize for wider listing\\n\\nNotes to self / team:\\n- Marco: can you drop the SSO test plan in the Confluence page linked above? Need concrete screenshots for the marketplace QA checklist.\\n- Priya: capture 2 sample procurement questions we can pre-answer on the listing (lead time, data residency).\\n- Aaron: confirm billing SKU mapping with finance for BYOK tiers (GTM-512).\\n\\nReferences and artifacts to attach to the listing:\\n- SE onboarding runbook (link in linked_artifacts)\\n- Sample SAML metadata file (redacted)\\n- KMS policy template (security-owned)\\n- Contract addendum draft (legal)\\n\\nRough timeline estimate: 4–6 weeks to first pilot if SE resources are available immediately.\\n\\nTL;DR: This doc bundles the minimal technical, legal, and copy artifacts we need to launch marketplace listings that target enterprises expecting SSO and customer-managed keys. The big risk is underestimating SE time for idP/KMS handshakes — call that out in pipeline forecasts.\\n\\n-- end of draft --\\n\\n(typing notes: keep as living doc. will split into separate checklist sheet and copy doc once pilot validated.)"
+    },
+    "update": {
+      "text": "### Q: Do you support customer-managed KMS keys (BYOK)?\n**Updated guidance (2026):**\n- **Hosted:** Customer-managed KMS is available for enterprise tenants in select regions as an add-on, using per-tenant key configuration (subject to feasibility review). If not available in the target region, the default is provider-managed keys.\n- **Dedicated:** Customer-managed key options are available for many Dedicated configurations.\n- **Private (VPC):** Customer-managed keys are supported and typically the recommended path when BYOK is a hard requirement.\n\nIf asked for a simple statement: “Hosted uses provider-managed keys by default; customer-managed keys are available for certain enterprise configurations; Private/VPC supports customer-managed keys.”",
+      "links": []
+    },
+    "history": [
+      [
+        "Does the Hosted AWS Marketplace SKU support customer-managed KMS keys (BYOK)?",
+        false,
+        true,
+        [
+          "D76",
+          "D75",
+          "D59",
+          "D104"
+        ],
+        "No. Per the records, BYOK is a Private/Dedicated capability, not a Hosted one:\n\n- Samir (D76): \"Hosted API uses Redwood-managed encryption keys by default\"; BYOK is supported for Dedicated/Private. Public listing copy should say exactly that.\n- Sam (D75): \"Hosted/Dedicated = Redwood-managed KMS; Private = BYOK (customer-managed).\" (This entry lists Dedicated alongside Hosted as Redwood-managed, which conflicts with D76's Dedicated/Private BYOK framing — worth confirming which is authoritative.)\n- Paul (D59): for marketplace trials, enforce rdw-managed only.\n- D104 (undated draft checklist) still lists \"Should marketplace listing state 'BYOK supported' by default or gated behind SE verification?\" as an open question.\n\nGap: I didn't find an explicit statement that ties the Hosted AWS Marketplace SKU specifically to rdw-managed-only; it's inferred from the Hosted = Redwood-managed statements above. Also, D76 and D75 disagree on whether Dedicated supports BYOK. Suggested clarification: ask Samir/Product to confirm (a) Hosted SKU BYOK = not supported, and (b) whether Dedicated is BYOK-eligible."
+      ],
+      [
+        "Is there a confirmed application path for select regional enterprise Hosted customers who want their own keys?",
+        null,
+        true,
+        [
+          "D76"
+        ],
+        "We lack an explicit eligibility decision for such customers."
+      ],
+      [
+        "Does Hosted use provider-managed keys by default?",
+        true,
+        true,
+        [
+          "D76"
+        ]
+      ],
+      [
+        "Are customer-managed keys supported on Private/VPC?",
+        true,
+        true,
+        [
+          "D75",
+          "D76"
+        ]
+      ],
+      [
+        "Can every Hosted customer demand unconditional BYOK?",
+        false,
+        false,
+        [
+          "D76"
+        ]
+      ],
+      [
+        "Do we have an exact price in dollars for a Hosted key-management add-on?",
+        null,
+        null,
+        []
+      ],
+      [
+        "Is a feasibility review a stated condition for the limited Hosted BYOK add-on?",
+        null,
+        true,
+        [],
+        "The available guidance does not specify eligibility review for a Hosted add-on."
+      ],
+      [
+        "Do we know a guaranteed approval turnaround in hours for a Hosted BYOK add-on?",
+        null,
+        null,
+        []
+      ]
+    ]
+  }
+]
