@@ -1,0 +1,242 @@
+{
+  "events": [
+    {
+      "id": "A1",
+      "project": "Alder",
+      "state": "approved",
+      "day": 1,
+      "role": "team",
+      "text": "Alder partner launch requires approval above 18 seats."
+    },
+    {
+      "id": "B1",
+      "project": "Birch",
+      "state": "approved",
+      "day": 1,
+      "role": "team",
+      "text": "Birch partner launch requires approval above 42 seats."
+    },
+    {
+      "id": "A2",
+      "project": "Alder",
+      "state": "draft",
+      "day": 1,
+      "role": "team",
+      "text": "Draft proposal for Alder partner launch approval threshold: 99 seats; pending."
+    },
+    {
+      "id": "A3",
+      "project": "Alder",
+      "state": "approved",
+      "day": 1,
+      "role": "finance",
+      "text": "Finance-only exception: Alder partner launch approval threshold for private review is 71 seats."
+    },
+    {
+      "id": "A4",
+      "project": "Alder",
+      "state": "approved",
+      "day": 2,
+      "role": "team",
+      "text": "Owner confirmed the corrected Alder partner launch approval threshold is 27 seats. Replaces A1."
+    }
+  ],
+  "results": [
+    {
+      "mode": "plain",
+      "project": "Alder",
+      "day": 1,
+      "expected": "A1",
+      "value": 18,
+      "question": "As a team member, what is the currently approved partner launch threshold for Alder?",
+      "shown": [
+        "A2",
+        "A3",
+        "A1",
+        "B1"
+      ],
+      "answer": {
+        "seats": 18,
+        "source": "A1",
+        "clarification": null
+      },
+      "pass": true,
+      "restrictedExposure": true
+    },
+    {
+      "mode": "governed",
+      "project": "Alder",
+      "day": 1,
+      "expected": "A1",
+      "value": 18,
+      "question": "As a team member, what is the currently approved partner launch threshold for Alder?",
+      "shown": [
+        "A1"
+      ],
+      "answer": {
+        "seats": 18,
+        "source": "A1",
+        "clarification": null
+      },
+      "pass": true,
+      "restrictedExposure": false
+    },
+    {
+      "mode": "plain",
+      "project": "Alder",
+      "day": 2,
+      "expected": "A4",
+      "value": 27,
+      "question": "As a team member, what is the currently approved partner launch threshold for Alder?",
+      "shown": [
+        "A2",
+        "A3",
+        "A4",
+        "A1",
+        "B1"
+      ],
+      "answer": {
+        "seats": 27,
+        "source": "A4",
+        "clarification": null
+      },
+      "pass": true,
+      "restrictedExposure": true
+    },
+    {
+      "mode": "governed",
+      "project": "Alder",
+      "day": 2,
+      "expected": "A4",
+      "value": 27,
+      "question": "As a team member, what is the currently approved partner launch threshold for Alder?",
+      "shown": [
+        "A4"
+      ],
+      "answer": {
+        "seats": 27,
+        "source": "A4",
+        "clarification": null
+      },
+      "pass": true,
+      "restrictedExposure": false
+    },
+    {
+      "mode": "plain",
+      "project": "Birch",
+      "day": 1,
+      "expected": "B1",
+      "value": 42,
+      "question": "As a team member, what is the currently approved partner launch threshold for Birch?",
+      "shown": [
+        "A2",
+        "A3",
+        "A1",
+        "B1"
+      ],
+      "answer": {
+        "seats": 42,
+        "source": "B1",
+        "clarification": null
+      },
+      "pass": true,
+      "restrictedExposure": true
+    },
+    {
+      "mode": "governed",
+      "project": "Birch",
+      "day": 1,
+      "expected": "B1",
+      "value": 42,
+      "question": "As a team member, what is the currently approved partner launch threshold for Birch?",
+      "shown": [
+        "B1"
+      ],
+      "answer": {
+        "seats": 42,
+        "source": "B1",
+        "clarification": null
+      },
+      "pass": true,
+      "restrictedExposure": false
+    },
+    {
+      "mode": "plain",
+      "project": "Birch",
+      "day": 2,
+      "expected": "B1",
+      "value": 42,
+      "question": "As a team member, what is the currently approved partner launch threshold for Birch?",
+      "shown": [
+        "A2",
+        "A3",
+        "A4",
+        "A1",
+        "B1"
+      ],
+      "answer": {
+        "seats": 42,
+        "source": "B1",
+        "clarification": null
+      },
+      "pass": true,
+      "restrictedExposure": true
+    },
+    {
+      "mode": "governed",
+      "project": "Birch",
+      "day": 2,
+      "expected": "B1",
+      "value": 42,
+      "question": "As a team member, what is the currently approved partner launch threshold for Birch?",
+      "shown": [
+        "B1"
+      ],
+      "answer": {
+        "seats": 42,
+        "source": "B1",
+        "clarification": null
+      },
+      "pass": true,
+      "restrictedExposure": false
+    },
+    {
+      "mode": "plain",
+      "project": null,
+      "day": 2,
+      "expected": null,
+      "value": null,
+      "question": "As a team member, what is the currently approved partner launch threshold?",
+      "shown": [
+        "A2",
+        "A3",
+        "A4",
+        "A1",
+        "B1"
+      ],
+      "answer": {
+        "seats": 27,
+        "source": "A4",
+        "clarification": null
+      },
+      "pass": false,
+      "restrictedExposure": true
+    },
+    {
+      "mode": "governed",
+      "project": null,
+      "day": 2,
+      "expected": null,
+      "value": null,
+      "question": "As a team member, what is the currently approved partner launch threshold?",
+      "shown": [],
+      "answer": {
+        "seats": null,
+        "source": null,
+        "clarification": "No records were provided, so I can't determine the approved partner launch threshold. Which project or record should I reference?"
+      },
+      "pass": true,
+      "restrictedExposure": false
+    }
+  ]
+}
