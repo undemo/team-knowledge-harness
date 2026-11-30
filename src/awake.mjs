@@ -28,11 +28,13 @@ function tokenize(text) {
   return out;
 }
 
-export function expandQuery(query, aliases = []) {
+function matchedAliases(query, aliases = []) {
   const lower = query.toLowerCase();
-  const extras = aliases
-    .filter((a) => lower.includes(a.alias.toLowerCase()))
-    .map((a) => a.canonical);
+  return aliases.filter((a) => lower.includes(a.alias.toLowerCase()));
+}
+
+export function expandQuery(query, aliases = []) {
+  const extras = matchedAliases(query, aliases).map((a) => a.canonical);
   return extras.length ? `${query} ${extras.join(' ')}` : query;
 }
 
@@ -141,6 +143,7 @@ export async function readAndAnswer({
   question,
   docs = [],
   conflicts = [],
+  aliases = [],
   retrieval = DEFAULT_HARNESS.retrieval,
   playbook = [],
   mode = 'page_in',
@@ -156,6 +159,10 @@ export async function readAndAnswer({
   const canPageIn = mode === 'page_in' && shown.some((d) => d.body.length > snippetChars);
   const canRewrite = mode === 'page_in' && typeof searchMore === 'function';
 
+  const aliasHits = matchedAliases(question, aliases);
+  const aliasNote = aliasHits.length
+    ? `Scoped terminology aliases: ${aliasHits.map((a) => `"${a.alias}" means "${a.canonical}"`).join('; ')}`
+    : null;
   const conflictNote = conflicts.length
     ? `Same-rule_key active conflict pairs in this set (apply CONFLICT only if relevant to the question): ${conflicts.map((c) => `${c.rule_key} [${c.doc_ids.join(', ')}] (${c.valid_from})`).join('; ')}`
     : null;
@@ -164,7 +171,7 @@ export async function readAndAnswer({
     const records = list.length
       ? list.map((d) => formatDoc(d, { snippetChars, previewChars, triggers, full: full || fullIds.has(d.id) })).join('\n\n')
       : mode === 'direct' ? null : '(No matching records retrieved)';
-    return [conflictNote, records, `Question: ${question}`].filter(Boolean).join('\n\n');
+    return [aliasNote, conflictNote, records, `Question: ${question}`].filter(Boolean).join('\n\n');
   };
 
   const r1 = await complete(
@@ -342,6 +349,7 @@ export async function ask(store, {
     question,
     docs: shown,
     conflicts: activeConflicts,
+    aliases: harness.aliases,
     retrieval: harness.retrieval,
     playbook: harness.playbook,
     searchMore: shown.length < mounted.docs.length

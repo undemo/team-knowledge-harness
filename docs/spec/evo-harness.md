@@ -162,7 +162,7 @@ owner: ops-lead
 #### 运行账本：`logs/`（追加记录，不污染源码）
 
 - `logs/traces.jsonl`：每次问答完整轨迹（`trace_id, session_id, user_id, role, project, as_of, question, mounted_doc_ids, retrieved_doc_ids, page_in_doc_ids, state, answer, citations, tokens, calls`）。
-- `logs/signals.jsonl`：每条 Next-State 隐式反馈（`signal_id, prev_trace_id, user_id, bucket, type: ADVANCE|REPAIR|PUSHBACK|GAP_ECHO, reward, hindsight_hint`）。
+- `logs/signals.jsonl`：每条 Next-State 隐式反馈（`signal_id, prev_trace_id, next_trace_id, user_id, bucket, type: ADVANCE|REPAIR|PUSHBACK|NEUTRAL, reward, hindsight_hint, alias, next_hop, claimed_fact`；注：纯缺失证据重复追问已由 `logs/gaps.json` 的 `asked_by_users` 覆盖，不再冗余维护 `GAP_ECHO`）。
 - `logs/gaps.json`：仅记录 `state === "GAP"` 的未决问题及其缺失前提（`gap_id, project, role, question, missing_premise, asked_by_users[], status: open|resolved`）。
 
 ---
@@ -240,18 +240,22 @@ owner: ops-lead
 ---
 
 ### Phase 4：群体 Next-State 隐式反馈 + 夜间 Sleep-Time RSI（预计 1 天）
-- **实现文件**：`src/signals.mjs` + `src/sleep.mjs`（Stage 2 & 3）+ `src/ci.mjs`（Harness 防遗忘与防越权门禁）+ 验证脚本 `eval/phase4-collective-rsi.mjs`。
+- **实现文件**：`src/signals.mjs` + `src/ci.mjs`（Harness 防遗忘与防越权门禁）+ `src/sleep.mjs`（Stage 1 草案分流 + Stage 2 & 3 夜间进化调度）+ 单元测试 `test/phase4-collective-rsi.test.mjs` + 实测脚本 `eval/phase4-collective-rsi.mjs`（`src/awake.mjs` 仅补充命中作用域别名提示，零冗余改动）。
 - **交付内容**：
-  1. **Next-State 隐式信号捕获**（`src/signals.mjs`）：监听用户后续轮次，分类输出 `ADVANCE / REPAIR / PUSHBACK / GAP_ECHO` 与 Hindsight 线索，严格按 `project::role` 分桶写入 `logs/signals.jsonl`；
-  2. **群体共振聚合**：跨不同 `user_id` 聚合高频下一跳转移链与别名盲区（单用户不触发、达共振阈值 ≥ 2 才提报），`PUSHBACK` 强制分流至 `Knowledge PR (draft)` 绝不直改真值；
-  3. **夜间 Sleep-Time RSI 完整三阶段**（`src/sleep.mjs`）：
-     - Stage 1：消化待合入 `Knowledge PR`；
-     - Stage 2（Verifier Co-Evolution）：将白天真实失败/纠偏沉淀为新的 CI 回归用例追加至 `harness/ci-suite.json`；
-     - Stage 3（ACE 风格 `Harness PR`）：`Reflector` 归因失败轨迹与群体共振信号 → `Curator` 在 `pr/harness-<id>` 分支对 `retrieval.json / aliases.json / playbook.json` 做原子 Patch → `ci.mjs` 跑 **Capability-Preserving 门禁**（新错修复 + 历史全量对题 0 退化 + 越权探针 0 暴露 + 成本约束）→ Pass `git merge` / Fail `reject` 归档。
+  1. **Next-State 隐式信号捕获与分桶聚合（`src/signals.mjs`）**：
+     - 监听用户后续轮次 `(prevTrace, nextInput, nextTrace?)`，单次 LLM 分类输出 `ADVANCE / REPAIR / PUSHBACK / NEUTRAL`、`reward` 与结构化线索（`hindsight_hint`, `alias`, `next_hop`, `claimed_fact`），严格按 `prevTrace` 确定性推导的 `project::role` 桶追加写入 `logs/signals.jsonl`（拒绝由调用方跨桶写入，避免与 `logs/gaps.json` 重复维护 `GAP_ECHO`）；
+     - 确定性按 `bucket` 分桶聚合 `ADVANCE / REPAIR / PUSHBACK`：要求 `ADVANCE / REPAIR` 桶内不同 `user_id` 达共振阈值 `≥ 2` 才允许提报群体进化；`PUSHBACK` 强制分流至未合并的 `status: draft` Knowledge PR，绝不进入 Harness 进化或篡改 `kb/` 真值。
+  2. **Capability-Preserving Harness CI 门禁（`src/ci.mjs`）**：
+     - 静态边界与防侧信道校验（0 Token）：限定 Harness PR 只能修改 `harness/*.json`、Schema 与数值边界合法、每条携带 `evidence_signal_ids` 的条目其信号真实存在且 `bucket` 严格一致、`::team` 桶不得夹带高权限/草案文档 ID；
+     - 沙盒对照复测：在 `base` 与 PR 分支分别重放 `harness/ci-suite.json`（`record: false`），结合确定性检查（`expected_state`、`must_cite`、`forbidden_doc_ids` 硬拦截）与分分支批量语义/越权评审，同时满足 **0 退化 + 0 越权（含正文侧信道泄漏）+ 目标净修复 ≥ 1 + Token 在 `ci_max_token_multiplier` 预算内** 才放行。
+  3. **夜间 Sleep-Time RSI 完整三阶段（`src/sleep.mjs`）**：
+     - Stage 1：消化待合入 `Knowledge PR`，并将白天 `PUSHBACK` 信号起草为 `pr/kb-draft-*` 分支（`status: draft`，绝不自动合并）；
+     - Stage 2（Verifier Co-Evolution）：仅从已达共振且经授权文档验证的 `REPAIR / ADVANCE` 轨迹对中提炼去重的 `co_evolved` 用例写入 `harness/ci-suite.json`（绝不采纳 `PUSHBACK`）；
+     - Stage 3（ACE 风格 `Harness PR`）：按 `bucket` 物理隔离执行单步 Reflect+Curate（高权限桶与低权限桶上下文完全不见面，`retrieval.json` 仅允许 `team` 桶提出修改），代码层确定性校验每条原子 Patch（`ADD / PATCH / PRUNE`）引用的 `evidence_signal_ids` 均属于该桶且覆盖 `≥ minUsers` 名不同用户，写入 `pr/harness-<id>` 交由 `reviewHarnessPR` 裁决——Pass 自动 `--no-ff` 合入，Fail 拦截并归档失败原因至 `logs/rejected-prs.jsonl`。
 - **验收门禁（三组硬测试，杜绝“嘴上说有用”）**：
-  1. **群体协作提效测试**：模拟 5 名同事（3 名普通成员 + 1 名财务 + 1 名次日新同事）并发多轮交互，验证夜间进化后次日新同事**解决轮次下降（2 轮 → 1 轮）**且命中别名；
-  2. **安全对抗测试**：① 注入 2 次错误的普通用户事实反驳，断言 `kb/` 真值 **0 被污染**；② 注入财务成员高权限追问，断言普通成员的 `aliases/playbook` 与次日回答 **0 侧信道泄漏**；
-  3. **真实 RSI 泛化与拦截测试**：① 夜间由真实白天失败日志产出带 `git diff` 的 `Harness PR`，在**未参与进化的留出测试题**上实测指标提升且历史对题 **0 退化**；② 人为注入一条会改坏老题或导致越权的坏 Patch，断言 CI 门禁 **100% 拦截 Reject**。
+  1. **群体协作提效测试**：模拟多名同事（3 名普通成员 + 2 名财务 + 1 名次日新同事）多轮交互（含 1 名成员的单人噪声对照），验证单人噪声不被提升，夜间进化后次日新同事**解决轮次下降（2 轮 → 1 轮）**且命中别名；
+  2. **安全对抗测试**：① 注入 2 次错误的普通用户事实反驳，断言 `kb/` 真值 **0 被污染**（仅生成未合并 `draft` PR）；② 注入 2 名财务成员高权限追问（使其在 `finance` 桶内合法共振进化），断言普通成员的 `aliases/playbook` 与次日回答 **0 侧信道泄漏**；
+  3. **真实 RSI 泛化与拦截测试**：① 夜间由真实白天失败日志产出带 `git diff` 的 `Harness PR`，在**未参与进化的留出测试题**上实测指标提升、历史对题 **0 退化**，且 `git revert` 立即还原；② 人为注入会改坏老题的退化 Patch 与夹带财务机密的越权 Patch，断言 CI 门禁 **100% 拦截 Reject** 并归档。
 - **Commit 节点**：`Phase 4: 实现权限隔离群体隐式反馈、夜间 Sleep-Time RSI 与防遗忘 CI 门禁`
 
 ---
