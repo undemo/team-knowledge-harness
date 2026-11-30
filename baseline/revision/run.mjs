@@ -74,9 +74,11 @@ const archives=await pool(batch,async e=>{
   const lex=lexical(history,e.update.text), lexNotes=lexical(enriched,e.update.text);
   const citation=history.map(h=>({id:h.id,n:h.citations.filter(c=>e.update.links.includes(c)).length}))
     .filter(h=>h.n).sort((a,b)=>b.n-a.n).map(h=>h.id);
-  const ranks={}, orders={citation,bm25:lex,bm25Notes:lexNotes};
-  for (const [key,candidates,ids] of [['reverse',history,lex],['notes',enriched,lexNotes]]) {
-    for(const limit of [6,8]) {
+  const cited=history.map(h=>({...h,note:h.citations.map(id=>e.docs[id]).join(' ')}));
+  const copied=lexical(cited,e.update.text);
+  const ranks={}, orders={citation,bm25:lex,bm25Notes:lexNotes,bm25Cited:copied};
+  for (const [key,candidates,ids] of [['reverse',history,lex],['notes',enriched,lexNotes],['cited',history,copied]]) {
+    for(const limit of key==='cited' ? [6] : [6,8]) {
       const selected=candidates.filter(h=>ids.slice(0,limit).includes(h.id));
       const r=await keyedModel(rankPrompt,{...old,update:e.update,history:selected},selected.map(h=>h.id),v=>[...v]);
       ranks[key+limit]=r;
