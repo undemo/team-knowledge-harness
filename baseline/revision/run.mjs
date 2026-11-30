@@ -54,8 +54,13 @@ function lexical(history, query) {
   return [...new Set([...hits,...history.map(h=>h.id)])];
 }
 
-function assertIds(result, candidates) {
-  assert.deepEqual([...result].sort(),candidates.map(h=>h.id).sort());
+async function keyedModel(prompt, input, ids, getIds) {
+  const initial=await model(prompt,input);
+  const valid=result=>JSON.stringify(getIds(result.value).sort())===JSON.stringify([...ids].sort());
+  if(valid(initial)) return initial;
+  const retry=await model(prompt,{...input,requiredAnswerIds:ids,instruction:'Use only the exact answer IDs listed here, never source IDs.'});
+  assert(valid(retry),'invalid answer IDs after clarification');
+  return {...retry,initial,tokens:initial.tokens+retry.tokens};
 }
 
 const split=process.argv[2] || 'dev';
@@ -64,8 +69,7 @@ assert(batch.length,'choose dev, test, public or replay');
 const archives=await pool(batch,async e=>{
   const history=e.history.map(({id,question,answer,citations})=>({id,question,answer,citations}));
   const old={project:e.project,records:e.docs};
-  const write=await model(writePrompt,{...old,history});
-  assertIds(Object.keys(write.value),history);
+  const write=await keyedModel(writePrompt,{...old,history},history.map(h=>h.id),Object.keys);
   const enriched=history.map(h=>({...h,note:write.value[h.id]}));
   const lex=lexical(history,e.update.text), lexNotes=lexical(enriched,e.update.text);
   const citation=history.map(h=>({id:h.id,n:h.citations.filter(c=>e.update.links.includes(c)).length}))
@@ -74,8 +78,7 @@ const archives=await pool(batch,async e=>{
   for (const [key,candidates,ids] of [['reverse',history,lex],['notes',enriched,lexNotes]]) {
     for(const limit of [6,8]) {
       const selected=candidates.filter(h=>ids.slice(0,limit).includes(h.id));
-      const r=await model(rankPrompt,{...old,update:e.update,history:selected});
-      assertIds(r.value,selected);
+      const r=await keyedModel(rankPrompt,{...old,update:e.update,history:selected},selected.map(h=>h.id),v=>[...v]);
       ranks[key+limit]=r;
       orders[key+limit]=r.value;
     }
