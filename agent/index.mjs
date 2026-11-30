@@ -15,10 +15,10 @@ const model = {
   input: ['text'],
   contextWindow: 1048576,
   maxTokens: 943718,
-  cost: { input: 0.18, output: 0.72, cacheRead: 0.0036, cacheWrite: 0 },
+  cost: { input: 0.05, output: 0.30, cacheRead: 0.003, cacheWrite: 0 },
   compat: {
     thinkingFormat: 'openrouter',
-    openRouterRouting: { only: ['nebius/fp4'], allow_fallbacks: false },
+    openRouterRouting: { only: ['pearl-research/fp8'], allow_fallbacks: false },
   },
 };
 

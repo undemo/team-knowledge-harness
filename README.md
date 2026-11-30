@@ -18,4 +18,4 @@
 npm run agent -- "你的问题"
 ```
 
-默认模型为 `deepseek/deepseek-v4.1-flash-1017`，固定走 OpenRouter 的 `nebius/fp4`。命令行每次启动一个新会话。业务代码从 [agent/index.mjs](agent/index.mjs) 导入 `createAgent({ systemPrompt, tools })`，在同一个实例上调用 `await agent.prompt(...)` 即可保留多轮上下文；工具调用和续答由 Pi 驱动。
+默认模型为 `deepseek/deepseek-v4.1-flash-1017`，固定走 OpenRouter 的 `pearl-research/fp8`。命令行每次启动一个新会话。业务代码从 [agent/index.mjs](agent/index.mjs) 导入 `createAgent({ systemPrompt, tools })`，在同一个实例上调用 `await agent.prompt(...)` 即可保留多轮上下文；工具调用和续答由 Pi 驱动。
