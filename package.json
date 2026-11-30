@@ -5,7 +5,8 @@
     "node": ">=22.19.0"
   },
   "scripts": {
-    "agent": "node --env-file-if-exists=.env agent/cli.mjs"
+    "agent": "node --env-file-if-exists=.env agent/cli.mjs",
+    "test": "node --test"
   },
   "dependencies": {
     "@earendil-works/pi-agent-core": "1.7.0",

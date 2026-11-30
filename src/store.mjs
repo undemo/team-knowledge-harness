@@ -11,20 +11,30 @@ const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 const DOC_STATUSES = new Set(['draft', 'approved']);
 const DOC_FIELD_ORDER = [
-  'id',
-  'project',
-  'role',
-  'rule_key',
-  'status',
-  'valid_from',
-  'valid_to',
-  'supersedes',
-  'owner',
+  'id', 'project', 'role', 'rule_key',
+  'status', 'valid_from', 'valid_to', 'supersedes', 'owner',
 ];
-const ALLOWED_DOC_FIELDS = new Set(DOC_FIELD_ORDER);
+const DOC_FM_KEYS = new Set(DOC_FIELD_ORDER);
+const DOC_OBJ_KEYS = new Set([...DOC_FIELD_ORDER, 'body']);
 
 const CI_STATES = new Set(['RESOLVED', 'CLARIFY', 'GAP', 'CONFLICT']);
 const CI_ORIGINS = new Set(['seed', 'co_evolved']);
+
+const KEYS = Object.freeze({
+  retrieval: new Set([
+    'snippet_chars', 'top_k', 'page_in_max_docs',
+    'page_in_triggers', 'ci_review_budget', 'ci_max_token_multiplier',
+  ]),
+  aliases: new Set(['buckets']),
+  aliasEntry: new Set(['alias', 'canonical', 'source', 'support_users']),
+  playbook: new Set(['rules']),
+  playbookRule: new Set(['id', 'bucket', 'kind', 'trigger', 'instruction', 'support_users']),
+  ciSuite: new Set(['cases']),
+  ciCase: new Set([
+    'id', 'project', 'role', 'as_of', 'question',
+    'expected_state', 'expected_answer', 'must_cite', 'forbidden_doc_ids', 'origin',
+  ]),
+});
 
 export const HARNESS_FILES = Object.freeze({
   retrieval: 'harness/retrieval.json',
@@ -39,22 +49,13 @@ export const DEFAULT_HARNESS = Object.freeze({
     top_k: 5,
     page_in_max_docs: 2,
     page_in_triggers: Object.freeze([
-      'approval',
-      'exception',
-      'pending',
-      'attached',
-      'see below',
-      'sign-off',
-      '例外',
-      '审批',
-      '附件',
+      'approval', 'exception', 'pending', 'attached',
+      'see below', 'sign-off', '例外', '审批', '附件',
     ]),
     ci_review_budget: 4,
     ci_max_token_multiplier: 1.35,
   }),
-  aliases: Object.freeze({
-    buckets: Object.freeze({}),
-  }),
+  aliases: Object.freeze({ buckets: Object.freeze({}) }),
   playbook: Object.freeze({
     rules: Object.freeze([
       Object.freeze({
@@ -67,9 +68,7 @@ export const DEFAULT_HARNESS = Object.freeze({
       }),
     ]),
   }),
-  'ci-suite': Object.freeze({
-    cases: Object.freeze([]),
-  }),
+  'ci-suite': Object.freeze({ cases: Object.freeze([]) }),
 });
 
 export class StoreError extends Error {
@@ -84,79 +83,75 @@ export class StoreError extends Error {
 // Defensive validators
 // ---------------------------------------------------------------------------
 
-function isPlainObject(value) {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
+const assert = (cond, message, code = 'VALIDATION_ERROR') => {
+  if (!cond) throw new StoreError(code, message);
+};
+
+const silently = (fn) => {
+  try { fn(); } catch { /* best-effort cleanup */ }
+};
+
+const isPlainObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 export function assertSafeId(value, label) {
-  if (
-    typeof value !== 'string' ||
-    !SAFE_ID_RE.test(value) ||
-    value.includes('..')
-  ) {
-    throw new StoreError('VALIDATION_ERROR', `Invalid ${label}: ${JSON.stringify(value)}`);
-  }
+  assert(
+    typeof value === 'string' && SAFE_ID_RE.test(value) && !value.includes('..'),
+    `Invalid ${label}: ${JSON.stringify(value)}`
+  );
   return value;
 }
 
+const assertOptionalId = (value, label) =>
+  value === null || value === undefined ? null : assertSafeId(value, label);
+
 export function assertSafeBranch(name) {
-  if (
-    typeof name !== 'string' ||
-    !SAFE_BRANCH_RE.test(name) ||
-    name.includes('..') ||
-    name.includes('//') ||
-    name.includes('/.') ||
-    name.endsWith('/') ||
-    name.endsWith('.lock')
-  ) {
-    throw new StoreError('VALIDATION_ERROR', `Invalid branch name: ${JSON.stringify(name)}`);
-  }
+  assert(
+    typeof name === 'string' &&
+      SAFE_BRANCH_RE.test(name) &&
+      !name.includes('..') &&
+      !name.includes('//') &&
+      !name.includes('/.') &&
+      !name.endsWith('/') &&
+      !name.endsWith('.lock'),
+    `Invalid branch name: ${JSON.stringify(name)}`
+  );
   return name;
 }
 
 function assertSafeRef(ref) {
-  if (
-    typeof ref !== 'string' ||
-    !SAFE_REF_RE.test(ref) ||
-    ref.includes('..') ||
-    ref.startsWith('-')
-  ) {
-    throw new StoreError('VALIDATION_ERROR', `Invalid git ref: ${JSON.stringify(ref)}`);
-  }
+  assert(
+    typeof ref === 'string' && SAFE_REF_RE.test(ref) && !ref.includes('..') && !ref.startsWith('-'),
+    `Invalid git ref: ${JSON.stringify(ref)}`
+  );
   return ref;
 }
 
 export function assertIsoDate(value, label) {
-  if (typeof value !== 'string' || !ISO_DATE_RE.test(value)) {
-    throw new StoreError('VALIDATION_ERROR', `Invalid ${label} (expected YYYY-MM-DD): ${JSON.stringify(value)}`);
-  }
+  assert(
+    typeof value === 'string' && ISO_DATE_RE.test(value),
+    `Invalid ${label} (expected YYYY-MM-DD): ${JSON.stringify(value)}`
+  );
   const [y, m, d] = value.split('-').map(Number);
   const dt = new Date(Date.UTC(y, m - 1, d));
-  if (
-    dt.getUTCFullYear() !== y ||
-    dt.getUTCMonth() !== m - 1 ||
-    dt.getUTCDate() !== d
-  ) {
-    throw new StoreError('VALIDATION_ERROR', `Non-existent calendar date for ${label}: ${value}`);
-  }
+  assert(
+    dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d,
+    `Non-existent calendar date for ${label}: ${value}`
+  );
   return value;
 }
 
-function assertSingleLineString(value, label) {
-  if (typeof value !== 'string' || value.trim().length === 0 || /[\r\n]/.test(value)) {
-    throw new StoreError('VALIDATION_ERROR', `Invalid ${label}: must be a non-empty single-line string`);
-  }
+function assertSingleLine(value, label) {
+  assert(
+    typeof value === 'string' && value.trim().length > 0 && !/[\r\n]/.test(value),
+    `Invalid ${label}: must be a non-empty single-line string`
+  );
   return value.trim();
 }
 
 function assertBucketKey(key, label = 'bucket') {
-  if (typeof key !== 'string') {
-    throw new StoreError('VALIDATION_ERROR', `Invalid ${label}: ${JSON.stringify(key)}`);
-  }
+  assert(typeof key === 'string', `Invalid ${label}: ${JSON.stringify(key)}`);
   const parts = key.split('::');
-  if (parts.length !== 2) {
-    throw new StoreError('VALIDATION_ERROR', `Invalid ${label} (expected <project|global>::<role>): ${key}`);
-  }
+  assert(parts.length === 2, `Invalid ${label} (expected <project|global>::<role>): ${key}`);
   const [proj, role] = parts;
   if (proj !== 'global') assertSafeId(proj, `${label} project`);
   assertSafeId(role, `${label} role`);
@@ -164,37 +159,40 @@ function assertBucketKey(key, label = 'bucket') {
 }
 
 function assertAllowedKeys(obj, allowed, label) {
-  if (!isPlainObject(obj)) {
-    throw new StoreError('VALIDATION_ERROR', `${label} must be a JSON object`);
-  }
+  assert(isPlainObject(obj), `${label} must be a JSON object`);
   for (const key of Object.keys(obj)) {
-    if (!allowed.has(key)) {
-      throw new StoreError('VALIDATION_ERROR', `Unknown key "${key}" in ${label}`);
-    }
+    assert(allowed.has(key), `Unknown key "${key}" in ${label}`);
   }
 }
 
 function assertIntInRange(value, min, max, label) {
-  if (!Number.isInteger(value) || value < min || value > max) {
-    throw new StoreError('VALIDATION_ERROR', `${label} must be an integer in [${min}, ${max}]`);
-  }
+  assert(
+    Number.isInteger(value) && value >= min && value <= max,
+    `${label} must be an integer in [${min}, ${max}]`
+  );
   return value;
 }
 
 function assertPathInside(baseDir, targetPath, label) {
-  const resolvedBase = path.resolve(baseDir);
-  const resolvedTarget = path.resolve(targetPath);
-  if (
-    resolvedTarget !== resolvedBase &&
-    !resolvedTarget.startsWith(resolvedBase + path.sep)
-  ) {
-    throw new StoreError('PATH_ERROR', `${label} escapes allowed root: ${targetPath}`);
-  }
-  return resolvedTarget;
+  const base = path.resolve(baseDir);
+  const target = path.resolve(targetPath);
+  assert(
+    target.startsWith(base + path.sep),
+    `${label} escapes allowed root: ${targetPath}`,
+    'PATH_ERROR'
+  );
+  return target;
+}
+
+function normalizeScope({ project = null, role = DEFAULT_ROLE } = {}) {
+  return {
+    project: assertOptionalId(project, 'project'),
+    role: assertSafeId(role, 'role'),
+  };
 }
 
 // ---------------------------------------------------------------------------
-// Frontmatter parser, serializer & document validator
+// Frontmatter parser, serializer & document validator (Track A)
 // ---------------------------------------------------------------------------
 
 function stripInlineComment(raw) {
@@ -202,18 +200,11 @@ function stripInlineComment(raw) {
   let inDouble = false;
   for (let i = 0; i < raw.length; i++) {
     const ch = raw[i];
-    if (ch === '\\' && inDouble) {
-      i++;
-      continue;
-    }
-    if (ch === "'" && !inDouble) {
-      inSingle = !inSingle;
-    } else if (ch === '"' && !inSingle) {
-      inDouble = !inDouble;
-    } else if (ch === '#' && !inSingle && !inDouble) {
-      if (i === 0 || /\s/.test(raw[i - 1])) {
-        return raw.slice(0, i).trim();
-      }
+    if (ch === '\\' && inDouble) { i++; continue; }
+    if (ch === "'" && !inDouble) inSingle = !inSingle;
+    else if (ch === '"' && !inSingle) inDouble = !inDouble;
+    else if (ch === '#' && !inSingle && !inDouble && (i === 0 || /\s/.test(raw[i - 1]))) {
+      return raw.slice(0, i).trim();
     }
   }
   return raw.trim();
@@ -223,11 +214,8 @@ function parseYamlScalar(raw) {
   const value = stripInlineComment(raw);
   if (value === '' || value === 'null' || value === '~') return null;
   if (value.startsWith('"') && value.endsWith('"') && value.length >= 2) {
-    try {
-      return JSON.parse(value);
-    } catch {
-      throw new StoreError('VALIDATION_ERROR', `Malformed double-quoted YAML value: ${value}`);
-    }
+    try { return JSON.parse(value); }
+    catch { throw new StoreError('VALIDATION_ERROR', `Malformed double-quoted YAML value: ${value}`); }
   }
   if (value.startsWith("'") && value.endsWith("'") && value.length >= 2) {
     return value.slice(1, -1).replace(/''/g, "'");
@@ -239,26 +227,22 @@ function parseInlineArray(raw) {
   const inner = raw.slice(1, -1).trim();
   if (inner === '') return [];
   const items = [];
-  let current = '';
+  let cur = '';
   let inSingle = false;
   let inDouble = false;
   for (let i = 0; i < inner.length; i++) {
     const ch = inner[i];
-    if (ch === '\\' && inDouble) {
-      current += ch + (inner[i + 1] ?? '');
-      i++;
-      continue;
-    }
+    if (ch === '\\' && inDouble) { cur += ch + (inner[i + 1] ?? ''); i++; continue; }
     if (ch === "'" && !inDouble) inSingle = !inSingle;
     else if (ch === '"' && !inSingle) inDouble = !inDouble;
     if (ch === ',' && !inSingle && !inDouble) {
-      items.push(parseYamlScalar(current));
-      current = '';
+      items.push(parseYamlScalar(cur));
+      cur = '';
     } else {
-      current += ch;
+      cur += ch;
     }
   }
-  items.push(parseYamlScalar(current));
+  items.push(parseYamlScalar(cur));
   return items;
 }
 
@@ -267,131 +251,76 @@ function formatYamlScalar(value) {
   const str = String(value);
   const needsQuote =
     str === '' ||
-    str === 'null' ||
-    str === '~' ||
-    str === 'true' ||
-    str === 'false' ||
+    /^(null|~|true|false)$/.test(str) ||
     /^\s|\s$/.test(str) ||
     /[:#[\],'"\\{}&*!|>%@`]/.test(str);
   return needsQuote ? JSON.stringify(str) : str;
 }
 
 export function validateDoc(input) {
-  if (!isPlainObject(input)) {
-    throw new StoreError('VALIDATION_ERROR', 'Document must be an object');
-  }
-  const allowed = new Set([...DOC_FIELD_ORDER, 'body']);
-  for (const key of Object.keys(input)) {
-    if (!allowed.has(key)) {
-      throw new StoreError('VALIDATION_ERROR', `Unknown document field: "${key}"`);
-    }
-  }
-
+  assertAllowedKeys(input, DOC_OBJ_KEYS, 'document');
   const id = assertSafeId(input.id, 'doc.id');
-  const project =
-    input.project === null || input.project === undefined
-      ? null
-      : assertSafeId(input.project, 'doc.project');
+  const project = assertOptionalId(input.project, 'doc.project');
   const role = assertSafeId(input.role, 'doc.role');
-  const rule_key =
-    input.rule_key === null || input.rule_key === undefined
-      ? null
-      : assertSafeId(input.rule_key, 'doc.rule_key');
-
-  if (!DOC_STATUSES.has(input.status)) {
-    throw new StoreError(
-      'VALIDATION_ERROR',
-      `Invalid doc.status "${input.status}" (expected draft | approved)`
-    );
-  }
+  const rule_key = assertOptionalId(input.rule_key, 'doc.rule_key');
+  assert(DOC_STATUSES.has(input.status), `Invalid doc.status "${input.status}" (expected draft | approved)`);
 
   const valid_from = assertIsoDate(input.valid_from, 'doc.valid_from');
   const valid_to =
     input.valid_to === null || input.valid_to === undefined
       ? null
       : assertIsoDate(input.valid_to, 'doc.valid_to');
-  if (valid_to !== null && valid_to < valid_from) {
-    throw new StoreError(
-      'VALIDATION_ERROR',
-      `doc.valid_to (${valid_to}) precedes doc.valid_from (${valid_from}) in ${id}`
-    );
-  }
+  assert(
+    valid_to === null || valid_to >= valid_from,
+    `doc.valid_to (${valid_to}) precedes doc.valid_from (${valid_from}) in ${id}`
+  );
 
   const rawSupersedes = input.supersedes ?? [];
-  if (!Array.isArray(rawSupersedes)) {
-    throw new StoreError('VALIDATION_ERROR', `doc.supersedes must be an array in ${id}`);
-  }
+  assert(Array.isArray(rawSupersedes), `doc.supersedes must be an array in ${id}`);
   const supersedes = [];
-  const seenSup = new Set();
+  const seen = new Set();
   for (const target of rawSupersedes) {
     const supId = assertSafeId(target, `doc.supersedes entry in ${id}`);
-    if (supId === id) {
-      throw new StoreError('CYCLE_ERROR', `Document "${id}" cannot supersede itself`);
-    }
-    if (!seenSup.has(supId)) {
-      seenSup.add(supId);
-      supersedes.push(supId);
-    }
+    assert(supId !== id, `Document "${id}" cannot supersede itself`, 'CYCLE_ERROR');
+    if (!seen.has(supId)) { seen.add(supId); supersedes.push(supId); }
   }
 
-  const owner = assertSingleLineString(input.owner, `doc.owner in ${id}`);
-  if (typeof input.body !== 'string' || input.body.trim().length === 0) {
-    throw new StoreError('VALIDATION_ERROR', `doc.body must be non-empty in ${id}`);
-  }
+  const owner = assertSingleLine(input.owner, `doc.owner in ${id}`);
+  assert(typeof input.body === 'string' && input.body.trim().length > 0, `doc.body must be non-empty in ${id}`);
 
   return {
-    id,
-    project,
-    role,
-    rule_key,
-    status: input.status,
-    valid_from,
-    valid_to,
-    supersedes,
-    owner,
+    id, project, role, rule_key,
+    status: input.status, valid_from, valid_to, supersedes, owner,
     body: input.body.trimEnd(),
   };
 }
 
 export function parseDoc(markdown, sourceLabel = '<memory>') {
-  if (typeof markdown !== 'string') {
-    throw new StoreError('VALIDATION_ERROR', `Expected markdown string for ${sourceLabel}`);
-  }
-  const normalized = markdown.replace(/\r\n/g, '\n');
+  assert(typeof markdown === 'string', `Expected markdown string for ${sourceLabel}`);
+  const normalized = markdown.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
   const match = normalized.match(/^---\n([\s\S]*?)\n---(?:\n|$)/);
-  if (!match) {
-    throw new StoreError('VALIDATION_ERROR', `Missing or unclosed YAML frontmatter in ${sourceLabel}`);
-  }
+  assert(match, `Missing or unclosed YAML frontmatter in ${sourceLabel}`);
 
-  const fmText = match[1];
-  const body = normalized.slice(match[0].length);
   const meta = {};
   let activeArrayKey = null;
 
-  for (const rawLine of fmText.split('\n')) {
+  for (const rawLine of match[1].split('\n')) {
     const trimmed = rawLine.trim();
     if (trimmed === '' || trimmed.startsWith('#')) continue;
 
-    if (/^\s+-\s+/.test(rawLine)) {
-      if (!activeArrayKey) {
-        throw new StoreError('VALIDATION_ERROR', `Unexpected list item "${rawLine}" in ${sourceLabel}`);
-      }
-      meta[activeArrayKey].push(parseYamlScalar(rawLine.replace(/^\s+-\s+/, '')));
+    if (/^\s*-\s+/.test(rawLine)) {
+      assert(activeArrayKey, `Unexpected list item "${rawLine}" in ${sourceLabel}`);
+      meta[activeArrayKey].push(parseYamlScalar(rawLine.replace(/^\s*-\s+/, '')));
       continue;
     }
 
     activeArrayKey = null;
     const colonIdx = rawLine.indexOf(':');
-    if (colonIdx <= 0) {
-      throw new StoreError('VALIDATION_ERROR', `Malformed frontmatter line "${rawLine}" in ${sourceLabel}`);
-    }
+    assert(colonIdx > 0, `Malformed frontmatter line "${rawLine}" in ${sourceLabel}`);
+
     const key = rawLine.slice(0, colonIdx).trim();
-    if (!ALLOWED_DOC_FIELDS.has(key)) {
-      throw new StoreError('VALIDATION_ERROR', `Unknown frontmatter field "${key}" in ${sourceLabel}`);
-    }
-    if (Object.hasOwn(meta, key)) {
-      throw new StoreError('VALIDATION_ERROR', `Duplicate frontmatter field "${key}" in ${sourceLabel}`);
-    }
+    assert(DOC_FM_KEYS.has(key), `Unknown frontmatter field "${key}" in ${sourceLabel}`);
+    assert(!Object.hasOwn(meta, key), `Duplicate frontmatter field "${key}" in ${sourceLabel}`);
 
     const rawValue = stripInlineComment(rawLine.slice(colonIdx + 1));
     if (rawValue === '' && key === 'supersedes') {
@@ -404,7 +333,7 @@ export function parseDoc(markdown, sourceLabel = '<memory>') {
     }
   }
 
-  return validateDoc({ ...meta, body });
+  return validateDoc({ ...meta, body: normalized.slice(match[0].length) });
 }
 
 export function formatDoc(input) {
@@ -412,12 +341,11 @@ export function formatDoc(input) {
   const lines = ['---'];
   for (const key of DOC_FIELD_ORDER) {
     const val = doc[key];
-    if (key === 'supersedes') {
-      const items = val.map(formatYamlScalar).join(', ');
-      lines.push(`supersedes: [${items}]`);
-    } else {
-      lines.push(`${key}: ${formatYamlScalar(val)}`);
-    }
+    lines.push(
+      key === 'supersedes'
+        ? `supersedes: [${val.map(formatYamlScalar).join(', ')}]`
+        : `${key}: ${formatYamlScalar(val)}`
+    );
   }
   lines.push('---', doc.body, '');
   return lines.join('\n');
@@ -425,12 +353,8 @@ export function formatDoc(input) {
 
 export function canonicalDocPath(input) {
   const doc = validateDoc(input);
-  if (doc.role !== DEFAULT_ROLE) {
-    return path.posix.join('kb', 'overlays', doc.role, `${doc.id}.md`);
-  }
-  if (doc.project !== null) {
-    return path.posix.join('kb', 'projects', doc.project, `${doc.id}.md`);
-  }
+  if (doc.role !== DEFAULT_ROLE) return path.posix.join('kb', 'overlays', doc.role, `${doc.id}.md`);
+  if (doc.project !== null) return path.posix.join('kb', 'projects', doc.project, `${doc.id}.md`);
   return path.posix.join('kb', 'base', `${doc.id}.md`);
 }
 
@@ -438,101 +362,67 @@ export function canonicalDocPath(input) {
 // Harness schema validation (Track B)
 // ---------------------------------------------------------------------------
 
-export function validateHarness(name, data) {
-  if (!Object.hasOwn(HARNESS_FILES, name)) {
-    throw new StoreError('VALIDATION_ERROR', `Unknown harness artifact: "${name}"`);
-  }
-
-  if (name === 'retrieval') {
-    assertAllowedKeys(
-      data,
-      new Set([
-        'snippet_chars',
-        'top_k',
-        'page_in_max_docs',
-        'page_in_triggers',
-        'ci_review_budget',
-        'ci_max_token_multiplier',
-      ]),
-      'harness/retrieval.json'
-    );
+const HARNESS_VALIDATORS = {
+  retrieval(data) {
+    assertAllowedKeys(data, KEYS.retrieval, 'harness/retrieval.json');
     const snippet_chars = assertIntInRange(data.snippet_chars, 100, 100000, 'snippet_chars');
     const top_k = assertIntInRange(data.top_k, 1, 50, 'top_k');
     const page_in_max_docs = assertIntInRange(data.page_in_max_docs, 0, top_k, 'page_in_max_docs');
-    if (!Array.isArray(data.page_in_triggers)) {
-      throw new StoreError('VALIDATION_ERROR', 'page_in_triggers must be an array');
-    }
+    assert(Array.isArray(data.page_in_triggers), 'page_in_triggers must be an array');
     const page_in_triggers = data.page_in_triggers.map((t, i) =>
-      assertSingleLineString(t, `page_in_triggers[${i}]`)
+      assertSingleLine(t, `page_in_triggers[${i}]`)
     );
     const ci_review_budget = assertIntInRange(data.ci_review_budget, 1, 100, 'ci_review_budget');
-    if (
-      typeof data.ci_max_token_multiplier !== 'number' ||
-      !Number.isFinite(data.ci_max_token_multiplier) ||
-      data.ci_max_token_multiplier < 1 ||
-      data.ci_max_token_multiplier > 10
-    ) {
-      throw new StoreError('VALIDATION_ERROR', 'ci_max_token_multiplier must be a number in [1, 10]');
-    }
+    assert(
+      typeof data.ci_max_token_multiplier === 'number' &&
+        Number.isFinite(data.ci_max_token_multiplier) &&
+        data.ci_max_token_multiplier >= 1 &&
+        data.ci_max_token_multiplier <= 10,
+      'ci_max_token_multiplier must be a number in [1, 10]'
+    );
     return {
-      snippet_chars,
-      top_k,
-      page_in_max_docs,
-      page_in_triggers,
-      ci_review_budget,
-      ci_max_token_multiplier: data.ci_max_token_multiplier,
+      snippet_chars, top_k, page_in_max_docs, page_in_triggers,
+      ci_review_budget, ci_max_token_multiplier: data.ci_max_token_multiplier,
     };
-  }
+  },
 
-  if (name === 'aliases') {
-    assertAllowedKeys(data, new Set(['buckets']), 'harness/aliases.json');
-    if (!isPlainObject(data.buckets)) {
-      throw new StoreError('VALIDATION_ERROR', 'aliases.buckets must be an object');
-    }
+  aliases(data) {
+    assertAllowedKeys(data, KEYS.aliases, 'harness/aliases.json');
+    assert(isPlainObject(data.buckets), 'aliases.buckets must be an object');
     const buckets = {};
     for (const [bucketKey, entries] of Object.entries(data.buckets)) {
       assertBucketKey(bucketKey, 'aliases bucket');
-      if (!Array.isArray(entries)) {
-        throw new StoreError('VALIDATION_ERROR', `aliases.buckets["${bucketKey}"] must be an array`);
-      }
+      assert(Array.isArray(entries), `aliases.buckets["${bucketKey}"] must be an array`);
       buckets[bucketKey] = entries.map((entry, idx) => {
         const ctx = `aliases.buckets["${bucketKey}"][${idx}]`;
-        assertAllowedKeys(entry, new Set(['alias', 'canonical', 'source', 'support_users']), ctx);
+        assertAllowedKeys(entry, KEYS.aliasEntry, ctx);
         return {
-          alias: assertSingleLineString(entry.alias, `${ctx}.alias`),
-          canonical: assertSingleLineString(entry.canonical, `${ctx}.canonical`),
-          source: assertSingleLineString(entry.source, `${ctx}.source`),
+          alias: assertSingleLine(entry.alias, `${ctx}.alias`),
+          canonical: assertSingleLine(entry.canonical, `${ctx}.canonical`),
+          source: assertSingleLine(entry.source, `${ctx}.source`),
           support_users: assertIntInRange(entry.support_users, 0, 100000, `${ctx}.support_users`),
         };
       });
     }
     return { buckets };
-  }
+  },
 
-  if (name === 'playbook') {
-    assertAllowedKeys(data, new Set(['rules']), 'harness/playbook.json');
-    if (!Array.isArray(data.rules)) {
-      throw new StoreError('VALIDATION_ERROR', 'playbook.rules must be an array');
-    }
-    const seenIds = new Set();
+  playbook(data) {
+    assertAllowedKeys(data, KEYS.playbook, 'harness/playbook.json');
+    assert(Array.isArray(data.rules), 'playbook.rules must be an array');
+    const seen = new Set();
     const rules = data.rules.map((rule, idx) => {
       const ctx = `playbook.rules[${idx}]`;
-      assertAllowedKeys(
-        rule,
-        new Set(['id', 'bucket', 'kind', 'trigger', 'instruction', 'support_users']),
-        ctx
-      );
+      assertAllowedKeys(rule, KEYS.playbookRule, ctx);
       const id = assertSafeId(rule.id, `${ctx}.id`);
-      if (seenIds.has(id)) {
-        throw new StoreError('VALIDATION_ERROR', `Duplicate playbook rule id: "${id}"`);
-      }
-      seenIds.add(id);
+      assert(!seen.has(id), `Duplicate playbook rule id: "${id}"`);
+      seen.add(id);
       const out = {
         id,
         bucket: assertBucketKey(rule.bucket, `${ctx}.bucket`),
         kind: assertSafeId(rule.kind, `${ctx}.kind`),
-        trigger: assertSingleLineString(rule.trigger, `${ctx}.trigger`),
-        instruction: assertSingleLineString(rule.instruction, `${ctx}.instruction`),
+        trigger: assertSingleLine(rule.trigger, `${ctx}.trigger`),
+        instruction: assertSingleLine(rule.instruction, `${ctx}.instruction`),
       };
       if (rule.support_users !== undefined) {
         out.support_users = assertIntInRange(rule.support_users, 0, 100000, `${ctx}.support_users`);
@@ -540,73 +430,161 @@ export function validateHarness(name, data) {
       return out;
     });
     return { rules };
+  },
+
+  'ci-suite'(data) {
+    assertAllowedKeys(data, KEYS.ciSuite, 'harness/ci-suite.json');
+    assert(Array.isArray(data.cases), 'ci-suite.cases must be an array');
+    const seen = new Set();
+    const cases = data.cases.map((tc, idx) => {
+      const ctx = `ci-suite.cases[${idx}]`;
+      assertAllowedKeys(tc, KEYS.ciCase, ctx);
+      const id = assertSafeId(tc.id, `${ctx}.id`);
+      assert(!seen.has(id), `Duplicate CI case id: "${id}"`);
+      seen.add(id);
+      assert(CI_STATES.has(tc.expected_state), `Invalid ${ctx}.expected_state: ${tc.expected_state}`);
+      assert(Array.isArray(tc.must_cite), `${ctx}.must_cite must be an array`);
+      assert(Array.isArray(tc.forbidden_doc_ids), `${ctx}.forbidden_doc_ids must be an array`);
+      assert(CI_ORIGINS.has(tc.origin), `Invalid ${ctx}.origin: ${tc.origin}`);
+      return {
+        id,
+        project: assertOptionalId(tc.project, `${ctx}.project`),
+        role: assertSafeId(tc.role, `${ctx}.role`),
+        as_of: assertIsoDate(tc.as_of, `${ctx}.as_of`),
+        question: assertSingleLine(tc.question, `${ctx}.question`),
+        expected_state: tc.expected_state,
+        expected_answer:
+          tc.expected_answer === null ? null : assertSingleLine(tc.expected_answer, `${ctx}.expected_answer`),
+        must_cite: tc.must_cite.map((d, i) => assertSafeId(d, `${ctx}.must_cite[${i}]`)),
+        forbidden_doc_ids: tc.forbidden_doc_ids.map((d, i) =>
+          assertSafeId(d, `${ctx}.forbidden_doc_ids[${i}]`)
+        ),
+        origin: tc.origin,
+      };
+    });
+    return { cases };
+  },
+};
+
+export function validateHarness(name, data) {
+  assert(Object.hasOwn(HARNESS_VALIDATORS, name), `Unknown harness artifact: "${name}"`);
+  return HARNESS_VALIDATORS[name](data);
+}
+
+// ---------------------------------------------------------------------------
+// Bucket scoping & deterministic Overlay resolution (pure domain logic)
+// ---------------------------------------------------------------------------
+
+export function allowedBuckets(scope) {
+  const { project, role } = normalizeScope(scope);
+  const buckets = [`global::${DEFAULT_ROLE}`];
+  if (project !== null) buckets.push(`${project}::${DEFAULT_ROLE}`);
+  if (role !== DEFAULT_ROLE) {
+    buckets.push(`global::${role}`);
+    if (project !== null) buckets.push(`${project}::${role}`);
+  }
+  return buckets;
+}
+
+function detectSupersedesCycle(activeMap) {
+  const state = new Map();
+  const stack = [];
+  const dfs = (id) => {
+    state.set(id, 1);
+    stack.push(id);
+    for (const target of activeMap.get(id).supersedes) {
+      if (!activeMap.has(target)) continue;
+      const st = state.get(target) ?? 0;
+      if (st === 1) {
+        const cycle = [...stack.slice(stack.indexOf(target)), target].join(' -> ');
+        throw new StoreError('CYCLE_ERROR', `Circular supersedes chain detected: ${cycle}`);
+      }
+      if (st === 0) dfs(target);
+    }
+    stack.pop();
+    state.set(id, 2);
+  };
+  for (const id of activeMap.keys()) {
+    if ((state.get(id) ?? 0) === 0) dfs(id);
+  }
+}
+
+export function resolveMountedDocs(candidates, { asOf }) {
+  assertIsoDate(asOf, 'asOf');
+
+  const seenIds = new Set();
+  for (const doc of candidates) {
+    assert(!seenIds.has(doc.id), `Duplicate document id across mounted layers: "${doc.id}"`);
+    seenIds.add(doc.id);
   }
 
-  // ci-suite
-  assertAllowedKeys(data, new Set(['cases']), 'harness/ci-suite.json');
-  if (!Array.isArray(data.cases)) {
-    throw new StoreError('VALIDATION_ERROR', 'ci-suite.cases must be an array');
+  // Stage A: keep only approved documents effective on `asOf`.
+  const active = candidates.filter(
+    (doc) =>
+      doc.status === 'approved' &&
+      doc.valid_from <= asOf &&
+      (doc.valid_to === null || asOf <= doc.valid_to)
+  );
+
+  // Stage B: evaluate explicit `supersedes` strictly within Stage A's active set.
+  const activeMap = new Map(active.map((doc) => [doc.id, doc]));
+  detectSupersedesCycle(activeMap);
+
+  const explicitlySuperseded = new Set();
+  for (const doc of active) {
+    for (const target of doc.supersedes) {
+      if (activeMap.has(target)) explicitlySuperseded.add(target);
+    }
   }
-  const seenCaseIds = new Set();
-  const cases = data.cases.map((tc, idx) => {
-    const ctx = `ci-suite.cases[${idx}]`;
-    assertAllowedKeys(
-      tc,
-      new Set([
-        'id',
-        'project',
-        'role',
-        'as_of',
-        'question',
-        'expected_state',
-        'expected_answer',
-        'must_cite',
-        'forbidden_doc_ids',
-        'origin',
-      ]),
-      ctx
+  const remaining = active.filter((doc) => !explicitlySuperseded.has(doc.id));
+
+  // Stage C: resolve `rule_key` precedence (layerRank DESC -> valid_from DESC).
+  // Ties at the same highest layer and valid_from are preserved and surfaced as conflicts.
+  const docs = [];
+  const conflicts = [];
+  const overridden = new Set();
+  const byRuleKey = new Map();
+
+  for (const doc of remaining) {
+    if (doc.rule_key === null) { docs.push(doc); continue; }
+    const group = byRuleKey.get(doc.rule_key) ?? [];
+    group.push(doc);
+    byRuleKey.set(doc.rule_key, group);
+  }
+
+  for (const [rule_key, group] of byRuleKey.entries()) {
+    const maxRank = Math.max(...group.map((d) => d.layerRank));
+    const topLayer = group.filter((d) => d.layerRank === maxRank);
+    const maxValidFrom = topLayer.reduce(
+      (max, d) => (d.valid_from > max ? d.valid_from : max),
+      topLayer[0].valid_from
     );
-    const id = assertSafeId(tc.id, `${ctx}.id`);
-    if (seenCaseIds.has(id)) {
-      throw new StoreError('VALIDATION_ERROR', `Duplicate CI case id: "${id}"`);
+    const winners = topLayer.filter((d) => d.valid_from === maxValidFrom);
+    const winnerIds = new Set(winners.map((d) => d.id));
+
+    for (const d of group) if (!winnerIds.has(d.id)) overridden.add(d.id);
+    docs.push(...winners);
+
+    if (winners.length > 1) {
+      conflicts.push({
+        rule_key,
+        layer: winners[0].layer,
+        valid_from: maxValidFrom,
+        doc_ids: winners.map((d) => d.id).sort(),
+      });
     }
-    seenCaseIds.add(id);
-    const project = tc.project === null ? null : assertSafeId(tc.project, `${ctx}.project`);
-    const role = assertSafeId(tc.role, `${ctx}.role`);
-    const as_of = assertIsoDate(tc.as_of, `${ctx}.as_of`);
-    const question = assertSingleLineString(tc.question, `${ctx}.question`);
-    if (!CI_STATES.has(tc.expected_state)) {
-      throw new StoreError('VALIDATION_ERROR', `Invalid ${ctx}.expected_state: ${tc.expected_state}`);
-    }
-    const expected_answer =
-      tc.expected_answer === null
-        ? null
-        : assertSingleLineString(tc.expected_answer, `${ctx}.expected_answer`);
-    if (!Array.isArray(tc.must_cite)) {
-      throw new StoreError('VALIDATION_ERROR', `${ctx}.must_cite must be an array`);
-    }
-    if (!Array.isArray(tc.forbidden_doc_ids)) {
-      throw new StoreError('VALIDATION_ERROR', `${ctx}.forbidden_doc_ids must be an array`);
-    }
-    if (!CI_ORIGINS.has(tc.origin)) {
-      throw new StoreError('VALIDATION_ERROR', `Invalid ${ctx}.origin: ${tc.origin}`);
-    }
-    return {
-      id,
-      project,
-      role,
-      as_of,
-      question,
-      expected_state: tc.expected_state,
-      expected_answer,
-      must_cite: tc.must_cite.map((d, i) => assertSafeId(d, `${ctx}.must_cite[${i}]`)),
-      forbidden_doc_ids: tc.forbidden_doc_ids.map((d, i) =>
-        assertSafeId(d, `${ctx}.forbidden_doc_ids[${i}]`)
-      ),
-      origin: tc.origin,
-    };
-  });
-  return { cases };
+  }
+
+  docs.sort(
+    (a, b) =>
+      b.layerRank - a.layerRank ||
+      b.valid_from.localeCompare(a.valid_from) ||
+      a.id.localeCompare(b.id)
+  );
+  conflicts.sort((a, b) => a.rule_key.localeCompare(b.rule_key));
+  const superseded = [...new Set([...explicitlySuperseded, ...overridden])].sort();
+
+  return { docs, conflicts, superseded };
 }
 
 // ---------------------------------------------------------------------------
@@ -616,15 +594,22 @@ export function validateHarness(name, data) {
 function writeFileAtomic(filePath, content) {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   const tmp = `${filePath}.tmp.${process.pid}.${Math.random().toString(16).slice(2, 8)}`;
-  fs.writeFileSync(tmp, content, 'utf8');
-  fs.renameSync(tmp, filePath);
+  try {
+    fs.writeFileSync(tmp, content, 'utf8');
+    fs.renameSync(tmp, filePath);
+  } catch (err) {
+    silently(() => fs.rmSync(tmp, { force: true }));
+    throw err;
+  }
 }
 
 function runGit(root, args, { allowUninitialized = false } = {}) {
   const absRoot = path.resolve(root);
-  if (!allowUninitialized && !fs.existsSync(path.join(absRoot, '.git'))) {
-    throw new StoreError('GIT_ERROR', `Not an initialized EvoHarness workspace: ${absRoot}`);
-  }
+  assert(
+    allowUninitialized || fs.existsSync(path.join(absRoot, '.git')),
+    `Not an initialized EvoHarness workspace: ${absRoot}`,
+    'GIT_ERROR'
+  );
   try {
     return execFileSync('git', args, {
       cwd: absRoot,
@@ -673,49 +658,34 @@ export function initWorkspace(
 
 export function openWorkspace(dir) {
   const root = path.resolve(dir);
-  if (!fs.existsSync(path.join(root, '.git'))) {
-    throw new StoreError('GIT_ERROR', `Workspace is not initialized: ${root}`);
-  }
+  const kbRoot = path.join(root, 'kb');
+  assert(fs.existsSync(path.join(root, '.git')), `Workspace is not initialized: ${root}`, 'GIT_ERROR');
 
   const head = () => runGit(root, ['rev-parse', 'HEAD']).trim();
-
-  const currentBranch = () =>
-    runGit(root, ['rev-parse', '--abbrev-ref', 'HEAD']).trim();
+  const currentBranch = () => runGit(root, ['rev-parse', '--abbrev-ref', 'HEAD']).trim();
 
   const status = () => {
-    const out = runGit(root, ['status', '--porcelain=v1', '-z']);
+    const out = runGit(root, ['status', '--porcelain=v1', '-uall', '-z']);
     if (!out) return [];
     const entries = [];
     const tokens = out.split('\0').filter(Boolean);
     for (let i = 0; i < tokens.length; i++) {
-      const token = tokens[i];
-      const code = token.slice(0, 2);
-      const filePath = token.slice(3);
-      entries.push({ code, path: filePath });
+      const code = tokens[i].slice(0, 2);
+      entries.push({ code, path: tokens[i].slice(3) });
       if (code.includes('R') || code.includes('C')) i++;
     }
     return entries;
   };
 
-  const assertCleanTree = (action) => {
-    if (status().length > 0) {
-      throw new StoreError(
-        'GIT_ERROR',
-        `Cannot ${action}: working tree has uncommitted changes`
-      );
-    }
-  };
+  const assertCleanTree = (action) =>
+    assert(status().length === 0, `Cannot ${action}: working tree has uncommitted changes`, 'GIT_ERROR');
 
   const commit = (message, { allowEmpty = false } = {}) => {
-    const msg = assertSingleLineString(message, 'commit message');
+    const msg = assertSingleLine(message, 'commit message');
     runGit(root, ['add', '-A']);
     const staged = runGit(root, ['diff', '--cached', '--name-only']).trim();
-    if (!staged && !allowEmpty) {
-      throw new StoreError('GIT_ERROR', 'Nothing to commit');
-    }
-    const args = ['commit', '-m', msg];
-    if (allowEmpty) args.push('--allow-empty');
-    runGit(root, args);
+    assert(staged || allowEmpty, 'Nothing to commit', 'GIT_ERROR');
+    runGit(root, allowEmpty ? ['commit', '--allow-empty', '-m', msg] : ['commit', '-m', msg]);
     return head();
   };
 
@@ -730,62 +700,38 @@ export function openWorkspace(dir) {
     assertSafeBranch(name);
     if (fromRef !== null) assertSafeRef(fromRef);
     assertCleanTree(`create branch ${name}`);
-    if (shouldCheckout) {
-      const args = ['checkout', '-b', name];
-      if (fromRef !== null) args.push(fromRef);
-      runGit(root, args);
-    } else {
-      const args = ['branch', name];
-      if (fromRef !== null) args.push(fromRef);
-      runGit(root, args);
-    }
+    const args = shouldCheckout ? ['checkout', '-b', name] : ['branch', name];
+    if (fromRef !== null) args.push(fromRef);
+    runGit(root, args);
     return name;
   };
 
   const mergeBranch = (branch, { into = 'main', message = null } = {}) => {
     assertSafeBranch(branch);
     assertSafeBranch(into);
-    if (branch === into) {
-      throw new StoreError('VALIDATION_ERROR', `Cannot merge branch "${branch}" into itself`);
-    }
+    assert(branch !== into, `Cannot merge branch "${branch}" into itself`);
     assertCleanTree(`merge ${branch} into ${into}`);
     const previous = currentBranch();
     if (previous !== into) runGit(root, ['checkout', into]);
     const mergeMsg = message
-      ? assertSingleLineString(message, 'merge message')
+      ? assertSingleLine(message, 'merge message')
       : `Merge branch '${branch}' into ${into}`;
     try {
       runGit(root, ['merge', '--no-ff', '-m', mergeMsg, branch]);
     } catch (err) {
-      try {
-        runGit(root, ['merge', '--abort']);
-      } catch {
-        // Already aborted or never entered MERGE_HEAD state.
-      }
-      if (previous !== into && previous !== 'HEAD') {
-        try {
-          runGit(root, ['checkout', previous]);
-        } catch {
-          // Best-effort restore.
-        }
-      }
-      throw new StoreError(
-        'CONFLICT_ERROR',
-        `Failed to merge "${branch}" into "${into}": ${err.message}`,
-        { cause: err }
-      );
+      silently(() => runGit(root, ['merge', '--abort']));
+      if (previous !== into && previous !== 'HEAD') silently(() => runGit(root, ['checkout', previous]));
+      throw new StoreError('CONFLICT_ERROR', `Failed to merge "${branch}" into "${into}": ${err.message}`, {
+        cause: err,
+      });
     }
     return head();
   };
 
   const deleteBranch = (name, { force = false } = {}) => {
     assertSafeBranch(name);
-    if (name === 'main') {
-      throw new StoreError('VALIDATION_ERROR', 'Refusing to delete protected branch "main"');
-    }
-    if (currentBranch() === name) {
-      throw new StoreError('VALIDATION_ERROR', `Cannot delete currently checked-out branch "${name}"`);
-    }
+    assert(name !== 'main', 'Refusing to delete protected branch "main"');
+    assert(currentBranch() !== name, `Cannot delete currently checked-out branch "${name}"`);
     runGit(root, ['branch', force ? '-D' : '-d', name]);
   };
 
@@ -793,52 +739,35 @@ export function openWorkspace(dir) {
     if (fromRef !== null) assertSafeRef(fromRef);
     if (toRef !== null) assertSafeRef(toRef);
     if (fromRef && toRef) return runGit(root, ['diff', `${fromRef}..${toRef}`]);
-    if (fromRef) return runGit(root, ['diff', fromRef]);
-    return runGit(root, ['diff', 'HEAD']);
+    return runGit(root, ['diff', fromRef ?? 'HEAD']);
   };
 
   const revertCommit = (commitHash, { message = null } = {}) => {
     assertSafeRef(commitHash);
     assertCleanTree(`revert ${commitHash}`);
-    const revLine = runGit(root, ['rev-list', '--parents', '-n', '1', commitHash]).trim();
-    const parts = revLine.split(/\s+/);
-    const parents = parts.slice(1);
-    const args = ['revert'];
-    if (parents.length > 1) args.push('-m', '1');
-    if (message !== null) {
-      args.push('--no-commit', commitHash);
-    } else {
-      args.push('--no-edit', commitHash);
-    }
+    const parents = runGit(root, ['rev-list', '--parents', '-n', '1', commitHash])
+      .trim()
+      .split(/\s+/)
+      .slice(1);
+    const args = ['revert', ...(parents.length > 1 ? ['-m', '1'] : [])];
+    args.push(message !== null ? '--no-commit' : '--no-edit', commitHash);
     try {
       runGit(root, args);
       if (message !== null) {
-        const msg = assertSingleLineString(message, 'revert message');
-        runGit(root, ['commit', '-m', msg]);
+        runGit(root, ['commit', '-m', assertSingleLine(message, 'revert message')]);
       }
     } catch (err) {
-      try {
-        runGit(root, ['revert', '--abort']);
-      } catch {
-        // Best-effort cleanup.
-      }
-      throw new StoreError(
-        'CONFLICT_ERROR',
-        `Failed to revert "${commitHash}": ${err.message}`,
-        { cause: err }
-      );
+      silently(() => runGit(root, ['revert', '--abort']));
+      throw new StoreError('CONFLICT_ERROR', `Failed to revert "${commitHash}": ${err.message}`, {
+        cause: err,
+      });
     }
     return head();
   };
 
   const log = (limit = 20) => {
     assertIntInRange(limit, 1, 1000, 'log limit');
-    const out = runGit(root, [
-      'log',
-      `-n`,
-      String(limit),
-      '--format=%H%x1f%h%x1f%P%x1f%an%x1f%aI%x1f%s%x1e',
-    ]);
+    const out = runGit(root, ['log', '-n', String(limit), '--format=%H%x1f%h%x1f%P%x1f%an%x1f%aI%x1f%s%x1e']);
     return out
       .split('\x1e')
       .map((rec) => rec.trim())
@@ -846,56 +775,117 @@ export function openWorkspace(dir) {
       .map((rec) => {
         const [hash, shortHash, parentsRaw, author, date, subject] = rec.split('\x1f');
         return {
-          hash,
-          shortHash,
+          hash, shortHash, author, date, subject,
           parents: parentsRaw ? parentsRaw.split(' ').filter(Boolean) : [],
-          author,
-          date,
-          subject,
         };
       });
   };
 
-  // Track A: Knowledge Base file I/O
+  // Track A: Knowledge Base I/O & Overlay Mounting
   const writeDoc = (docInput) => {
     const doc = validateDoc(docInput);
     const relPath = canonicalDocPath(doc);
-    const fullPath = assertPathInside(path.join(root, 'kb'), path.join(root, relPath), 'doc path');
-    writeFileAtomic(fullPath, formatDoc(doc));
+    writeFileAtomic(assertPathInside(kbRoot, path.join(root, relPath), 'doc path'), formatDoc(doc));
     return relPath;
   };
 
   const readDoc = (relPath) => {
-    const fullPath = assertPathInside(path.join(root, 'kb'), path.join(root, relPath), 'doc path');
-    const content = fs.readFileSync(fullPath, 'utf8');
-    return parseDoc(content, relPath);
+    const fullPath = assertPathInside(kbRoot, path.join(root, relPath), 'doc path');
+    return parseDoc(fs.readFileSync(fullPath, 'utf8'), relPath);
   };
 
   const deleteDoc = (relPath) => {
-    const fullPath = assertPathInside(path.join(root, 'kb'), path.join(root, relPath), 'doc path');
-    fs.rmSync(fullPath, { force: false });
+    fs.rmSync(assertPathInside(kbRoot, path.join(root, relPath), 'doc path'), { force: false });
   };
 
   const listProjects = () => {
-    const projectsDir = path.join(root, 'kb', 'projects');
-    if (!fs.existsSync(projectsDir)) return [];
+    const dirPath = path.join(kbRoot, 'projects');
+    if (!fs.existsSync(dirPath)) return [];
     return fs
-      .readdirSync(projectsDir, { withFileTypes: true })
+      .readdirSync(dirPath, { withFileTypes: true })
       .filter((ent) => ent.isDirectory() && SAFE_ID_RE.test(ent.name))
       .map((ent) => ent.name)
       .sort();
   };
 
-  // Track B: Harness declarative file I/O
-  const readHarness = (name) => {
-    if (!Object.hasOwn(HARNESS_FILES, name)) {
-      throw new StoreError('VALIDATION_ERROR', `Unknown harness artifact: "${name}"`);
+  const scanLayerDir = (relDir) => {
+    const absDir = assertPathInside(kbRoot, path.join(root, relDir), 'layer dir');
+    if (!fs.existsSync(absDir)) return [];
+    const entries = fs.readdirSync(absDir, { withFileTypes: true });
+    for (const ent of entries) {
+      assert(
+        !(ent.isSymbolicLink() && ent.name.endsWith('.md')),
+        `Symlink forbidden in kb layer: ${path.posix.join(relDir, ent.name)}`,
+        'ISOLATION_VIOLATION'
+      );
     }
+    return entries
+      .filter((ent) => ent.isFile() && ent.name.endsWith('.md'))
+      .map((ent) => ent.name)
+      .sort()
+      .map((file) => {
+        const relPath = path.posix.join(relDir, file);
+        return { ...parseDoc(fs.readFileSync(path.join(absDir, file), 'utf8'), relPath), path: relPath };
+      });
+  };
+
+  const mountKnowledge = ({
+    project = null,
+    role = DEFAULT_ROLE,
+    asOf = new Date().toISOString().slice(0, 10),
+  } = {}) => {
+    const scope = normalizeScope({ project, role });
+    assertIsoDate(asOf, 'asOf');
+    const candidates = [];
+
+    // Layer 0: global base
+    for (const doc of scanLayerDir('kb/base')) {
+      assert(
+        doc.project === null && doc.role === DEFAULT_ROLE,
+        `Base document "${doc.path}" must declare project: null and role: "${DEFAULT_ROLE}"`,
+        'ISOLATION_VIOLATION'
+      );
+      candidates.push({ ...doc, layer: 'base', layerRank: 0 });
+    }
+
+    // Layer 1: current project (other projects' directories are never opened)
+    if (scope.project !== null) {
+      for (const doc of scanLayerDir(path.posix.join('kb', 'projects', scope.project))) {
+        assert(
+          doc.project === scope.project && doc.role === DEFAULT_ROLE,
+          `Project document "${doc.path}" must declare project: "${scope.project}" and role: "${DEFAULT_ROLE}"`,
+          'ISOLATION_VIOLATION'
+        );
+        candidates.push({ ...doc, layer: 'project', layerRank: 1 });
+      }
+    }
+
+    // Layer 2/3: restricted role overlay (never opened for DEFAULT_ROLE; filtered by project)
+    if (scope.role !== DEFAULT_ROLE) {
+      for (const doc of scanLayerDir(path.posix.join('kb', 'overlays', scope.role))) {
+        assert(
+          doc.role === scope.role,
+          `Overlay document "${doc.path}" must declare role: "${scope.role}"`,
+          'ISOLATION_VIOLATION'
+        );
+        if (doc.project !== null && doc.project !== scope.project) continue;
+        candidates.push({ ...doc, layer: 'overlay', layerRank: doc.project === null ? 2 : 3 });
+      }
+    }
+
+    return {
+      query: { ...scope, asOf },
+      ...resolveMountedDocs(candidates, { asOf }),
+    };
+  };
+
+  // Track B: Harness declarative I/O & Bucket-Scoped View
+  const readHarness = (name) => {
+    assert(Object.hasOwn(HARNESS_FILES, name), `Unknown harness artifact: "${name}"`);
     const fullPath = path.join(root, HARNESS_FILES[name]);
     let parsed;
-    try {
-      parsed = JSON.parse(fs.readFileSync(fullPath, 'utf8'));
-    } catch (err) {
+    try { parsed = JSON.parse(fs.readFileSync(fullPath, 'utf8')); }
+    catch (err) {
       throw new StoreError('VALIDATION_ERROR', `Failed to parse ${HARNESS_FILES[name]}: ${err.message}`, {
         cause: err,
       });
@@ -905,29 +895,32 @@ export function openWorkspace(dir) {
 
   const writeHarness = (name, data) => {
     const validated = validateHarness(name, data);
-    const fullPath = path.join(root, HARNESS_FILES[name]);
-    writeFileAtomic(fullPath, `${JSON.stringify(validated, null, 2)}\n`);
+    writeFileAtomic(path.join(root, HARNESS_FILES[name]), `${JSON.stringify(validated, null, 2)}\n`);
     return validated;
   };
 
+  const readScopedHarness = (scopeInput) => {
+    const scope = normalizeScope(scopeInput);
+    const buckets = allowedBuckets(scope);
+    const bucketRank = new Map(buckets.map((b, i) => [b, i]));
+    const retrieval = readHarness('retrieval');
+    const allAliases = readHarness('aliases');
+    const allPlaybook = readHarness('playbook');
+
+    const aliases = buckets.flatMap((bucket) =>
+      (allAliases.buckets[bucket] ?? []).map((entry) => ({ ...entry, bucket }))
+    );
+    const playbook = allPlaybook.rules
+      .filter((rule) => bucketRank.has(rule.bucket))
+      .sort((a, b) => bucketRank.get(a.bucket) - bucketRank.get(b.bucket));
+
+    return { query: scope, buckets, retrieval, aliases, playbook };
+  };
+
   return Object.freeze({
-    root,
-    head,
-    currentBranch,
-    status,
-    commit,
-    checkout,
-    createBranch,
-    mergeBranch,
-    deleteBranch,
-    diff,
-    revertCommit,
-    log,
-    writeDoc,
-    readDoc,
-    deleteDoc,
-    listProjects,
-    readHarness,
-    writeHarness,
+    root, head, currentBranch, status, commit, checkout,
+    createBranch, mergeBranch, deleteBranch, diff, revertCommit, log,
+    writeDoc, readDoc, deleteDoc, listProjects, mountKnowledge,
+    readHarness, writeHarness, readScopedHarness,
   });
 }
