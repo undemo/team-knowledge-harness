@@ -224,6 +224,12 @@ export function openWorkspace(dir) {
 
   const deleteBranch = (name, force = false) => run(['branch', force ? '-D' : '-d', name]);
 
+  const listBranches = (prefix = '') =>
+    run(['branch', '--list', ...(prefix ? [`${prefix}*`] : []), '--format=%(refname:short)'])
+      .trim()
+      .split('\n')
+      .filter(Boolean);
+
   const diff = (fromRef = 'HEAD', toRef) =>
     run(toRef ? ['diff', `${fromRef}..${toRef}`] : ['diff', fromRef]);
 
@@ -320,7 +326,7 @@ export function openWorkspace(dir) {
 
   return {
     root, head, currentBranch, commit, checkout, createBranch, mergeBranch,
-    deleteBranch, diff, changedFiles, revertCommit, log,
+    deleteBranch, listBranches, diff, changedFiles, revertCommit, log,
     writeDoc, readDoc, listProjects, mountKnowledge,
     readHarness, writeHarness, readScopedHarness,
   };

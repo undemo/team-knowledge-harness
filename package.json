@@ -6,6 +6,7 @@
   },
   "scripts": {
     "agent": "node --env-file-if-exists=.env agent/cli.mjs",
+    "harness": "node --env-file-if-exists=.env src/cli.mjs",
     "test": "node --test"
   },
   "dependencies": {

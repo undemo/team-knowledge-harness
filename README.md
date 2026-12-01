@@ -1,21 +1,36 @@
-# Team Knowledge Harness
+# EvoHarness — Team Knowledge Harness
 
-面向多项目团队的知识问答研究原型。当前已完成 EnterpriseRAG-Bench 检索基线和小规模问答对照。后续实验以 OpenSearch BM25 为参照，在固定数据和评分口径下验证项目范围、知识版本和证据约束对回答的影响。
+面向多项目并行团队的 **双轨 Git（`kb/` + `harness/`）+ 渐进式按需 Page-In + 权限隔离群体隐式反馈 + 夜间睡眠自进化（Sleep-Time RSI）+ Semantic CI/CD** 知识问答 Agent。零新增重依赖，纯本地 Node.js 22+（内置 `node:sqlite` FTS5）+ 原生 Git + Pi Agent Core（DeepSeek V4.1 Flash 1017）。
 
-| 入口 | 内容 |
-| --- | --- |
-| [baseline/](baseline/) | 数据准备、SQLite 检索、本地问答、OpenSearch 复现 |
-| [实验记录与复跑步骤](docs/experiments/2026-11-30/) | 数据版本、参数、命令、已知限制与逐题结果 |
-| [架构设计](docs/architecture.md) | 已实现的实验链路、原型模块边界和下一阶段验收方式 |
+## 快速开始
 
-正式检索基线在完整 500 题上运行，其中 470 题有文档标注，宏平均 Recall@10 为 **68.409%**。本地生成缓存位于 `data/`、`models/`、`.tools/` 和 `results/`。运行命令时以仓库根目录为工作目录。
-
-## Agent 入口
-
-项目中的 agent loop 统一使用 Pi Agent Core。需要 Node.js 22.19 或以上版本。在仓库根目录执行 `npm ci`，将项目推理密钥设为环境变量 `OPENROUTER_API_KEY`，也可以放在本地 `.env` 中。
+需要 Node.js 22.19+。在仓库根目录安装依赖并配置 `.env` 中的 `OPENROUTER_API_KEY`：
 
 ```sh
-npm run agent -- "你的问题"
+npm ci
+npm test                       # 19 项零 LLM 确定性单元测试（覆盖 Phase 1–5，< 2s）
+npm run harness -- demo        # 一键实跑完整双轨 Git -> 日间 -> 夜间自进化 -> 复测 -> git revert
 ```
 
-默认模型为 `deepseek/deepseek-v4.1-flash-1017`，固定走 OpenRouter 的 `pearl-research/fp8`。命令行每次启动一个新会话。业务代码从 [agent/index.mjs](agent/index.mjs) 导入 `createAgent({ systemPrompt, tools })`，在同一个实例上调用 `await agent.prompt(...)` 即可保留多轮上下文；工具调用和续答由 Pi 驱动。
+### 统一 CLI 命令
+
+```sh
+npm run harness -- init
+npm run harness -- ingest --id alder-v1 --project Alder --rule-key seats --valid-from 2026-11-01 --body "Up to 18 seats."
+npm run harness -- ask --project Alder "What is the partner launch seat limit?"
+npm run harness -- feedback "How do I submit a VP sign-off request?"
+npm run harness -- sleep
+npm run harness -- revert <commit>
+```
+
+## 文档与归档索引
+
+| 入口 | 说明 |
+| --- | --- |
+| [赛题 5 交付总报告](docs/submission/challenge05-report.md) | 对照赛题 5 五项要求的一体化技术报告（架构、Prompt/工件、消融与帕累托曲线、演进与成本、贡献声明） |
+| [架构与分阶段开发 Spec](docs/spec/evo-harness.md) | Phase 0–5 实现契约、四条架构不变量、C1–C6 验收门禁与 Phase 6–8 科研延展 |
+| [核心源码 `src/`](src/) | 6 个模块：`store.mjs`、`awake.mjs`、`signals.mjs`、`ci.mjs`、`sleep.mjs`、`cli.mjs` |
+| [单元测试 `test/`](test/) | `phase1-store` 至 `phase5-cli` 全套确定性测试 |
+| [实测脚本 `eval/`](eval/) | Phase 2 48 题分页消融、Phase 3 Semantic CI 对比、Phase 4 群体自进化与对抗测试 |
+| [实验证据 `docs/experiments/`](docs/experiments/) | Phase 0（OpenSearch 500 题 68.409% / 11 范式横评 / `semantic-revision` 负结果与曲线）及 Phase 2–4 归档指标 |
+| [Phase 0 基线脚本 `baseline/`](baseline/) | 数据准备、SQLite/OpenSearch 复现与历史对照脚本 |

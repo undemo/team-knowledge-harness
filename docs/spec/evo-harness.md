@@ -261,11 +261,12 @@ owner: ops-lead
 ---
 
 ### Phase 5：统一 CLI 演示与赛题 5 交付总报告（预计 1.5 天，12/5–12/6 完成）
-- **实现文件**：`src/cli.mjs` + 一键演示脚本 + 赛题 5 提交主文档 `docs/submission/challenge05-report.md`。
+- **实现文件**：`src/cli.mjs` + 单元测试 `test/phase5-cli.test.mjs` + 赛题 5 提交主文档 `docs/submission/challenge05-report.md`（`src/store.mjs` 仅增 `listBranches` 供 `sleep` 发现待审 `pr/kb-*` 分支；`demo` 直接内聚在 `src/cli.mjs`，不额外冗余独立演示脚本）。
 - **交付内容**：
-  1. `npm run harness -- demo` 一键重放完整“双轨 Git 初始化 → 日间多同事服务与隐式信号捕获 → 夜间睡眠生成 Knowledge PR & Harness PR → CI 门禁报告与真实 `git diff` → 次日复测提效与一键 `git revert`”；
-  2. 严格对照赛题 5 的 5 项要求整理一体化提交主文档（内嵌全部实跑表格、关键 Prompt 与 `harness/` 工件、48 题留出集消融、帕累托成本曲线、三阶段可持续演进规划与维护成本测算、AI 辅助与本人贡献声明）。
-- **验收门禁**：在全新终端一键复跑全部测试与演示脚本无报错；所有报告数字与归档 JSON 逐项对齐。
+  1. 极简统一 CLI（`package.json` 注册 `npm run harness -- <cmd>`，纯 Node 内置 `node:util` `parseArgs`）：提供 `init / ingest / ask / feedback / sleep / revert / demo` 7 个正交子命令（`ingest --pr <id>` 直接起草 `Knowledge PR`，`sleep` 自动发现非 `draft` 的待审 `pr/kb-*` 分支）；
+  2. `npm run harness -- demo` 在独立真 Git 工作区（`.runtime/demo`）一键实跑完整闭环：双轨 Git 初始化与物理隔离 → `CLARIFY` / `Page-In` / `GAP` 四态服务与多同事权限分桶信号捕获（含反投毒与财务隔离）→ 单次 `runSleepCycle`（绿灯 Knowledge PR 唤醒 `GAP` + 冲突 PR 零 Token 阻断 + `PUSHBACK` 草案分流 + Verifier 协同进化 + 权限隔离 ACE `Harness PR` 门禁合入与真实 `git diff`）→ 次日未见留出提效复测与一键 `git revert` 还原；
+  3. 严格对照赛题 5 的 5 项核心交付要求整理一体化提交主文档 `docs/submission/challenge05-report.md`（架构设计与 Phase 0 实证约束、核心实现与关键 Prompt/`harness/` 工件、全部可证伪实跑表格含 48 题留出集消融与帕累托成本曲线、三阶段可持续演进规划与维护成本测算、AI 辅助与本人贡献声明），并同步更新 `README.md` 入口索引。
+- **验收门禁**：`npm test` 含 Phase 5 CLI 确定性单测全绿；全新终端 `npm run harness -- demo` 无报错并产出可由 `git log / git show / git branch` 核验的真仓库状态；报告全部数字与归档 JSON 逐项对齐。
 - **Commit 节点**：`Phase 5: 补全统一 CLI 演示入口与赛题 5 最终提交报告`
 
 ---
