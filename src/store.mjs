@@ -131,8 +131,14 @@ export function resolveMountedDocs(candidates, asOf) {
     (d) => d.status === 'approved' && d.valid_from <= asOf && (!d.valid_to || asOf <= d.valid_to)
   );
 
-  const activeIds = new Set(active.map((d) => d.id));
-  const superseded = new Set(active.flatMap((d) => d.supersedes).filter((id) => activeIds.has(id)));
+  const activeById = new Map(active.map((d) => [d.id, d]));
+  const superseded = new Set();
+  for (const d of active) {
+    for (const targetId of d.supersedes) {
+      const target = activeById.get(targetId);
+      if (target && target.id !== d.id && d.layerRank >= target.layerRank) superseded.add(targetId);
+    }
+  }
   const live = active.filter((d) => !superseded.has(d.id));
 
   const docs = live.filter((d) => !d.rule_key);
@@ -202,7 +208,8 @@ export function initWorkspace(dir) {
 export function openWorkspace(dir) {
   const root = path.resolve(dir);
   const run = (args) => git(root, args);
-  const head = () => run(['rev-parse', 'HEAD']).trim();
+  const revParse = (ref) => run(['rev-parse', ref]).trim();
+  const head = () => revParse('HEAD');
   const currentBranch = () => run(['rev-parse', '--abbrev-ref', 'HEAD']).trim();
 
   const commit = (message) => {
@@ -236,13 +243,13 @@ export function openWorkspace(dir) {
     run(toRef ? ['diff', `${fromRef}..${toRef}`] : ['diff', fromRef]);
 
   const changedFiles = (fromRef, toRef = 'HEAD') =>
-    run(['diff', '--name-status', `${fromRef}..${toRef}`])
+    run(['diff', '--name-status', '--no-renames', `${fromRef}..${toRef}`])
       .trim()
       .split('\n')
       .filter(Boolean)
       .map((line) => {
-        const [status, ...rest] = line.split('\t');
-        return { status: status[0], path: rest.at(-1) };
+        const [status, filePath] = line.split('\t');
+        return { status: status[0], path: filePath };
       });
 
   const revertCommit = (hash) => {
@@ -327,7 +334,7 @@ export function openWorkspace(dir) {
   };
 
   return {
-    root, head, currentBranch, commit, checkout, createBranch, mergeBranch,
+    root, revParse, head, currentBranch, commit, checkout, createBranch, mergeBranch,
     deleteBranch, listBranches, diff, changedFiles, revertCommit, log,
     writeDoc, readDoc, listProjects, mountKnowledge,
     readHarness, writeHarness, readScopedHarness,

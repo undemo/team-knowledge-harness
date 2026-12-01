@@ -157,4 +157,41 @@ describe('Phase 1 — Dual-Track Git Store & Overlay Mounting', () => {
     assert.deepEqual(fin.aliases.map((a) => a.alias), ['VPN', 'Silver desk', 'priv71']);
     assert.deepEqual(fin.playbook.map((r) => r.id), ['pb_001', 'pb_alder', 'pb_fin']);
   });
+
+  it('enforces layerRank guard on supersedes, resolves refs via revParse, and handles renames via --no-renames', () => {
+    store.writeDoc(doc({ id: 'base-doc', body: 'Base guidance.' }));
+    store.writeDoc(doc({ id: 'alder-proj', project: 'Alder', body: 'Alder project rule.' }));
+    store.writeDoc(doc({ id: 'alder-fin', project: 'Alder', role: 'finance', body: 'Finance rule.' }));
+    // Lower-layer docs trying to supersede higher-layer docs (or themselves) must be ignored
+    store.writeDoc(doc({ id: 'base-sneaky', supersedes: ['alder-proj', 'alder-fin', 'base-sneaky'], body: 'Sneaky base.' }));
+    store.writeDoc(doc({ id: 'alder-sneaky', project: 'Alder', supersedes: ['alder-fin', 'base-doc'], body: 'Project supersedes base only.' }));
+    store.commit('Seed layer-guard docs');
+
+    const teamMounted = store.mountKnowledge({ project: 'Alder', role: 'team', asOf: '2026-11-05' });
+    const teamIds = teamMounted.docs.map((d) => d.id);
+    assert.ok(teamIds.includes('alder-proj'), 'Base doc must NOT supersede project doc');
+    assert.ok(teamIds.includes('base-sneaky'), 'Doc must NOT self-supersede');
+    assert.ok(!teamIds.includes('base-doc'), 'Higher-layer project doc MAY supersede base doc');
+
+    const finMounted = store.mountKnowledge({ project: 'Alder', role: 'finance', asOf: '2026-11-05' });
+    assert.ok(finMounted.docs.some((d) => d.id === 'alder-fin'), 'Team/base docs must NOT supersede finance overlay');
+
+    // revParse resolves HEAD and short SHA to full 40-char SHA
+    const fullHead = store.head();
+    assert.equal(fullHead.length, 40);
+    assert.equal(store.revParse('HEAD'), fullHead);
+    assert.equal(store.revParse(fullHead.slice(0, 7)), fullHead);
+
+    // Renaming a file in a branch emits explicit D + A (never R) thanks to --no-renames
+    store.createBranch('pr/kb-rename');
+    fs.renameSync(path.join(tmpDir, 'kb/base/base-doc.md'), path.join(tmpDir, 'kb/base/base-doc-renamed.md'));
+    store.commit('Rename base doc');
+    store.checkout('main');
+
+    const changes = store.changedFiles('main', 'pr/kb-rename');
+    assert.deepEqual(changes, [
+      { status: 'A', path: 'kb/base/base-doc-renamed.md' },
+      { status: 'D', path: 'kb/base/base-doc.md' },
+    ]);
+  });
 });

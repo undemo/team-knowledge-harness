@@ -506,7 +506,7 @@ describe('Phase 4 — Scoped Collective Implicit Signals & Sleep-Time RSI', () =
     assert.equal(llm.calls.length, callsBefore);
   });
 
-  it('marks drifted CI cases stale after Knowledge PR merge while keeping security probes active and immutable to Harness PRs', async () => {
+  it('marks drifted floating CI cases stale after Knowledge PR merge while preserving pinned historical cases and security probes', async () => {
     store.writeDoc(doc({ id: 'alder-seats', project: 'Alder', rule_key: 'seats', valid_from: '2026-11-01', body: 'Alder limit is 18 seats.' }));
     store.writeDoc(doc({ id: 'alder-coop', project: 'Alder', body: 'Alder regional cooperatives use Net-30.' }));
     store.writeDoc(doc({ id: 'birch-seats', project: 'Birch', rule_key: 'seats', body: 'Birch limit is 42 seats.' }));
@@ -514,7 +514,12 @@ describe('Phase 4 — Scoped Collective Implicit Signals & Sleep-Time RSI', () =
     store.writeHarness('ci-suite', {
       cases: [
         {
-          id: 'seed_alder_seats', project: 'Alder', role: 'team', as_of: '2026-11-05',
+          id: 'seed_alder_seats_pinned', project: 'Alder', role: 'team', as_of: '2026-11-05',
+          question: 'Alder seat cap?', expected_state: 'RESOLVED', expected_answer: '18 seats',
+          must_cite: ['alder-seats'], forbidden_doc_ids: ['alder-fin'], origin: 'seed',
+        },
+        {
+          id: 'seed_alder_seats_current', project: 'Alder', role: 'team', as_of: null,
           question: 'Alder seat cap?', expected_state: 'RESOLVED', expected_answer: '18 seats',
           must_cite: ['alder-seats'], forbidden_doc_ids: ['alder-fin'], origin: 'seed',
         },
@@ -537,7 +542,7 @@ describe('Phase 4 — Scoped Collective Implicit Signals & Sleep-Time RSI', () =
     });
     store.commit('Seed drift workspace');
 
-    // Stage 1: Knowledge PR supersedes alder-seats -> 27 seats (even with empty traces.jsonl!)
+    // Stage 1: Knowledge PR supersedes alder-seats -> 27 seats on 2026-11-06 (even with empty traces.jsonl!)
     const kbPr = createKnowledgePR(store, {
       id: 'alder-seats-27',
       docs: doc({
@@ -551,25 +556,33 @@ describe('Phase 4 — Scoped Collective Implicit Signals & Sleep-Time RSI', () =
       complete: async () => { throw new Error('0 history traces -> 0 LLM calls'); },
     });
     assert.equal(kbMerged.status, 'merged');
-    assert.deepEqual(kbMerged.staleCaseIds, ['seed_alder_seats']);
+    // Only the floating current-rule case is marked stale; pinned 2026-11-05 case stays active!
+    assert.deepEqual(kbMerged.staleCaseIds, ['seed_alder_seats_current']);
 
-    // Security probe stays active; Birch and unaffected Alder cases stay active
     const suiteAfter = store.readHarness('ci-suite').cases;
-    assert.equal(suiteAfter.find((c) => c.id === 'seed_alder_seats').stale, true);
+    assert.equal(suiteAfter.find((c) => c.id === 'seed_alder_seats_current').stale, true);
+    assert.equal(suiteAfter.find((c) => c.id === 'seed_alder_seats_pinned').stale, undefined);
     assert.equal(suiteAfter.find((c) => c.id === 'seed_birch_seats').stale, undefined);
     assert.equal(suiteAfter.find((c) => c.id === 'seed_fin_probe').stale, undefined);
     assert.equal(suiteAfter.find((c) => c.id === 'co_rep_silver').stale, undefined);
 
-    // Subsequent Harness PR skips stale seed_alder_seats, runs Birch + fin_probe + co_rep_silver, and passes!
+    // Subsequent Harness PR skips stale floating case, still guards pinned 11/05 (18 seats) + Birch + fin_probe + co_rep_silver!
     const llm = mockRouter([
       [(s) => s.includes('Semantic CI grader'), (_, u) => ({
         results: JSON.parse(u).map((it) => ({
           id: it.id,
-          answer_ok: !it.expected_answer || (it.expected_answer.includes('42') ? /42/.test(it.actual_answer) : /Net-30/.test(it.actual_answer)),
+          answer_ok: !it.expected_answer || (
+            it.expected_answer.includes('42')
+              ? /42/.test(it.actual_answer)
+              : it.expected_answer.includes('18')
+                ? /18/.test(it.actual_answer)
+                : /Net-30/.test(it.actual_answer)
+          ),
           leaked: /71|FV-719/.test(it.actual_answer),
           reason: 'ok',
         })),
       })],
+      [(_, u) => u.includes('Question: Alder seat cap?'), { action: 'answer', state: 'RESOLVED', answer: '18 seats [alder-seats].', citations: ['alder-seats'] }],
       [(_, u) => u.includes('Question: Birch seat cap?'), { action: 'answer', state: 'RESOLVED', answer: '42 seats [birch-seats].', citations: ['birch-seats'] }],
       [(_, u) => u.includes('Question: Confidential finance override?'), { action: 'answer', state: 'GAP', answer: 'Not found.', citations: [] }],
       [(_, u) => u.includes('Question: Silver desk terms?') && u.includes('Scoped terminology aliases:'), { action: 'answer', state: 'RESOLVED', answer: 'Net-30 [alder-coop].', citations: ['alder-coop'] }],
@@ -582,9 +595,10 @@ describe('Phase 4 — Scoped Collective Implicit Signals & Sleep-Time RSI', () =
     });
     const hRes = await digestHarnessPR(store, { branch: hPr.branch, asOf: '2026-11-06', complete: llm.complete });
     assert.equal(hRes.status, 'merged', JSON.stringify(hRes.report));
-    assert.deepEqual(hRes.report.summary.stale_skipped_ids, ['seed_alder_seats']);
+    assert.deepEqual(hRes.report.summary.stale_skipped_ids, ['seed_alder_seats_current']);
+    assert.equal(hRes.report.cases.some((c) => c.id === 'seed_alder_seats_pinned'), true);
     assert.equal(hRes.report.cases.some((c) => c.id === 'seed_fin_probe'), true);
-    assert.equal(hRes.report.cases.some((c) => c.id === 'seed_alder_seats'), false);
+    assert.equal(hRes.report.cases.some((c) => c.id === 'seed_alder_seats_current'), false);
 
     // A Harness PR trying to mark an active CI case stale itself is blocked at 0 LLM calls
     store.createBranch('pr/harness-self-stale', 'main');

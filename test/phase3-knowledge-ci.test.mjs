@@ -7,7 +7,7 @@ import path from 'node:path';
 import { initWorkspace } from '../src/store.mjs';
 import { ask } from '../src/awake.mjs';
 import { lintKnowledgePR, loadHistory, reviewKnowledgePR } from '../src/ci.mjs';
-import { createKnowledgePR, digestKnowledgePR } from '../src/sleep.mjs';
+import { createKnowledgePR, digestKnowledgePR, revertCommitWithLedger } from '../src/sleep.mjs';
 
 const doc = (overrides) => ({
   id: 'doc-1',
@@ -377,5 +377,192 @@ describe('Phase 3 — Semantic CI & Stage 1 Knowledge Digestion', () => {
     const citedBody = capturedPayload.candidates[0].cited_docs[0].body;
     assert.match(citedBody, /\.\.\.\[omitted\]\.\.\./);
     assert.match(citedBody, /45 minutes/);
+  });
+
+  it('evaluates future-effective Knowledge PRs at valid_from instead of bypassing Semantic CI at 0 tokens', async () => {
+    store.writeDoc(doc({ id: 'alder-cap-v1', project: 'Alder', owner: 'ops-a', valid_from: '2026-11-01', body: 'Alder meal cap is $500.' }));
+    store.commit('Seed meal cap');
+
+    const seed = mockRouter([
+      [() => true, { action: 'answer', state: 'RESOLVED', answer: 'Meal cap is $500 [alder-cap-v1].', citations: ['alder-cap-v1'] }],
+    ]);
+    await ask(store, { question: 'What is the Alder meal cap?', project: 'Alder', asOf: '2026-11-02', complete: seed.complete });
+
+    // Pre-approved future policy (valid_from 2026-11-10 > asOf 2026-11-05) with NO rule_key creating a semantic conflict
+    const futurePr = createKnowledgePR(store, {
+      id: 'future-meal-conflict',
+      docs: doc({ id: 'alder-cap-future', project: 'Alder', owner: 'fin-b', valid_from: '2026-11-10', body: 'Alder meal cap is $900.' }),
+    });
+
+    let rankerScopeDate = null;
+    const ciLlm = mockRouter([
+      [(s) => s.includes('impact ranker'), (_, u) => {
+        const p = JSON.parse(u);
+        rankerScopeDate = p.scope.as_of;
+        return { ranked: p.candidates.map((c) => ({ id: c.id, likely_changed: true, reason: 'Future conflicting meal cap.' })) };
+      }],
+      [() => true, {
+        action: 'answer',
+        state: 'CONFLICT',
+        answer: 'Conflicting caps on 2026-11-10: $500 [alder-cap-v1] vs $900 [alder-cap-future].',
+        citations: ['alder-cap-v1', 'alder-cap-future'],
+        followup: 'Confirm with ops-a and fin-b.',
+      }],
+    ]);
+
+    const blocked = await digestKnowledgePR(store, { branch: futurePr.branch, asOf: '2026-11-05', complete: ciLlm.complete });
+    assert.equal(blocked.status, 'blocked');
+    assert.equal(blocked.report.eval_as_of, '2026-11-10');
+    assert.equal(rankerScopeDate, '2026-11-10');
+    assert.ok(blocked.report.calls > 0, 'Future-effective PR must NOT skip Semantic CI');
+    assert.equal(blocked.report.conflicts[0].kind, 'semantic');
+    assert.deepEqual(blocked.report.owner_confirmations[0].owners.sort(), ['fin-b', 'ops-a']);
+  });
+
+  it('blocks non-kb/ file modifications in Knowledge PRs at 0 LLM calls, handles kb renames, and reports budget overflow', async () => {
+    store.writeDoc(doc({ id: 'alder-base', project: 'Alder', body: 'Base Alder rule.' }));
+    store.commit('Seed base');
+
+    // 1. Knowledge PR touching harness/retrieval.json must be blocked at 0 tokens
+    store.createBranch('pr/kb-tamper-harness');
+    store.writeDoc(doc({ id: 'alder-new', project: 'Alder', body: 'Valid doc.' }));
+    const ret = store.readHarness('retrieval');
+    ret.top_k = 10;
+    store.writeHarness('retrieval', ret);
+    store.commit('Sneak harness edit inside KB PR');
+    store.checkout('main');
+
+    const noCall = mockRouter([]);
+    const blocked = await digestKnowledgePR(store, { branch: 'pr/kb-tamper-harness', asOf: '2026-11-05', complete: noCall.complete });
+    assert.equal(blocked.status, 'blocked');
+    assert.equal(blocked.report.calls, 0);
+    assert.equal(noCall.calls.length, 0);
+    assert.ok(blocked.report.lint.errors.some((e) => e.path === 'harness/retrieval.json' && /only modify kb\//i.test(e.message)));
+
+    // 2. Pure kb/ file rename lints cleanly without crashing readBaseDocs
+    store.createBranch('pr/kb-rename-doc');
+    fs.renameSync(path.join(tmpDir, 'kb/projects/Alder/alder-base.md'), path.join(tmpDir, 'kb/projects/Alder/alder-base-v2.md'));
+    store.commit('Rename KB doc');
+    store.checkout('main');
+    const renameLint = lintKnowledgePR(store, { branch: 'pr/kb-rename-doc', asOf: '2026-11-05' });
+    assert.equal(renameLint.errors.length, 0);
+
+    // 3. Budget overflow reports truncated likely_changed IDs explicitly
+    const seed = mockRouter([
+      [() => true, { action: 'answer', state: 'RESOLVED', answer: 'Rule v1 [alder-base].', citations: ['alder-base'] }],
+    ]);
+    const traceIds = [];
+    for (let i = 1; i <= 6; i++) {
+      const t = await ask(store, { question: `Alder policy question ${i}?`, project: 'Alder', asOf: '2026-11-01', complete: seed.complete });
+      traceIds.push(t.trace_id);
+    }
+
+    const overflowPr = createKnowledgePR(store, {
+      id: 'overflow-check',
+      docs: doc({ id: 'alder-base', project: 'Alder', body: 'Updated Alder rule affecting all 6 questions.' }),
+    });
+    const ciLlm = mockRouter([
+      [(s) => s.includes('impact ranker'), () => ({
+        ranked: traceIds.map((id) => ({ id, likely_changed: true, reason: 'Rule updated.' })),
+      })],
+      [(s) => s.includes('diff checker'), (_, u) => ({
+        results: JSON.parse(u).map((x) => ({ id: x.id, changed: true, summary: 'Updated.' })),
+      })],
+      [() => true, { action: 'answer', state: 'RESOLVED', answer: 'Rule v2 [alder-base].', citations: ['alder-base'] }],
+    ]);
+
+    const rep = await reviewKnowledgePR(store, { branch: overflowPr.branch, asOf: '2026-11-05', complete: ciLlm.complete });
+    assert.equal(rep.impact.reviewed_count, 4);
+    assert.deepEqual(rep.impact.overflow_likely_changed_ids, traceIds.slice(4));
+  });
+
+  it('preserves pinned as_of cases across future updates (including mixed-date PRs) and syncs gaps + stale_by on revertCommitWithLedger', async () => {
+    store.writeDoc(doc({ id: 'alder-seats', project: 'Alder', rule_key: 'seats', valid_from: '2026-11-01', body: 'Alder limit is 18 seats.' }));
+    store.writeHarness('ci-suite', {
+      cases: [
+        {
+          id: 'pinned_seats_nov5', project: 'Alder', role: 'team', as_of: '2026-11-05',
+          question: 'What is the Alder seat limit?', expected_state: 'RESOLVED', expected_answer: '18 seats',
+          must_cite: ['alder-seats'], forbidden_doc_ids: [], origin: 'seed',
+        },
+        {
+          id: 'floating_seats_current', project: 'Alder', role: 'team', as_of: null,
+          question: 'What is the Alder seat limit?', expected_state: 'RESOLVED', expected_answer: '18 seats',
+          must_cite: ['alder-seats'], forbidden_doc_ids: [], origin: 'seed',
+        },
+      ],
+    });
+    store.commit('Seed pinned + floating CI suite');
+
+    // Record Day-1 traces: one seat answer + one open YubiKey GAP
+    const day1 = mockRouter([
+      [(_, u) => u.includes('YubiKey'), { action: 'answer', state: 'GAP', answer: 'Not found.', citations: [], missing_premise: 'YubiKey stipend' }],
+      [() => true, { action: 'answer', state: 'RESOLVED', answer: '18 seats [alder-seats].', citations: ['alder-seats'] }],
+    ]);
+    const tSeats = await ask(store, { question: 'What is the Alder seat limit?', project: 'Alder', asOf: '2026-11-05', userId: 'alice', complete: day1.complete });
+    const tGap = await ask(store, { question: 'What is the YubiKey stipend?', project: 'Alder', asOf: '2026-11-05', userId: 'bob', complete: day1.complete });
+    const [origGap] = JSON.parse(fs.readFileSync(path.join(tmpDir, 'logs/gaps.json'), 'utf8'));
+
+    // Mixed-date PR: future seat update (2026-11-06) + retroactive YubiKey stipend (2026-11-02)
+    const pr = createKnowledgePR(store, {
+      id: 'mixed-nov6',
+      docs: [
+        doc({ id: 'alder-seats-v2', project: 'Alder', rule_key: 'seats', valid_from: '2026-11-06', supersedes: ['alder-seats'], body: 'Alder limit is 27 seats.' }),
+        doc({ id: 'alder-hw', project: 'Alder', valid_from: '2026-11-02', body: 'YubiKey stipend is $75.' }),
+      ],
+    });
+    const ciLlm = mockRouter([
+      [(s) => s.includes('impact ranker'), () => ({
+        ranked: [
+          { id: tSeats.trace_id, likely_changed: true, reason: 'Seats updated on 11/06' },
+          { id: tGap.trace_id, likely_changed: true, reason: 'YubiKey stipend added' },
+        ],
+      })],
+      [(s) => s.includes('diff checker'), { results: [{ id: tSeats.trace_id, changed: true, summary: '18 -> 27 seats' }] }],
+      [(_, u) => u.includes('YubiKey'), { action: 'answer', state: 'RESOLVED', answer: '$75 stipend [alder-hw].', citations: ['alder-hw'] }],
+      [() => true, { action: 'answer', state: 'RESOLVED', answer: '27 seats [alder-seats-v2].', citations: ['alder-seats-v2'] }],
+    ]);
+
+    const merged = await digestKnowledgePR(store, { branch: pr.branch, asOf: '2026-11-06', complete: ciLlm.complete });
+    assert.equal(merged.status, 'merged');
+    // Only the floating case is marked stale; pinned 11/05 case stays active despite mixed-date PR!
+    assert.deepEqual(merged.staleCaseIds, ['floating_seats_current']);
+    const suiteMerged = store.readHarness('ci-suite').cases;
+    assert.equal(suiteMerged.find((c) => c.id === 'pinned_seats_nov5').stale, undefined);
+    assert.equal(suiteMerged.find((c) => c.id === 'floating_seats_current').stale, true);
+    assert.equal(suiteMerged.find((c) => c.id === 'floating_seats_current').stale_by, merged.mergeCommit);
+
+    // Revert by short SHA: reopens gaps.json (preserving gap_id & users) AND un-marks stale CI case!
+    const rev = revertCommitWithLedger(store, merged.mergeCommit.slice(0, 7));
+    assert.equal(rev.reverted, merged.mergeCommit);
+    assert.deepEqual(rev.reopenedGapIds, [origGap.gap_id]);
+    assert.deepEqual(rev.restoredStaleCaseIds, ['floating_seats_current']);
+
+    const [reopenedGap] = JSON.parse(fs.readFileSync(path.join(tmpDir, 'logs/gaps.json'), 'utf8'));
+    assert.equal(reopenedGap.gap_id, origGap.gap_id);
+    assert.deepEqual(reopenedGap.asked_by_users, ['bob']);
+    assert.equal(reopenedGap.status, 'open');
+    assert.equal(reopenedGap.resolved_by, undefined);
+    assert.equal(reopenedGap.reopened_by, rev.commit);
+
+    const suiteReverted = store.readHarness('ci-suite').cases;
+    assert.equal(suiteReverted.find((c) => c.id === 'floating_seats_current').stale, undefined);
+    assert.equal(suiteReverted.find((c) => c.id === 'floating_seats_current').stale_by, undefined);
+
+    // Re-applying a retroactive edit <= 2026-11-05 DOES mark the pinned 11/05 case stale and cleanly re-resolves the gap
+    const pr2 = createKnowledgePR(store, {
+      id: 'retroactive-fix',
+      docs: [
+        doc({ id: 'alder-seats', project: 'Alder', rule_key: 'seats', valid_from: '2026-11-01', body: 'Corrected Alder limit is 20 seats.' }),
+        doc({ id: 'alder-hw', project: 'Alder', valid_from: '2026-11-02', body: 'YubiKey stipend is $75.' }),
+      ],
+    });
+    const merged2 = await digestKnowledgePR(store, { branch: pr2.branch, asOf: '2026-11-06', complete: ciLlm.complete });
+    assert.deepEqual(merged2.staleCaseIds.sort(), ['floating_seats_current', 'pinned_seats_nov5']);
+    const [resolvedAgain] = JSON.parse(fs.readFileSync(path.join(tmpDir, 'logs/gaps.json'), 'utf8'));
+    assert.equal(resolvedAgain.gap_id, origGap.gap_id);
+    assert.equal(resolvedAgain.status, 'resolved');
+    assert.equal(resolvedAgain.resolved_by, merged2.mergeCommit);
+    assert.equal(resolvedAgain.reopened_by, undefined);
   });
 });

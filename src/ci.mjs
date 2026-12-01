@@ -125,19 +125,26 @@ export function loadHistory(root) {
 
 // --- Static lint & structural rule_key conflict detection (0 LLM calls) ---
 
-function kbChangedFiles(store, base, branch) {
-  return store.changedFiles(base, branch).filter((f) => f.path.startsWith('kb/') && f.path.endsWith('.md'));
+export const touchesScope = (doc, project, role = 'team') =>
+  (!doc.project || doc.project === project) && (doc.role === 'team' || doc.role === role);
+
+const isKbDoc = (p) => p.startsWith('kb/') && p.endsWith('.md');
+
+function readBaseDocs(store, changes) {
+  return new Map(
+    changes.filter((f) => isKbDoc(f.path) && f.status !== 'A').map((f) => [f.path, store.readDoc(f.path)])
+  );
 }
 
-function readBaseDocs(store, kbChanges) {
-  return new Map(kbChanges.filter((f) => f.status !== 'A').map((f) => [f.path, store.readDoc(f.path)]));
-}
-
-function lintCheckedOut(store, kbChanges, baseDocs, asOf) {
+function lintCheckedOut(store, changes, baseDocs, asOf) {
   const errors = [];
   const changedDocs = [];
 
-  for (const f of kbChanges) {
+  for (const f of changes) {
+    if (!isKbDoc(f.path)) {
+      errors.push({ path: f.path, message: 'Knowledge PR may only modify kb/**/*.md files' });
+      continue;
+    }
     let doc = f.status === 'D' ? baseDocs.get(f.path) : null;
     if (f.status !== 'D') {
       try { doc = store.readDoc(f.path); } catch (err) { errors.push({ path: f.path, message: err.message }); continue; }
@@ -168,7 +175,7 @@ function lintCheckedOut(store, kbChanges, baseDocs, asOf) {
   const checkScopes = new Map();
   for (const d of changedDocs) {
     if (d.status !== 'approved') continue;
-    const checkDate = d.change !== 'D' && d.valid_from > asOf ? d.valid_from : asOf;
+    const checkDate = d.valid_from && d.valid_from > asOf ? d.valid_from : asOf;
     checkScopes.set(`${scopeKey(d.project, d.role)}::${checkDate}`, { project: d.project, role: d.role, asOf: checkDate });
   }
 
@@ -201,12 +208,12 @@ export function lintKnowledgePR(store, {
   asOf = new Date().toISOString().slice(0, 10),
 }) {
   const orig = store.currentBranch();
-  const kbChanges = kbChangedFiles(store, base, branch);
+  const changes = store.changedFiles(base, branch);
   try {
     store.checkout(base);
-    const baseDocs = readBaseDocs(store, kbChanges);
+    const baseDocs = readBaseDocs(store, changes);
     store.checkout(branch);
-    return lintCheckedOut(store, kbChanges, baseDocs, asOf);
+    return lintCheckedOut(store, changes, baseDocs, asOf);
   } finally {
     if (store.currentBranch() !== orig) store.checkout(orig);
   }
@@ -308,7 +315,7 @@ export async function reviewKnowledgePR(store, {
 }) {
   const orig = store.currentBranch();
   const diffText = store.diff(base, branch);
-  const kbChanges = kbChangedFiles(store, base, branch);
+  const changes = store.changedFiles(base, branch);
   const history = loadHistory(store.root);
   const scopes = [...new Map(history.map((h) => [scopeKey(h.project, h.role), { project: h.project, role: h.role }])).values()];
 
@@ -316,22 +323,22 @@ export async function reviewKnowledgePR(store, {
   const awakened = [];
   const preserved = [];
   const rankOrder = [];
+  const overflowLikelyChangedIds = [];
   const compareQueue = [];
   let unaffectedCount = 0;
   let scopedCount = 0;
   let reviewedCount = 0;
   let tokens = 0;
   let calls = 0;
+  let evalAsOf = asOf;
 
   try {
-    // 1. Capture base-branch snapshots & docs before switching to PR branch
+    // 1. Read base docs for deleted/modified kb files, then lint PR branch (0 LLM tokens)
     store.checkout(base);
-    const baseDocs = readBaseDocs(store, kbChanges);
-    const baseMounts = new Map(scopes.map((s) => [scopeKey(s.project, s.role), store.mountKnowledge({ ...s, asOf })]));
+    const baseDocs = readBaseDocs(store, changes);
 
-    // 2. Switch to PR branch & run static lint + structural conflict check (0 LLM tokens)
     store.checkout(branch);
-    const lint = lintCheckedOut(store, kbChanges, baseDocs, asOf);
+    const lint = lintCheckedOut(store, changes, baseDocs, asOf);
     const conflicts = [...lint.conflicts];
 
     const finish = (pass) => ({
@@ -339,6 +346,7 @@ export async function reviewKnowledgePR(store, {
       branch,
       base,
       as_of: asOf,
+      eval_as_of: evalAsOf,
       changed_docs: lint.changed_docs,
       diff: diffText,
       lint: { errors: lint.errors, conflicts: lint.conflicts },
@@ -349,6 +357,7 @@ export async function reviewKnowledgePR(store, {
         unaffected_count: unaffectedCount,
         scoped_count: scopedCount,
         reviewed_count: reviewedCount,
+        overflow_likely_changed_ids: overflowLikelyChangedIds,
         updated,
         awakened,
         preserved,
@@ -363,15 +372,40 @@ export async function reviewKnowledgePR(store, {
       return finish(false);
     }
 
-    // 3. Exact mount-view diff per (project, role) — 0 tokens for unaffected scopes
+    // 2. Advance per-scope evalDate to any future-effective approved doc so pre-approved PRs cannot bypass CI
+    const evalDateByScope = new Map();
+    for (const s of scopes) {
+      let d = asOf;
+      for (const doc of lint.changed_docs) {
+        if (doc.status === 'approved' && doc.valid_from && doc.valid_from > d && touchesScope(doc, s.project, s.role)) {
+          d = doc.valid_from;
+        }
+      }
+      evalDateByScope.set(scopeKey(s.project, s.role), d);
+      if (d > evalAsOf) evalAsOf = d;
+    }
+
+    // 3. Capture base-branch mount views at each scope's evalDate, then return to PR branch
+    const baseMounts = new Map();
+    if (scopes.length) {
+      store.checkout(base);
+      for (const s of scopes) {
+        const sk = scopeKey(s.project, s.role);
+        baseMounts.set(sk, store.mountKnowledge({ ...s, asOf: evalDateByScope.get(sk) }));
+      }
+      store.checkout(branch);
+    }
+
+    // 4. Exact mount-view diff per (project, role) — 0 tokens for unaffected scopes
     const budget = store.readHarness('retrieval').ci_review_budget ?? 4;
     const poolLimit = Math.max(12, budget * 3);
 
     for (const scope of scopes) {
       const sk = scopeKey(scope.project, scope.role);
+      const evalDate = evalDateByScope.get(sk);
       const items = history.filter((h) => scopeKey(h.project, h.role) === sk);
       const baseMount = baseMounts.get(sk);
-      const prMount = store.mountKnowledge({ ...scope, asOf });
+      const prMount = store.mountKnowledge({ ...scope, asOf: evalDate });
 
       if (sameMount(baseMount.docs, prMount.docs)) {
         unaffectedCount += items.length;
@@ -390,13 +424,15 @@ export async function reviewKnowledgePR(store, {
       const { aliases } = store.readScopedHarness(scope);
       const pool = prefilterCandidates(items, delta, baseById, aliases, poolLimit);
       const { ranked, tokens: rankTokens } = await rankImpact({
-        scope: { ...scope, as_of: asOf }, delta, baseById, candidates: pool, complete,
+        scope: { ...scope, as_of: evalDate }, delta, baseById, candidates: pool, complete,
       });
       tokens += rankTokens;
       calls += 1;
       for (const r of ranked) rankOrder.push({ scope: sk, ...r });
 
-      const selectedIds = new Set(ranked.filter((r) => r.likely_changed).slice(0, budget).map((r) => r.id));
+      const likelyChanged = ranked.filter((r) => r.likely_changed);
+      const selectedIds = new Set(likelyChanged.slice(0, budget).map((r) => r.id));
+      for (const r of likelyChanged.slice(budget)) overflowLikelyChangedIds.push(r.id);
       const rankById = new Map(ranked.map((r) => [r.id, r]));
 
       for (const item of items) {
@@ -406,7 +442,7 @@ export async function reviewKnowledgePR(store, {
         }
 
         const next = await ask(store, {
-          question: item.question, project: item.project, role: item.role, asOf, record: false, complete,
+          question: item.question, project: item.project, role: item.role, asOf: evalDate, record: false, complete,
         });
         tokens += next.tokens;
         calls += next.calls;

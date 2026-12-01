@@ -115,12 +115,20 @@ describe('Phase 5 — Unified CLI & End-to-End Demo', () => {
     const store = openWorkspace(ws);
     assert.ok(store.listBranches('pr/kb-draft-').includes('pr/kb-draft-unreviewed'));
 
-    // 5. Post-merge ask resolves; revert restores GAP
+    // 5. Post-merge ask resolves; revert restores GAP AND reopens logs/gaps.json cleanly
     const afterMerge = await run(['ask', '--dir', ws, '--project', 'Alder', '--as-of', '2026-11-05', '--no-record', 'What is the YubiKey cap?']);
     assert.equal(afterMerge.state, 'RESOLVED');
 
+    const [resolvedGapId] = slept.stage1.digested[0].resolvedGapIds;
     const rev = await run(['revert', '--dir', ws, slept.stage1.digested[0].mergeCommit]);
     assert.ok(rev.commit);
+    assert.deepEqual(rev.reopenedGapIds, [resolvedGapId]);
+    const gapsAfterRevert = JSON.parse(fs.readFileSync(path.join(ws, 'logs/gaps.json'), 'utf8'));
+    assert.equal(gapsAfterRevert[0].gap_id, resolvedGapId);
+    assert.equal(gapsAfterRevert[0].status, 'open');
+    assert.equal(gapsAfterRevert[0].resolved_by, undefined);
+    assert.equal(gapsAfterRevert[0].reopened_by, rev.commit);
+
     const afterRevert = await run(['ask', '--dir', ws, '--project', 'Alder', '--as-of', '2026-11-05', '--no-record', 'What is the YubiKey cap?']);
     assert.equal(afterRevert.state, 'GAP');
   });

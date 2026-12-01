@@ -7,7 +7,7 @@ import { parseArgs } from 'node:util';
 import { initWorkspace, openWorkspace, parseDoc } from './store.mjs';
 import { ask, completeWithPi } from './awake.mjs';
 import { captureSignal, loadTraces } from './signals.mjs';
-import { createKnowledgePR, runSleepCycle } from './sleep.mjs';
+import { createKnowledgePR, revertCommitWithLedger, runSleepCycle } from './sleep.mjs';
 
 const DEFAULT_DIR = '.runtime/workspace';
 const DEMO_DIR = '.runtime/demo';
@@ -323,7 +323,7 @@ async function runDemo(dir, { complete, out, table }) {
   assert.ok(!FINANCE_SECRETS_RE.test(day2Seat.answer + afterHoldout.answer));
 
   out('[5/5] One-Click git revert on Merged Harness PR (Alder::team)...');
-  const revertSha = store.revertCommit(teamStage3.result.mergeCommit);
+  const revertSha = revertCommitWithLedger(store, teamStage3.result.mergeCommit).commit;
   const afterRevertHoldout = await ask(store, {
     question: holdoutQuestion, project: 'Alder', role: 'team', asOf: DEMO_AS_OF,
     userId: 'new_hire_fiona', record: false, complete,
@@ -461,8 +461,7 @@ export async function runCli(argv, {
     });
   } else if (cmd === 'revert') {
     const store = openWorkspace(dir);
-    const target = positionals[0] || store.head();
-    result = { reverted: target, commit: store.revertCommit(target) };
+    result = revertCommitWithLedger(store, positionals[0] || 'HEAD');
   } else if (cmd === 'demo') {
     return runDemo(dir, { complete, out, table });
   } else {

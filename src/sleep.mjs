@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { completeWithPi, parseJson } from './awake.mjs';
-import { isSecurityProbe, reviewHarnessPR, reviewKnowledgePR, scanRestrictedDocs } from './ci.mjs';
+import { isSecurityProbe, reviewHarnessPR, reviewKnowledgePR, scanRestrictedDocs, touchesScope } from './ci.mjs';
 import { aggregateSignals, loadSignals, loadTraces, verifyEvidence } from './signals.mjs';
 
 const REFLECT_CURATE_SYSTEM_PROMPT = [
@@ -46,24 +46,17 @@ function markStaleCiCases(store, { report, mergeCommit, asOf }) {
   const suite = store.readHarness('ci-suite');
   if (!suite.cases.length) return [];
 
-  const scopeOf = (p, r) => `${p ?? ''}::${r ?? 'team'}`;
-  const qKeyOf = (p, r, q) => `${scopeOf(p, r)}::${q.trim().toLowerCase()}`;
-  const touchesScope = (d, project, role) =>
-    (!d.project || d.project === project) && (d.role === 'team' || d.role === role);
-
+  const qKeyOf = (p, r, q) => `${p ?? ''}::${r ?? 'team'}::${q.trim().toLowerCase()}`;
   const affectedQuestions = new Set(
     [...report.impact.updated, ...report.impact.awakened].map((x) => qKeyOf(x.project, x.role, x.question))
   );
-  const modifiedOrDeleted = new Set(
-    report.changed_docs.filter((d) => d.change !== 'A' && d.id).map((d) => d.id)
-  );
-  const supersededByScope = new Map();
-  const supersededFor = (project, role) => {
-    const sk = scopeOf(project, role);
-    if (!supersededByScope.has(sk)) {
-      supersededByScope.set(sk, new Set(store.mountKnowledge({ project, role, asOf }).superseded));
+  const supersededCache = new Map();
+  const supersededFor = (project, role, date) => {
+    const k = `${project ?? ''}::${role}::${date}`;
+    if (!supersededCache.has(k)) {
+      supersededCache.set(k, new Set(store.mountKnowledge({ project, role, asOf: date }).superseded));
     }
-    return supersededByScope.get(sk);
+    return supersededCache.get(k);
   };
 
   const staleIds = [];
@@ -71,10 +64,17 @@ function markStaleCiCases(store, { report, mergeCommit, asOf }) {
     if (c.stale || isSecurityProbe(c)) continue;
     const project = c.project ?? null;
     const role = c.role ?? 'team';
-    if (!report.changed_docs.some((d) => touchesScope(d, project, role))) continue;
-    const superseded = supersededFor(project, role);
+    const scopeDocs = report.changed_docs.filter((d) => touchesScope(d, project, role));
+    if (!scopeDocs.length) continue;
+
+    const caseDate = c.as_of || asOf;
+    const modifiedOrDeleted = new Set(scopeDocs.filter((d) => d.change !== 'A' && d.id).map((d) => d.id));
+    const superseded = supersededFor(project, role, caseDate);
     const citeDrifted = (c.must_cite || []).some((id) => modifiedOrDeleted.has(id) || superseded.has(id));
-    if (citeDrifted || affectedQuestions.has(qKeyOf(project, role, c.question))) {
+    const allEffective = scopeDocs.every((d) => d.status !== 'approved' || (d.valid_from && d.valid_from <= caseDate));
+    const questionDrifted = allEffective && affectedQuestions.has(qKeyOf(project, role, c.question));
+
+    if (citeDrifted || questionDrifted) {
       c.stale = true;
       c.stale_by = mergeCommit;
       staleIds.push(c.id);
@@ -102,12 +102,62 @@ function resolveGaps(root, gapIds, mergeCommit) {
       g.status = 'resolved';
       g.resolved_by = mergeCommit;
       g.resolved_at = now;
+      delete g.reopened_by;
+      delete g.reopened_at;
       resolved.push(g.gap_id);
     }
   }
 
   if (resolved.length) fs.writeFileSync(file, JSON.stringify(gaps, null, 2) + '\n', 'utf8');
   return resolved;
+}
+
+function reopenGaps(root, targetSha, revertSha) {
+  const file = path.join(root, 'logs/gaps.json');
+  if (!fs.existsSync(file)) return [];
+
+  const gaps = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const reopened = [];
+  const now = new Date().toISOString();
+
+  for (const g of gaps) {
+    if (g.status === 'resolved' && g.resolved_by === targetSha) {
+      g.status = 'open';
+      delete g.resolved_by;
+      delete g.resolved_at;
+      g.reopened_by = revertSha;
+      g.reopened_at = now;
+      reopened.push(g.gap_id);
+    }
+  }
+
+  if (reopened.length) fs.writeFileSync(file, JSON.stringify(gaps, null, 2) + '\n', 'utf8');
+  return reopened;
+}
+
+function restoreStaleCiCases(store, targetSha) {
+  const suite = store.readHarness('ci-suite');
+  const restored = [];
+  for (const c of suite.cases) {
+    if (c.stale === true && c.stale_by === targetSha) {
+      delete c.stale;
+      delete c.stale_by;
+      restored.push(c.id);
+    }
+  }
+  if (restored.length) {
+    store.writeHarness('ci-suite', suite);
+    store.commit(`Restore ${restored.length} stale CI case(s) after revert of ${targetSha.slice(0, 7)}`);
+  }
+  return restored;
+}
+
+export function revertCommitWithLedger(store, ref = 'HEAD') {
+  const targetSha = store.revParse(ref);
+  const revertSha = store.revertCommit(targetSha);
+  const reopenedGapIds = reopenGaps(store.root, targetSha, revertSha);
+  const restoredStaleCaseIds = restoreStaleCiCases(store, targetSha);
+  return { reverted: targetSha, commit: revertSha, reopenedGapIds, restoredStaleCaseIds };
 }
 
 function appendRejectedPR(root, entry) {
