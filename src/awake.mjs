@@ -87,7 +87,7 @@ export function parseJson(text) {
   return JSON.parse(text.trim().replace(/^```(?:json)?\s*|\s*```$/g, ''));
 }
 
-function formatDoc(doc, { snippetChars, previewChars = snippetChars, triggers = [], full = false, dualWindow = false }) {
+function formatDoc(doc, { snippetChars, previewChars = snippetChars, triggers = [], full = false }) {
   const meta = [
     doc.title,
     doc.rule_key ? `rule_key: ${doc.rule_key}` : null,
@@ -99,16 +99,6 @@ function formatDoc(doc, { snippetChars, previewChars = snippetChars, triggers = 
   if (full || doc.body.length <= snippetChars) return `${head}\n${doc.body}`;
 
   const shownLen = Math.min(previewChars, doc.body.length);
-  if (dualWindow && shownLen < doc.body.length) {
-    const headLen = Math.round(shownLen * 0.7);
-    const tailLen = shownLen - headLen;
-    const hidden = doc.body.slice(headLen, doc.body.length - tailLen);
-    const hiddenLower = hidden.toLowerCase();
-    const risks = triggers.filter((t) => hiddenLower.includes(t.toLowerCase()));
-    const note = `truncated: ${shownLen}/${doc.body.length} chars${risks.length ? ` | hidden_risk: ${risks.join(', ')}` : ''}`;
-    return `${head} (${note})\n${doc.body.slice(0, headLen)}\n\n...[omitted ${hidden.length} chars]...\n\n${doc.body.slice(doc.body.length - tailLen)}`;
-  }
-
   const lower = doc.body.slice(0, snippetChars).toLowerCase();
   const risks = triggers.filter((t) => lower.includes(t.toLowerCase()));
   const note = `truncated: ${shownLen}/${doc.body.length} chars${risks.length ? ` | risk: ${risks.join(', ')}` : ''}`;
@@ -120,7 +110,7 @@ function buildSystemPrompt({ canPageIn, canRewrite, pageInMax, playbook }) {
   const schemas = [];
   if (canPageIn) {
     schemas.push(
-      `- Expand truncated records (ONLY when 1–${pageInMax} on-topic truncated records likely hide the missing decision, approval, exception, or detail in their omitted middle; if all visible previews are clearly off-topic, do NOT page_in${canRewrite ? '' : ' — return GAP directly'}): {"action":"page_in","doc_ids":["<exact_id>"]}`
+      `- Expand truncated records (ALWAYS prefer this over GAP when 1–${pageInMax} relevant truncated records may contain the missing decision, approval, exception, or details): {"action":"page_in","doc_ids":["<exact_id>"]}`
     );
   }
   if (canRewrite) {
@@ -129,7 +119,7 @@ function buildSystemPrompt({ canPageIn, canRewrite, pageInMax, playbook }) {
     );
   }
   schemas.push(
-    `- Final answer${canExpand ? ` (when visible records suffice or contradict${canRewrite ? '' : ', or are clearly off-topic'})` : ''}: {"action":"answer","state":"RESOLVED"|"CONFLICT"|"GAP","answer":"...","citations":["<exact_id>"],"missing_premise":null,"followup":null}`
+    `- Final answer${canExpand ? ` (when visible records suffice or contradict${canRewrite ? '' : ', or are off-topic'})` : ''}: {"action":"answer","state":"RESOLVED"|"CONFLICT"|"GAP","answer":"...","citations":["<exact_id>"],"missing_premise":null,"followup":null}`
   );
 
   return [
@@ -202,7 +192,6 @@ export async function readAndAnswer({
   const pageInMax = retrieval.page_in_max_docs;
   const triggers = retrieval.page_in_triggers;
   const full = mode === 'fulltext';
-  const dualWindow = mode === 'page_in';
   const shown = mode === 'direct' ? [] : [...docs];
   const canPageIn = mode === 'page_in' && shown.some((d) => d.body.length > snippetChars);
   const canRewrite = mode === 'page_in' && typeof searchMore === 'function';
@@ -222,7 +211,6 @@ export async function readAndAnswer({
           previewChars: expandedIds.has(d.id) ? snippetChars : previewChars,
           triggers,
           full: full || fullIds.has(d.id),
-          dualWindow,
         })).join('\n\n')
       : mode === 'direct' ? null : '(No matching records retrieved)';
     return [aliasNote, conflictNote, records, `Question: ${question}`].filter(Boolean).join('\n\n');

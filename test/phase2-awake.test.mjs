@@ -103,11 +103,10 @@ describe('Phase 2 — Awake Engine (FTS5, Progressive Page-In, Four-State Routin
     assert.deepEqual(r.citations, ['base-vpn']);
   });
 
-  it('scouts truncated docs with head+tail previews, scans hidden-only risks, and expands at most page_in_max_docs', async () => {
-    const pad = (ch) => ch.repeat(1300);
-    const longA = `Intro about launch policy. ${pad('x')} MID_APPROVAL_DECISION_A: 27 seats (approval required). ${pad('x')} TAIL_FOOTER_A.`;
-    const longB = `Intro about billing exception. ${pad('y')} MID_DECISION_B: Net-30. ${pad('y')} TAIL_FOOTER_B exception note.`;
-    const longC = `Unneeded long doc. ${pad('z')} MID_HIDDEN_C. ${pad('z')} TAIL_FOOTER_C.`;
+  it('scouts truncated docs with compact previews and expands at most page_in_max_docs in Pass 2', async () => {
+    const longA = 'Intro about launch approval pending. ' + 'x'.repeat(2400) + ' FINAL_DECISION_A: 27 seats.';
+    const longB = 'Intro about billing exception. ' + 'y'.repeat(2400) + ' FINAL_DECISION_B: Net-30.';
+    const longC = 'Unneeded long doc. ' + 'z'.repeat(2400) + ' TAIL_C.';
     const docs = [
       doc({ id: 'doc-a', body: longA }),
       doc({ id: 'doc-b', body: longB }),
@@ -120,9 +119,9 @@ describe('Phase 2 — Awake Engine (FTS5, Progressive Page-In, Four-State Routin
     ]);
 
     const res = await readAndAnswer({
-      question: 'What are the launch and billing decisions?',
+      question: 'What are the final launch and billing decisions?',
       docs,
-      retrieval: { snippet_chars: 2400, preview_chars: 1200, top_k: 5, page_in_max_docs: 2, page_in_triggers: ['approval', 'exception'] },
+      retrieval: { snippet_chars: 2400, preview_chars: 800, top_k: 5, page_in_max_docs: 2, page_in_triggers: ['approval', 'exception'] },
       complete: llm.complete,
     });
 
@@ -130,20 +129,11 @@ describe('Phase 2 — Awake Engine (FTS5, Progressive Page-In, Four-State Routin
     assert.equal(res.calls, 2);
     assert.equal(res.tokens, 240);
     assert.deepEqual(res.page_in_doc_ids, ['doc-a', 'doc-b']);
-
-    const p1 = llm.calls[0].userPrompt;
-    assert.match(p1, /\[doc-a\][^\n]*truncated: 1200\/\d+ chars \| hidden_risk: approval/);
-    assert.match(p1, /\.\.\.\[omitted \d+ chars\]\.\.\./);
-    assert.match(p1, /TAIL_FOOTER_A/);
-    // doc-b only mentions "exception" in visible head/tail, so hidden_risk must not false-alarm
-    assert.match(p1, /\[doc-b\][^\n]*truncated: 1200\/\d+ chars\)/);
-    assert.doesNotMatch(p1, /MID_APPROVAL_DECISION_A/);
-    assert.doesNotMatch(p1, /MID_DECISION_B/);
-
-    const p2 = llm.calls[1].userPrompt;
-    assert.match(p2, /MID_APPROVAL_DECISION_A/);
-    assert.match(p2, /MID_DECISION_B/);
-    assert.doesNotMatch(p2, /MID_HIDDEN_C/);
+    assert.match(llm.calls[0].userPrompt, /truncated: 800\/.*risk: approval/);
+    assert.doesNotMatch(llm.calls[0].userPrompt, /FINAL_DECISION_A/);
+    assert.match(llm.calls[1].userPrompt, /FINAL_DECISION_A/);
+    assert.match(llm.calls[1].userPrompt, /FINAL_DECISION_B/);
+    assert.doesNotMatch(llm.calls[1].userPrompt, /TAIL_C/);
   });
 
   it('avoids false CLARIFY on English/Chinese shared words while preserving real cross-project CLARIFY', async () => {
@@ -202,7 +192,7 @@ describe('Phase 2 — Awake Engine (FTS5, Progressive Page-In, Four-State Routin
     const res = await readAndAnswer({
       question: 'What is the YubiKey cap?',
       docs: [doc({ id: 'doc-initial', body: 'Unrelated staging VPN note.' })],
-      retrieval: { snippet_chars: 2400, preview_chars: 1200, top_k: 5, page_in_max_docs: 2, page_in_triggers: [] },
+      retrieval: { snippet_chars: 2400, preview_chars: 800, top_k: 5, page_in_max_docs: 2, page_in_triggers: [] },
       searchMore: () => [doc({ id: 'doc-rewritten', body: longRewritten })],
       complete: llm.complete,
     });

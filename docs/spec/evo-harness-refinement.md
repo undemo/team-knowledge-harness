@@ -11,7 +11,7 @@
 | Phase | 聚焦领域 | 主要触碰文件 | 核心解决的问题 | 独立 Commit 门禁 |
 | :--- | :--- | :--- | :--- | :--- |
 | **Phase 5.0**（前置） | 基线封存 | 当前工作区 7 个 Phase 5 文件 | 先将已完成但未提交的 Phase 5 干净落盘，建立可回退锚点 | `npm test` 19/19 全绿，`git status` 清空 |
-| **Phase 5A** | 日间检索与渐进阅读域（C2 + C3） | `src/store.mjs`, `src/awake.mjs`, `test/phase2-awake.test.mjs`, `docs/experiments/phase2-paging/e2e.json` | 头尾双窗预览、隐藏区触发词扫描、`rewrite_search` 衔接修复、长 ID 容错映射、中英文分词与防误澄清、刷新过期 `e2e.json` | 确定性单测全绿 + `--e2e-only` 5/5 通过且 `GAP` 零无关引用 |
+| **Phase 5A** | 日间检索与渐进阅读域（C2 + C3） | `src/store.mjs`, `src/awake.mjs`, `test/phase2-awake.test.mjs`, `docs/experiments/phase2-paging/e2e.json` | 显式 `preview_chars: 800`、`rewrite_search` 衔接修复、长 ID 唯一单编辑容错、中英文分词与 `baseBest` 防误澄清、刷新过期 `e2e.json`（已证伪回退头尾双窗 `1200` + 弱化提示词） | 确定性单测全绿 + `--e2e-only` 5/5 通过且 `GAP` 零无关引用 |
 | **Phase 5B** | 公开基准扩展与帕累托寻优域（C2） | `eval/phase2-paging-v2.mjs`, `docs/experiments/phase2-paging-v2/`, `src/store.mjs`（仅在过门禁后更新默认值） | 48 题 `top_k × page_in_max_docs` 寻优（冲击准确率反超 Fulltext Top-5 且省 ≥25% Token）+ 补测 4 类未测题型（累计 96 题，含 51.2 万库 `rewrite_search`）+ 异构强模型双裁判 | 独立缓存不污染旧结果；过门禁才更新默认超参，否则如实归档 |
 | **Phase 5C** | 知识变更 Semantic CI 域（C4） | `src/ci.mjs`（知识轨）, `test/phase3-knowledge-ci.test.mjs`, `eval/phase3-knowledge-ci.mjs`, `docs/experiments/phase3-knowledge-ci/` | 日期格式 Lint、分槽配额初筛（防 GAP 饿死）、长文 Diff 保真、小 Scope 省 Token 短路 + 20+ 条规模压测 & 真实无 `rule_key` 语义冲突 PR 实测 | 确定性单测全绿 + 实测召回 100%、语义冲突 100% 拦截、Token 省幅优于旧版 `-25.3%` |
 | **Phase 5D** | 睡眠 RSI 安全护栏与多日演化域（C5 + C6） | `src/ci.mjs`（Harness 轨）, `src/sleep.mjs`, `src/cli.mjs`, `test/phase4-collective-rsi.test.mjs`, `test/phase5-cli.test.mjs`, `eval/phase4-collective-rsi.mjs` | 封死自改 CI 阈值（防 Reward Hacking）、多日信号游标幂等、按桶独立 Harness PR、知识漂移 `ci-suite` 标脏、修复 CLI `feedback` 跨角色串桶 + 补齐 C5 无分桶对照组与多日连环漂移实测 | 无分桶组检出越权 vs 分桶组 0 泄漏；Night-2 幂等无崩无重；恶意篡改 CI 阈值 0 Token 阻断 |
@@ -32,69 +32,23 @@
 
 ## Phase 5A：日间检索、渐进式 Page-In 精调与中文防误澄清（C2 + C3）
 
-> **领域边界**：核心仅修改在线问答阅读与检索模块（`src/awake.mjs`）及配套 `retrieval.json` Schema（`src/store.mjs`），并同步调整 `eval/phase2-paging.mjs` 与 `src/cli.mjs` 中两处将演示结论放在文末的合成长文档夹具（避免被头尾双窗首轮直接看穿而跳过 Page-In 验收）；**不改动** `signals.mjs`、`ci.mjs`、`sleep.mjs`。
+> **领域边界**：仅修改在线问答阅读与检索模块（`src/awake.mjs`）及配套 `retrieval.json` Schema（`src/store.mjs`），**不改动** `signals.mjs`、`ci.mjs`、`sleep.mjs`、`cli.mjs`、`eval/phase2-paging.mjs`。
+> **实证证伪记录**：48 题 EnterpriseRAG-Bench 同题配对实测证实，“头尾双窗 `1200` + 弱化 `page_in` 提示词”反而诱导模型在 `conflicting_info` / `project_related` 提前 1 轮收手，导致正确率暴跌 **-12.5 pp**（77.1% → 64.6%，冲突严口径 10/12 → 4/12）、`info_not_found` 展开率仍为 11/12 且平均 Token 反涨 **+1.3%**（6,478 → 6,564）。依证伪纪律已**完整回退**该负收益项，仅保留下方 4 项实测正向改进。
 
-### 5A.1 要解决的具体缺陷与低效根因
-1. **隐藏硬编码参数**：`src/awake.mjs:154` 读取 `retrieval.preview_chars ?? Math.min(800, snippetChars)`，但 `DEFAULT_HARNESS.retrieval`（`src/store.mjs:19-29`）未声明 `preview_chars`，且 `validateHarness` 未校验。
-2. **首轮信息过少 + 风险词扫错区间**：EnterpriseRAG-Bench 留出集 238/240 篇文档超过 2,400 字（中位数 7,311 字）。当前首轮仅看开头 800 字、`page_in_triggers` 却只扫前 2,400 字且忽略文档尾部（工单最终审批/例外决议/联系人在真实文档中常在文末），外加系统提示里 `ALWAYS prefer this over GAP` 过于激进，导致 **95.8%（46/48）** 题目（含 **11/12** 的 `info_not_found`）全走第 2 轮调用，平均调用 1.96 次、白烧大量 Token。
-3. **`rewrite_search` 捞回长文档被锁死在短预览**：`src/awake.mjs:193-205` 在 `rewrite_search` 后的 Pass 2 调用 `renderPrompt(shown, new Set([]))` 且 `canPageIn: false`，新捞回的长文档被迫只给 `preview_chars` 预览（比普通 `snippet` 还短）且无法再展开。
-4. **长哈希文档 ID 抄漏 1 字符导致引用清零**：Phase 2 `qst_0104` 模型答对全部事实，仅将 37 位哈希 `dsid_005f7a937cad4b3cbb30d9d93199e22a` 漏抄末尾 `a`，被 `collectCitations` 精确匹配丢弃成 `[]`，拉低 `grounded_pct`（100% → 97.2%）。
-5. **中文单字分词与 `detectClarify` 无门槛 `OR` 误澄清**：`src/awake.mjs:16-29, 57, 226-243` 缺中文停用词表且对中文拆出全部单字；用 `OR` 连接所有词时，一个常见词（英文 `engineers`/`policy`、中文 `的`/`员工`/`工程师`）在两个项目同时出现就会触发 `matched.length >= 2`，导致公司通用问题被误判为 `CLARIFY`。
-6. **过期归档产物不一致**：`docs/experiments/phase2-paging/e2e.json` 第 4 条 `GAP` 仍保留 Phase 2 旧代码的 4 条无关 `citations`，与现行 `src/awake.mjs:213`（`GAP` 强制 `[]`）不符。
+### 5A.1 保留实施的 4 项正向修复（+ 过期归档刷新）
+1. **显式声明 `preview_chars: 800`**：在 `DEFAULT_HARNESS.retrieval`（`src/store.mjs`）显式声明 `preview_chars: 800` 并在 `HARNESS_CHECKS.retrieval` 补充纯类型检查 `(d?.preview_chars === undefined || Number.isInteger(d.preview_chars))`；保留既有 9 个高信号 `page_in_triggers`（238 篇长文档实测追加 `final`/`updated` 会将触发率拉爆至 80%）。
+2. **中英文停用词、Bigram 分词与 `detectClarify` 基线对比防误澄清**：
+   - 将高频中文虚词合并入单一 `STOPWORDS`，中文连续串长度 ≥ 2 时仅生成相邻 bigram，`queryTerms` 过滤含结构助词 `/[的了吗呢吧啊]/` 的跨词噪声 bigram；
+   - 不改动 `searchDocs` 返回契约，在 `detectClarify` 中增加 `score >= minScore` 且 `hasAlias || sharedRuleKey || score >= baseBest` 门槛，16 题中英文对照实测误澄清率 **100.0% (8/8) → 0.0% (0/8)**、真跨项目澄清召回保持 **100.0% (8/8)**。
+3. **`rewrite_search` Pass-2 长文档衔接修复**：
+   - `readAndAnswer` 记录 `rewrite_search` 新追加的 `addedIds`，Pass 2 渲染时按 `snippet_chars`（2,400 字，而非 `preview_chars` 800 字）展示，3,500 字长文档可见覆盖率从 **22.9% → 68.6%（3×）**。
+4. **长哈希 ID 唯一单编辑距离容错映射（`isOneEdit` + `resolveDocId` + `collectCitations`）**：
+   - 仅保留 13 行 O(L) 线性 `isOneEdit(a, b)`（覆盖缺/多/错 1 字），当 ID 长度 ≥ 12 且在 `shownIds` 中存在严格唯一 1-edit 候选时归一为真实 `doc.id`，复用于 `page_in.doc_ids` 与 `collectCitations`（非 `GAP` 时同步修正 `answer` 正文中的 `[typo_id]`），确定性修复 `qst_0104` 漏抄末字问题（使 48 题主集 `grounded_pct` 理论净升 **97.2% → 100.0%**），面对歧义或 `<12` 位短 ID 拒绝瞎猜。
+5. **刷新过期 E2E 归档**：[docs/experiments/phase2-paging/e2e.json](file:///Users/shiyunqi/Desktop/大生意/docs/experiments/phase2-paging/e2e.json) 已实跑刷新，5/5 通过且 `GAP` 条目 `citations: []`（旧版 4 条无关引用清零）。
 
-### 5A.2 精确实现契约（经精简审核）
-
-#### 1. `src/store.mjs`（最小改动）
-- 在 `DEFAULT_HARNESS.retrieval` 中显式补充 `preview_chars: 1200`（先取保守稳健值，Phase 5B 再做网格验证）；**保持既有 9 个高信号 `page_in_triggers` 不变**（实测追加 `final`/`updated` 会使 238 篇长文档的隐藏区触发率从 63% 膨胀到 80%，反增误报噪声）：
-  ```json
-  {
-    "snippet_chars": 2400,
-    "preview_chars": 1200,
-    "top_k": 5,
-    "page_in_max_docs": 2,
-    "page_in_triggers": ["approval", "exception", "pending", "attached", "see below", "sign-off", "例外", "审批", "附件"],
-    "ci_review_budget": 4,
-    "ci_max_token_multiplier": 1.35
-  }
-  ```
-- `HARNESS_CHECKS.retrieval` 沿用纯类型校验职责，仅增加 `(d?.preview_chars === undefined || Number.isInteger(d.preview_chars))`（数值上下界统一留给 CI lint，不在 `store.mjs` 重复校验，并保持向后兼容）。
-
-#### 2. `src/awake.mjs`（4 处精简升级）
-1. **统一中英文停用词与中文 Bigram 分词（`tokenize` + `queryTerms`）**：
-   - 将高频中文虚词直接合并入单一 `STOPWORDS`（不拆两套表）；
-   - 中文连续串长度 ≥ 2 时仅生成相邻 bigram（`slice(i, i + 2)`），不再拆出每个单字污染 `OR` 匹配；仅当连续串长度为 1 时保留单字；
-   - `queryTerms` 额外过滤含结构助词（`/[的了吗呢吧啊]/`）的跨词噪声 bigram（如 `的员`、`工的`），若全被过滤则安全回退到 `rawTerms`。
-2. **`detectClarify` 相关性与基线对比门槛（零新增返回形态，杜绝单词与 3 字通用词误澄清）**：
-   - 不改动 `searchDocs` 返回契约，新增极简内部辅助 `docMatchCount(doc, terms)`；
-   - 计算当前 `baseHits` 的最高命中词数 `baseBest`；项目文档须同时满足：
-     - 命中词数 `score >= (terms.length >= 2 ? 2 : 1)`；
-     - 且满足 `hasAlias || (d.rule_key && baseKeys.has(d.rule_key)) || score >= baseBest`（从而不仅挡住单通用词 `engineers`/`员工`，也挡住 3 字中文词 `工程师` 产生 2 个相邻 bigram 却远弱于 `base-vpn` 的误判）；
-   - 保持零 LLM 物理隔离不变量（仍只扫描 `approved`、`asOf` 生效、当前 `role` 权限内的项目文档）。
-3. **头尾双窗预览 + 隐藏区风险雷达 + `rewrite_search` 衔接修复（`formatDoc` / `buildSystemPrompt` / `readAndAnswer`）**：
-   - **头尾双窗预览（仅在 `dualWindow` 即 `mode === 'page_in'` 且未展开全文且 `body.length > snippetChars` 时启用）**：
-     - `shownLen = Math.min(previewChars, doc.body.length)`，`headLen = Math.round(shownLen * 0.7)`，`tailLen = shownLen - headLen`；
-     - 展示 `${body.slice(0, headLen)}\n\n...[omitted ${hidden.length} chars]...\n\n${body.slice(body.length - tailLen)}`；
-     - **隐藏区风险扫描**：`triggers` 严格扫描真正被折叠的隐藏段 `body.slice(headLen, body.length - tailLen)`；保留既有 `truncated:` 头标签（兼容现有下游单测与解析约定），仅当隐藏区命中触发词时附加 `| hidden_risk: ...`；
-   - **System Prompt 精准去激进化（`buildSystemPrompt`）**：
-     - 去掉 `page_in` 中激进的 `ALWAYS prefer this over GAP`，改为仅当 1–`pageInMax` 篇相关截断文档的省略中段可能包含缺失细节/例外/决定时才展开；若所有可见预览均明显与问题无关则不要浪费 `page_in`（无 `rewrite_search` 时直接 1 轮返回 `GAP`）；同时保留 `canRewrite` 在存在未检索 KB 文档时尝试一次 `rewrite_search` 的机制；
-   - **`rewrite_search` 衔接修复**：
-     - 在 `readAndAnswer` 中记录 `addedIds`（`rewrite_search` 新追加的文档 ID 集合）；
-     - Pass 2 渲染时，对 `addedIds` 以 `snippetChars`（2,400 字，而非 `previewChars`）展示，保证补搜回来的长文档可读性不退化。
-4. **长 ID 唯一单编辑距离容错映射（`isOneEdit` + `resolveDocId` + `collectCitations`）**：
-   - 仅保留一个 O(L) 线性 `isOneEdit(a, b)`（同时覆盖缺 1 字、多 1 字、错 1 字，去掉冗余的独立前缀匹配分支与 2D Levenshtein DP）；
-   - 当 `id` 不在 `valid` 集合且长度 ≥ 12 时，仅在 `shownIds` 中存在**唯一**单编辑距离候选时归一为真实 `doc.id`，统一复用于 `page_in` 的 `doc_ids` 与 `collectCitations`（并在非 `GAP` 时同步修正 `answer` 正文中的 `[typo_id]`）。
-
-#### 3. 合成长文档夹具对齐（`eval/phase2-paging.mjs` + `src/cli.mjs`）
-- 原 `alder-long` / `alder-pilot-long` 将 `FINAL SIGN-OFF` 放在文档最末 124 字符处，启用头尾双窗后首轮即可直接读到，会导致 E2E 与 `demo` 对 `page_in` 触发的断言失效；将其改置于两段背景填充文字之间的省略中段，真实检验隐藏区触发与二次展开。
-
-### 5A.3 单元测试与验收门禁
-- **扩展 [test/phase2-awake.test.mjs](file:///Users/shiyunqi/Desktop/大生意/test/phase2-awake.test.mjs)**（全部 0 LLM 确定性秒跑）：
-  1. 英文通用词（`engineers`）与中文通用词/助词/3 字词（`员工`、`工程师`、`员工的`）提问公司通用政策时，**不再误触发 `CLARIFY`**；真正跨项目英文与中文规则仍 100% 触发 `CLARIFY`；
-  2. 长文档首轮输出包含 Head + `...[omitted ...]` + Tail，且 `hidden_risk` 仅命中省略区内的触发词（首尾出现的触发词不报假警）；
-  3. `rewrite_search` 新捞回的 3,500 字长文档在 Pass 2 至少展示 `snippet_chars`（2,400 字）；
-  4. `collectCitations` 与 `page_in` 能将漏掉末位的 37 位长 ID 唯一修正回真实 `doc.id`（并同步修正 `answer` 中的 `[typo_id]`），且面对两个相似 ID 或短 ID 时拒绝瞎猜。
-- **实时 E2E 刷新**：执行 `node --env-file=.env eval/phase2-paging.mjs --e2e-only`，验证 5/5 场景全过且刷新后的 [docs/experiments/phase2-paging/e2e.json](file:///Users/shiyunqi/Desktop/大生意/docs/experiments/phase2-paging/e2e.json) 中 `GAP` 条目 `citations: []`。
-- **Commit 节点**：`Phase 5A: 精调日间头尾预览、隐藏区 Page-In 触发、长ID引用容错与中文防误澄清`
+### 5A.2 单元测试与验收门禁
+- [test/phase2-awake.test.mjs](file:///Users/shiyunqi/Desktop/大生意/test/phase2-awake.test.mjs)（22/22 全套 0 LLM 确定性通过）：覆盖 800 字紧凑预览与 `page_in_max_docs` 上限、中英文防误澄清（含 `engineers`/`员工`/`员工的`/`工程师`）、`rewrite_search` 3,500 字 Pass-2 按 2,400 字展示、37 位长 ID 唯一 1-edit 恢复及歧义/短 ID 拒绝。
+- **Commit 节点**：`Phase 5A: 回退头尾双窗负收益项，保留显式预览参数、长ID容错、rewrite衔接与中英文防误澄清`
 
 ---
 
