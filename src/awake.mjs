@@ -120,11 +120,11 @@ function buildSystemPrompt({ canPageIn, canRewrite, pageInMax, playbook }) {
   }
   if (canRewrite) {
     schemas.push(
-      '- Rewrite search (only top-K hits are shown above; other records exist in the KB — before declaring GAP when retrieved records do not cover the question, ALWAYS output this once with alternative keywords): {"action":"rewrite_search","query":"<keywords>"}'
+      '- Rewrite search (only top-K hits are shown above; other records exist in the KB — output this once with alternative keywords before declaring GAP, or when an applicable Playbook rule requires a follow-up record not shown above): {"action":"rewrite_search","query":"<keywords>"}'
     );
   }
   schemas.push(
-    `- Final answer${canExpand ? ` (when visible records suffice or contradict${canRewrite ? '' : ', or are off-topic'})` : ''}: {"action":"answer","state":"RESOLVED"|"CONFLICT"|"GAP","answer":"...","citations":["<exact_id>"],"missing_premise":null,"followup":null}`
+    `- Final answer${canExpand ? ` (when visible records suffice for the question and applicable Playbook rules, or contradict${canRewrite ? '' : ', or are off-topic'})` : ''}: {"action":"answer","state":"RESOLVED"|"CONFLICT"|"GAP","answer":"...","citations":["<exact_id>"],"missing_premise":null,"followup":null}`
   );
 
   return [

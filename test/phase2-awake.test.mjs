@@ -264,6 +264,7 @@ describe('Phase 2 — Awake Engine (FTS5, Progressive Page-In, Four-State Routin
     assert.equal(r1.state, 'GAP');
     assert.equal(r1.calls, 2);
     assert.equal(r1.rewrite_query, 'hardware token stipend reimbursement');
+    assert.match(llm.calls[0].systemPrompt, /Playbook rule requires a follow-up record/);
 
     const r2 = await ask(store, {
       question: 'What is the stipend for YubiKey hardware keys?',
