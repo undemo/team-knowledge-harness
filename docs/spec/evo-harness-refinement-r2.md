@@ -155,35 +155,41 @@
 ## Phase 5H：日间检索接口收口、分页压缩、命中段预览与多轮澄清（C2 + C3）
 
 > **领域边界**：仅触碰日间在线引擎 `src/awake.mjs`、其单测 `test/phase2-awake.test.mjs` 与实时 E2E（`eval/phase2-paging.mjs` `--e2e-only`）。**此 Phase 绝不修改 `DEFAULT_HARNESS.retrieval` 默认值**，所有新策略均以向后兼容的配置开关暴露，交由 Phase 5I 严格留出集消融定夺去留。
+> **审核精简记录**：
+> 1. **剔除全局指纹缓存，改为作用域无泄漏 `createDocIndex(docs)`**：移除原方案中“按 ID+内容指纹复用 `:memory:` FTS5”的全局缓存设计（避免全局可变状态、SQLite 句柄泄漏与哈希开销）；导出极简纯工厂 `createDocIndex(docs) -> { search, close }`，由 `searchDocs` 单源委托，并在 `ask()` 内以 `try/finally` 单次建表复用至 `rewrite_search`；同时修复外置 `retriever` 注入且 `mounted.docs` 为空时 `searchMore` 被 `shown.length < mounted.docs.length` 误关的缺陷，并以 `await` 透明兼容同步/异步 `retriever`；
+> 2. **全正文风险词扫描替代双切片隐藏区扫描**：实证复核 96 题 726 篇真实长文与既有单测证实，`page_in_triggers` 包含 `pending` / `see below` / `attached` 等文首可见区前向指示词；直接删去 `formatDoc` 的 `.slice(0, snippetChars)` 扫描完整 `doc.body.toLowerCase()`，代码更短、0 隐藏区双切片拼接、100% 捕获全部 229 篇 2,400 字后的深尾部触发词且不破坏文首前向线索；
+> 3. **单源分词 + O(N) 滑窗 `extractPassage` 替代脆弱按行切段**：实查 `qst_0290` 真实 gold 文档（`dsid_1b7a5d6230f84eb0a38a97da0e0ce05c`）证实其首段为 1,247 字单行，按 `\n` 切段再取首 800 字仍会截丢 `compatibility_score`；且 `formatDoc` 首行已输出 `[id] title | meta`，无需在正文窗内重复拼首行。改为抽出单源 `scanTokens` 复用于 `tokenize` 与 O(N) 双指针滑窗 `extractPassage`（最大化窗内不重复查询词数与命中密度，居中并吸附词边界）；
+> 4. **单循环收口解耦动作与 `compact_pass2` 跨步交互**：以单一 `while (true)` 替代 `readAndAnswer` 重复的 `r1`/`r2` 调用（顺带消除非法/禁用动作空耗二次调用的隐患），由 `didPageIn` / `didRewrite` 天然封顶 ≤3 步；以单一条件 `compactPass2 && didPageIn && !fullIds.has(d.id) && !freshIds.has(d.id)` 统一处理全部 4 种动作顺序，确保 `page_in → rewrite_search` 后新拉回长文不被误压成 1 行；
+> 5. **单源 `collectCitations(..., { strip })` 收口 `GAP` 清洗并补齐澄清角色隔离**：消除 `state === 'GAP'` 分支重复，复走 `resolveDocId` 仅移除匹配已展示文档 ID（含 1-edit 拼写）的孤立 `[id]`（保留 `[TBD]` 等正常方括号文案且不误删换行）；C3 多轮澄清按 `(userId, sessionId, role)` 定位最新轨迹防跨角色续接，并用 5 行 `matchClarifyChoice` 防新问题被误劫持。
 
 ### 5H.1 精确实现契约
 
-1. **极简可插拔 `retriever` 接口 + 挂载快照 FTS5 复用（`src/awake.mjs`）**：
-   - `ask(store, { ..., retriever = null })` 支持注入 `(query, { docs, aliases, limit }) => matchedDocs`；未传入时使用内置 `searchDocs`；
-   - 保持零重依赖，提供 `createDocIndex(docs)` 轻量封装（按文档 ID+内容指纹复用 `:memory:` FTS5 实例），避免单次 `ask` 的首搜与 `rewrite_search` 补搜重复建表，并使端到端评测可直接通过同一 `ask(..., { retriever })` 接口接入本地 51.2 万库 `data/search.sqlite`。
+1. **极简可插拔 `retriever` 接口 + 作用域 FTS5 复用（`src/awake.mjs`）**：
+   - 导出纯工厂 `createDocIndex(docs)` 返回 `{ search(query, { aliases, limit }), close() }`（空集合返回无副作用空实现），`searchDocs(docs, query, opts)` 直接单源委托并在 `finally` 关闭；
+   - `ask(store, { ..., retriever = null })` 支持注入同步或异步 `(query, { docs, aliases, limit }) => matchedDocs`；未传入时在 `ask()` 作用域内创建 1 次 `createDocIndex(mounted.docs)`（`try/finally` 自动释放），供首搜与 `rewrite_search` 复用；传入自定义 `retriever` 时 `searchMore` 无条件可用（不受 `mounted.docs.length` 限制），使端到端评测可直接通过同一 `ask(..., { retriever })` 接入本地 51.2 万库 `data/search.sqlite`。
 2. **Pass-2 未选中长文 1 行压缩（`compact_pass2`，预计对 `k8_m3` 省 ~13% Token）**：
-   - 在 `readAndAnswer` 中支持 `retrieval.compact_pass2`（布尔，默认 `false` 等待 5I 过门禁后决定是否默认开启）：当 Pass 1 执行 `page_in` 后进入 Pass 2 时，对**未被选入 `pageInIds` 且长度 `> snippetChars` 的超长文档**，仅渲染 1 行紧凑元信息 `[id] title (not expanded; skipped in pass 2)`，短文档与已展开全文正常渲染，消除 Pass 2 14.6% 的冗余截断预览与噪声干扰。
-3. **Query-Focused 命中段首屏预览（`preview_mode: 'head' | 'query_passage'`）+ 全文隐藏区风险词扫描**：
-   - **始终启用隐藏区风险词扫描**：修复 `formatDoc:107` 仅扫前 `snippetChars` 的遗漏，改为扫描**除当前可见预览窗之外的全部正文隐藏区**（不改变原有 9 个高信号 `page_in_triggers`），让第 3,500 字之后的 `exception / sign-off / approval` 也能在首屏发出风险提示；
-   - **新增可选 `preview_mode: 'query_passage'`**（默认先保持 `'head'` 供 5I 对照）：当 `mode === 'page_in'` 且长文超 `snippetChars` 时，按自然段/行切分，用 `queryTerms(question, aliases)` 词项覆盖得分定位最相关段落窗口（围绕最高分段落前后扩展至 `previewChars` 字，优先保留文档标题/首行），清晰标注 `truncated: X/N chars (excerpt around match)`，专治 `qst_0290` 等“关键信息不在文首导致漏展开”的失分题。
-4. **解耦 `page_in` 与 `rewrite_search` 互斥 + 收紧假 `CONFLICT` + 修复 `GAP` 引用一致性**：
-   - **按需 2 步上限（至多 1 次 `page_in` + 至多 1 次 `rewrite_search`）**：在 `readAndAnswer` 中将原单次 `if` 改为跟踪 `didPageIn` / `didRewrite` 两个布尔标记的轻量循环（最多 3 次 LLM 调用，常规可答题仍仅 1–2 次）：
-     - 若 Pass 1 做 `page_in`，Pass 2 仍保持 `canPageIn: false`，但若提供 `searchMore` 且尚未改写，则**开放 `canRewrite: true`**（使 51.2 万库 `semantic` 在展开 Top-K 发现无果后真正能发起 `rewrite_search`）；
-     - 若 Pass 1 做 `rewrite_search` 且拉回了新的超长文档（`> snippetChars`），Pass 2 允许再发起 1 次 `page_in` 展开其全文；
-   - **收紧 `CONFLICT` 判据**：在 `buildSystemPrompt` 中明确：`Only set state to "CONFLICT" when two equally authoritative active records genuinely contradict with NO later supersession or resolution; if a newer or authoritative spec supersedes/resolves an earlier draft or discussion, set state to "RESOLVED", deliver the complete current answer, and briefly note the superseded version.`
-   - **修复 `GAP` 正文/引用割裂**：在 `buildSystemPrompt` 中明确 `When state is "GAP", do NOT embed unrelated record [id] citations inside "answer"`；若模型在 `GAP` 正文中仍误附 `[id]`，统一从 `answer` 清洗无效的孤立引用标记或与 `citations` 保持严格一致，避免 `answer` 有 `[id]` 而 `citations: []` 引发裁判误判 `grounded = 0`。
+   - 在 `readAndAnswer` 中支持 `retrieval.compact_pass2`（布尔，默认 `false` 等待 5I 过门禁后决定是否默认开启）：当已执行 `page_in`（`didPageIn === true`）后，对**既不在 `fullIds` 也不在刚由 `rewrite_search` 拉回的 `freshIds` 且长度 `> snippetChars` 的超长文档**，仅渲染 1 行紧凑元信息 `[id] meta (not expanded; skipped in pass 2)`；短文档、已展开全文与刚补搜长文正常渲染，消除 Pass 2 14.6% 的冗余截断预览与噪声干扰。
+3. **Query-Focused 滑窗首屏预览（`preview_mode: 'head' | 'query_passage'`）+ 全文风险词扫描**：
+   - **全文风险词扫描**：修复 `formatDoc` 仅扫前 `snippetChars` 的遗漏，直接扫描完整 `doc.body.toLowerCase()`（不改变原有 9 个高信号 `page_in_triggers`），同时保留文首前向线索与捕获 2,400/3,500 字之后的深尾部 `exception / sign-off / approval` 风险提示；
+   - **新增可选 `preview_mode: 'query_passage'`**（默认先保持 `'head'` 供 5I 对照）：抽出单源 `scanTokens` 同时服务 `tokenize` 与 O(N) 双指针滑窗 `extractPassage(body, terms, shownLen)`；当长文超 `snippetChars` 时，以 `queryTerms(question, aliases)` 在正文中定位覆盖最多不重复查询词（同分取命中总数最高）的 `shownLen` 字符窗口、居中并吸附词边界（无命中或窗口已贴近文首 `start <= 80` 时自然回退文首），命中偏移时标注 `truncated: X/N chars (excerpt around match)`，专治 `qst_0290`、`qst_0408` 等单行长段或中后段命中题。
+4. **单循环解耦 `page_in` / `rewrite_search` + 收紧假 `CONFLICT` + 单源 `GAP` 引用清洗**：
+   - **按需 2 步上限（至多 1 次 `page_in` + 至多 1 次 `rewrite_search`）**：在 `readAndAnswer` 中以单一 `while (true)` 循环跟踪 `didPageIn` / `didRewrite`（最多 3 次 LLM 调用，常规可答题仍仅 1–2 次，非法/禁用动作立即终止）：
+     - 若 Pass 1 做 `page_in`，Pass 2 `canPageIn` 关闭，但若提供 `searchMore` 且尚未改写，则**开放 `canRewrite: true`**（使 51.2 万库 `semantic` 在展开 Top-K 无果后真正能发起 `rewrite_search`）；
+     - 若 Pass 1 做 `rewrite_search`，Pass 2 若存在未展开超长文档（`> snippetChars`）仍开放 `canPageIn: true`，可再展开其全文；
+   - **收紧 `CONFLICT` 判据**：在 `buildSystemPrompt` 中合并为单一清晰规则：`Only set state to "CONFLICT" when two equally authoritative active records relevant to the question genuinely contradict with NO later supersession or resolution — in that case, present both sides with sources/dates/owners and put one minimal confirmation question in followup. If a newer or authoritative spec supersedes/resolves an earlier draft or discussion, set state to "RESOLVED", deliver the complete current answer, and briefly note the superseded version. Ignore records unrelated to the question.`
+   - **修复 `GAP` 正文/引用割裂**：在 `buildSystemPrompt` 中明确 `When state is "GAP", ... do NOT cite unrelated records [id] inside "answer"`；将清洗逻辑收口进 `collectCitations(parsed, retrievedIds, { strip: state === 'GAP' })`，当 `state === 'GAP'` 时强制 `citations: []` 并按 `resolveDocId` 清洗正文中匹配已展示记录 ID（含 1-edit 拼写）的孤立 `[id]`（保留 `[TBD]` 等正常方括号文案与换行），彻底杜绝 `answer` 含 `[id]` 而 `citations: []` 引发的割裂。
 5. **C3 真实多轮澄清续接（`ask()`）**：
-   - 当 `project == null` 且 `sessionId` 存在历史轨迹时，若同一 `(userId, sessionId)` 的最新一条轨迹 `state === 'CLARIFY'` 且当前 `question.trim()` 精确匹配其 `candidates` 之一（忽略大小写，或极简形式如 `"Alder"` / `"选 Alder"`），确定性自动绑定 `project = matchedCandidate` 并用原 `prev.question` 继续检索回答（在 trace 中记 `clarified_from: prev.trace_id`）。
+   - 当 `project == null` 时，按 `(userId, sessionId, role)` 查找 `logs/traces.jsonl` 中该作用域最新一条轨迹；若其 `state === 'CLARIFY'` 且当前 `question` 经 `matchClarifyChoice` 精确匹配其 `candidates` 之一（忽略大小写、末尾标点或极简前缀如 `"Alder"` / `"选 Alder"` / `"Alder项目"` / `"project: Alder"`，但不劫持提及项目名的新提问），确定性自动绑定 `project = matchedCandidate` 并用原 `prev.question` 完成挂载、检索与回答，仅在续接轨迹中记录 `clarified_from: prev.trace_id`。
 
 ### 5H.2 验收门禁与 Commit
 - **确定性单测（`test/phase2-awake.test.mjs`）**：
-  1. `compact_pass2: true` 时 Pass 2 未选中长文压缩为 1 行标题，短文档与选中长文保留全文；
-  2. `preview_mode: 'query_passage'` 定位中后段高相关段落，且隐藏区 `risk:` 能捕获第 3,000 字之后的触发词；
-  3. 解耦互斥：先 `page_in` 无果 → 再 `rewrite_search` → `RESOLVED`（3 步上限后自动封口）；先 `rewrite_search` 拉回长文 → 再 `page_in` 读尾部；
-  4. `GAP` 正文与 `citations` 一致，不残留孤立 `[id]`；
-  5. 真实二轮澄清：第 1 轮问模糊题返回 `CLARIFY [Alder, Birch]` → 第 2 轮仅传 `"Alder"`（不重传原题与 `--project`）自动解析为 `project: 'Alder'` 并返回 `RESOLVED`；
-  6. 自定义 `retriever` 注入生效；
-- **实时 E2E**：升级 `eval/phase2-paging.mjs` 第 2 轮澄清直接传 `"Alder"`，跑 `--e2e-only`（约 \$0.01）5/5 通过并刷新 `docs/experiments/phase2-paging/e2e.json`。
+  1. `compact_pass2: true` 时 Pass 2 未选中长文压缩为 1 行元信息，短文档与选中长文保留全文；且 `page_in → rewrite_search` 后新拉回长文不被误压成 1 行；
+  2. `preview_mode: 'query_passage'` 对单行长段与中后段文档精准定位命中窗口（无命中/贴近文首自然回退 head），且全文风险词扫描能捕获第 3,000 字之后的触发词同时保留文首前向线索；
+  3. 解耦互斥：先 `page_in` 无果 → 再 `rewrite_search` → `RESOLVED`（≤3 步封口）；先 `rewrite_search` 拉回长文 → 再 `page_in` 读尾部；禁用动作不浪费额外调用；
+  4. `GAP` 正文与 `citations: []` 严格一致：清洗已展示文档孤立 `[id]`（含 1-edit 拼写）同时保留 `[TBD]` 等正常方括号文案；
+  5. 真实二轮澄清：第 1 轮问模糊题返回 `CLARIFY [Alder, Birch]` → 第 2 轮仅传 `"Alder"` / `"选 Alder"` 自动绑定 `project: 'Alder'`、沿用原题并记 `clarified_from`，且隔离不同 `role`、不劫持新提问、不重复触发第 3 轮；
+  6. 自定义 `retriever`（含同步/异步且 `mounted.docs` 为空时仍开放 `searchMore`）与 `createDocIndex` 复用生效；
+- **实时 E2E**：升级 `eval/phase2-paging.mjs` 第 2 轮澄清直接传 `"Alder"` 并断言 `GAP` 无残留 `[id]`，跑 `--e2e-only`（约 \$0.01）5/5 通过并刷新 `docs/experiments/phase2-paging/e2e.json`。
 - **Commit 节点**：`Phase 5H: 收口可插拔检索接口，实现 Pass-2 压缩、命中段预览、解耦补搜与真二轮澄清`
 
 ---
