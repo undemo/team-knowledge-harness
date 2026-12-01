@@ -117,7 +117,10 @@ export function signalClusterKey(s, traceById = null) {
   }
   if (s.type === 'ADVANCE') {
     if (prev?.citations?.length && next?.citations?.length) {
-      return `ADVANCE::hop:${[...prev.citations].sort().join(',')}->${[...next.citations].sort().join(',')}`;
+      const prevSet = new Set(prev.citations);
+      const nextNew = next.citations.filter((id) => !prevSet.has(id));
+      const target = (nextNew.length ? nextNew : next.citations).slice().sort().join(',');
+      return `ADVANCE::hop:${[...prevSet].sort().join(',')}->${target}`;
     }
     if (s.next_hop?.trigger) return `ADVANCE::trigger:${normKey(s.next_hop.trigger)}`;
     return `ADVANCE::id:${s.signal_id}`;

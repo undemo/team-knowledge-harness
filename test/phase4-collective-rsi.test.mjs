@@ -6,7 +6,7 @@ import path from 'node:path';
 
 import { initWorkspace } from '../src/store.mjs';
 import { ask } from '../src/awake.mjs';
-import { aggregateSignals, captureSignal, loadSignals, loadTraces, verifyEvidence } from '../src/signals.mjs';
+import { aggregateSignals, captureSignal, loadSignals, loadTraces, signalClusterKey, verifyEvidence } from '../src/signals.mjs';
 import { reviewHarnessPR } from '../src/ci.mjs';
 import { coEvolveVerifier, createHarnessPR, createKnowledgePR, digestHarnessPR, digestKnowledgePR, proposeHarnessPatch, runSleepCycle } from '../src/sleep.mjs';
 
@@ -730,6 +730,18 @@ describe('Phase 4 — Scoped Collective Implicit Signals & Sleep-Time RSI', () =
     assert.equal(stripped.ok, true);
     assert.equal(stripped.support_users, 2);
     assert.equal(stripped.signal_ids.includes(day1Sigs.carol.signal_id), false);
+
+    // ADVANCE cluster key normalizes echoed prev citations in nextTrace (e.g. [a]->[a,b] matches [a]->[b])
+    const advTraces = new Map([
+      ['p1', { citations: ['alder-seats'] }],
+      ['n1', { citations: ['alder-seats', 'alder-approval-flow'] }],
+      ['p2', { citations: ['alder-seats'] }],
+      ['n2', { citations: ['alder-approval-flow'] }],
+    ]);
+    assert.equal(
+      signalClusterKey({ signal_id: 's1', type: 'ADVANCE', prev_trace_id: 'p1', next_trace_id: 'n1' }, advTraces),
+      signalClusterKey({ signal_id: 's2', type: 'ADVANCE', prev_trace_id: 'p2', next_trace_id: 'n2' }, advTraces)
+    );
 
     // Night 1: Reflector never sees carol; Blue tunnel NOT promoted; carol signal preserved in sleep cursor!
     const n1 = await runSleepCycle(store, { id: 'n1', asOf: '2026-11-05', complete: llm.complete });

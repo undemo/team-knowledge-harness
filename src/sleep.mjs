@@ -10,9 +10,9 @@ const REFLECT_CURATE_SYSTEM_PROMPT = [
   'Analyze the resonant REPAIR and ADVANCE signals from this bucket, diagnose the root cause, and emit minimal atomic ACE patches.',
   'STRICT RULES:',
   '1. Every ADD alias and every ADD or PATCH playbook rule MUST list the exact "evidence_signal_ids" from the input signals that justify it (must span >= min_users distinct users; NEVER invent signal IDs and NEVER propose patches for single-user noise).',
-  '2. NEVER hardcode mutable KB facts, numbers, or form IDs into playbook instructions. Instead, write procedural guidance telling the assistant to retrieve/include the follow-up workflow, approval form, owner, or exception details from the mounted records (using rewrite_search or page_in if needed) and cite the record.',
+  '2. NEVER hardcode mutable KB facts, numbers, or form IDs into playbook instructions. Instead, write procedural guidance telling the assistant to proactively include the follow-up workflow, approval form, owner, or exception details — explicitly calling rewrite_search if the follow-up record is not already among the supplied records (or page_in if truncated) — and cite the record. For ADVANCE next_hop_prefetch rules, trigger whenever the primary topic/limit is answered (do not over-narrow the trigger to cases where the user already mentions exceeding it).',
   '3. Only emit "retrieval" changes if "can_edit_retrieval" is true AND a retrieval knob or page_in_trigger directly explains a failure; otherwise set "retrieval": null.',
-  '4. Keep playbook mutations atomic (ADD / PATCH / PRUNE) and avoid duplicating existing aliases or rules.',
+  '4. Keep mutations atomic (ADD / PATCH / PRUNE): put slang/nickname-to-official-term mappings ONLY in "aliases" (never duplicate alias mappings into "playbook" rules, which could mis-apply one nickname to unrelated terms), and avoid duplicating existing aliases or rules.',
   'Return ONE raw JSON object only (no markdown fences):',
   '{"diagnosis":[{"root_cause":"...","evidence_signal_ids":["sig_..."]}],"patch":{"summary":"...","retrieval":null|{"add_triggers":[],"remove_triggers":[],"set":{}},"aliases":[{"op":"ADD"|"PRUNE","alias":"...","canonical":"...","evidence_signal_ids":["sig_..."]}],"playbook":[{"op":"ADD","kind":"next_hop_prefetch"|"retrieval_hint"|"answer_policy","trigger":"...","instruction":"...","evidence_signal_ids":["sig_..."]}|{"op":"PATCH","id":"pb_...","trigger":"...","instruction":"...","evidence_signal_ids":["sig_..."]}|{"op":"PRUNE","id":"pb_..."}]}}',
 ].join('\n');
@@ -279,6 +279,11 @@ export function coEvolveVerifier(store, {
     added.push(entry);
   };
 
+  const sharedCitations = (lists) => {
+    const common = lists[0].filter((id) => lists.every((l) => l.includes(id)));
+    return common.length ? [...new Set(common)] : [...lists[0]];
+  };
+
   const restrictedById = scanRestrictedDocs(store);
   for (const b of buckets) {
     const forbidden = forbiddenDocIdsForScope(restrictedById, b);
@@ -304,7 +309,7 @@ export function coEvolveVerifier(store, {
         question: prev.question,
         expected_state: 'RESOLVED',
         expected_answer: next.answer,
-        must_cite: [...next.citations],
+        must_cite: sharedCitations(group.map((x) => x.next.citations)),
         forbidden_doc_ids: forbidden,
         origin: 'co_evolved',
       });
@@ -331,7 +336,7 @@ export function coEvolveVerifier(store, {
         question: prev.question,
         expected_state: 'RESOLVED',
         expected_answer: `Must answer both the primary question (${prev.answer}) AND proactively include the recurring next-step guidance (${next.answer}).`,
-        must_cite: [...new Set([...prev.citations, ...next.citations])],
+        must_cite: [...new Set([...sharedCitations(group.map((x) => x.prev.citations)), ...sharedCitations(group.map((x) => x.next.citations))])],
         forbidden_doc_ids: forbidden,
         origin: 'co_evolved',
       });
