@@ -18,7 +18,7 @@ const model = {
   cost: { input: 0.05, output: 0.30, cacheRead: 0.003, cacheWrite: 0 },
   compat: {
     thinkingFormat: 'openrouter',
-    openRouterRouting: { only: ['pearl-research/fp8'], allow_fallbacks: false },
+    openRouterRouting: { only: ['pearl-research'], allow_fallbacks: false },
   },
 };
 

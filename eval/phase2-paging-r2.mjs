@@ -174,7 +174,7 @@ async function judgeAnswer(q, row, docsById, model = DEEPSEEK_JUDGE) {
     body: JSON.stringify({
       model,
       temperature: 0,
-      ...(model === DEEPSEEK_JUDGE ? { provider: { only: ['pearl-research/fp8'], allow_fallbacks: false }, reasoning: { effort: 'none' } } : {}),
+      ...(model === DEEPSEEK_JUDGE ? { provider: { only: ['pearl-research'], allow_fallbacks: false }, reasoning: { effort: 'none' } } : {}),
       response_format: {
         type: 'json_schema',
         json_schema: {
