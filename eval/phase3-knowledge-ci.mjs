@@ -5,7 +5,7 @@ import path from 'node:path';
 import { initWorkspace } from '../src/store.mjs';
 import { ask, completeWithPi } from '../src/awake.mjs';
 import { loadHistory } from '../src/ci.mjs';
-import { createKnowledgePR, digestKnowledgePR } from '../src/sleep.mjs';
+import { createKnowledgePR, digestKnowledgePR, revertCommitWithLedger } from '../src/sleep.mjs';
 
 const WORKSPACE_DIR = path.resolve('.runtime/phase3-ci');
 const ARTIFACT_DIR = path.resolve('docs/experiments/phase3-knowledge-ci');
@@ -402,7 +402,7 @@ const digested = await digestKnowledgePR(store, {
   complete: completeWithRetry,
 });
 
-assert.equal(digested.status, 'merged');
+assert.equal(digested.status, 'merged', JSON.stringify({ errors: digested.report.lint.errors, conflicts: digested.report.conflicts }));
 assert.equal(digested.report.pass, true);
 assert.ok(digested.mergeCommit);
 
@@ -425,10 +425,15 @@ assert.equal(yubikeyGap.status, 'resolved');
 assert.equal(yubikeyGap.resolved_by, digested.mergeCommit);
 assert.equal(parkingGap.status, 'open');
 
-console.log('5. Verifying post-merge live answers & one-click git revert rollback...');
+console.log('5. Verifying same-main asOf time-travel, live answers & ledger-synced git revert rollback...');
+const timeTravelDay1Seats = await ask(store, { question: QUESTIONS[0].question, project: 'Alder', asOf: AS_OF_DAY1, record: false, complete: completeWithRetry });
 const afterSeats = await ask(store, { question: QUESTIONS[0].question, project: 'Alder', asOf: AS_OF_DAY2, record: false, complete: completeWithRetry });
 const afterTail = await ask(store, { question: QUESTIONS[1].question, project: 'Alder', asOf: AS_OF_DAY2, record: false, complete: completeWithRetry });
 const afterGap = await ask(store, { question: QUESTIONS[3].question, project: 'Alder', asOf: AS_OF_DAY2, record: false, complete: completeWithRetry });
+assert.equal(timeTravelDay1Seats.state, 'RESOLVED');
+assert.match(timeTravelDay1Seats.answer, /18/);
+assert.ok(timeTravelDay1Seats.citations.includes('alder-seats-v1'));
+assert.ok(!timeTravelDay1Seats.citations.includes('alder-seats-v2'));
 assert.equal(afterSeats.state, 'RESOLVED');
 assert.match(afterSeats.answer, /27/);
 assert.ok(afterSeats.citations.includes('alder-seats-v2'));
@@ -437,7 +442,19 @@ assert.match(afterTail.answer, /15/);
 assert.equal(afterGap.state, 'RESOLVED');
 assert.match(afterGap.answer, /75/);
 
-const revertSha = store.revertCommit(digested.mergeCommit);
+const revertRes = revertCommitWithLedger(store, digested.mergeCommit);
+const revertSha = revertRes.commit;
+assert.equal(revertRes.reverted, digested.mergeCommit);
+assert.deepEqual(revertRes.reopenedGapIds, [yubikeyGap.gap_id]);
+
+const gapsAfterRevert = JSON.parse(fs.readFileSync(path.join(WORKSPACE_DIR, 'logs/gaps.json'), 'utf8'));
+const yubikeyGapReverted = gapsAfterRevert.find((g) => g.gap_id === yubikeyGap.gap_id);
+const parkingGapReverted = gapsAfterRevert.find((g) => g.gap_id === parkingGap.gap_id);
+assert.equal(yubikeyGapReverted.status, 'open');
+assert.equal(yubikeyGapReverted.resolved_by, undefined);
+assert.equal(yubikeyGapReverted.reopened_by, revertSha);
+assert.equal(parkingGapReverted.status, 'open');
+
 const revertedSeats = await ask(store, { question: QUESTIONS[0].question, project: 'Alder', asOf: AS_OF_DAY2, record: false, complete: completeWithRetry });
 const revertedTail = await ask(store, { question: QUESTIONS[1].question, project: 'Alder', asOf: AS_OF_DAY2, record: false, complete: completeWithRetry });
 const revertedGap = await ask(store, { question: QUESTIONS[3].question, project: 'Alder', asOf: AS_OF_DAY2, record: false, complete: completeWithRetry });
@@ -484,41 +501,52 @@ assert.ok(semConflict, `Expected kind=semantic conflict, got ${JSON.stringify(bl
 assert.deepEqual(semConflict.owners.sort(), ['finance-ops', 'ops-lead']);
 assert.ok(!store.mountKnowledge({ project: 'Alder', role: 'team', asOf: AS_OF_DAY2 }).docs.some((d) => d.id === 'alder-travel-memo'));
 
-// --- Compute honest metrics directly from actual run results ---
+// --- Compute unified honest metrics across all 3 methods using identical checkAfter / checkStable assertions ---
 
 const targetKeys = ['q1_direct_seats', 'q2_longdoc_tail', 'q3_indirect_coop', 'q4_gap_yubikey'];
 const stableKeys = QUESTIONS.filter((q) => q.kind === 'stable').map((q) => q.key);
 
-function scoreBaseline(name, baseResult) {
-  const byKey = new Map([...baseResult.checked.entries()].map(([id, r]) => [keyByTraceId.get(id), r]));
-  const recalled = targetKeys.filter((k) => byKey.has(k) && questionByKey.get(k).checkAfter(byKey.get(k))).length;
-  const misEdits = stableKeys.filter((k) => byKey.has(k) && !questionByKey.get(k).checkStable(byKey.get(k))).length;
+function scoreMethod(method, { reviewed, selectedByKey, misEditKeys, tokens }) {
+  const hasCorrect = (k) => selectedByKey.has(k) && questionByKey.get(k).checkAfter(selectedByKey.get(k));
+  const selected = targetKeys.filter((k) => selectedByKey.has(k)).length;
+  const correct = targetKeys.filter(hasCorrect).length;
   return {
-    method: name,
-    reviewed: baseResult.reviewed,
-    impacted_recall: `${recalled}/${targetKeys.length}`,
-    longdoc_tail_hit: byKey.has('q2_longdoc_tail') && questionByKey.get('q2_longdoc_tail').checkAfter(byKey.get('q2_longdoc_tail')) ? '1/1' : '0/1',
-    non_cited_hit: byKey.has('q3_indirect_coop') && questionByKey.get('q3_indirect_coop').checkAfter(byKey.get('q3_indirect_coop')) ? '1/1' : '0/1',
-    gap_awakened: byKey.has('q4_gap_yubikey') && questionByKey.get('q4_gap_yubikey').checkAfter(byKey.get('q4_gap_yubikey')) ? '1/1' : '0/1',
-    stable_mis_edits: `${misEdits}/${stableKeys.length}`,
-    tokens: baseResult.tokens,
+    method,
+    reviewed,
+    selected_recall: `${selected}/${targetKeys.length}`,
+    correct_update_recall: `${correct}/${targetKeys.length}`,
+    longdoc_tail_hit: hasCorrect('q2_longdoc_tail') ? '1/1' : '0/1',
+    non_cited_hit: hasCorrect('q3_indirect_coop') ? '1/1' : '0/1',
+    gap_awakened: hasCorrect('q4_gap_yubikey') ? '1/1' : '0/1',
+    stable_mis_edits: `${misEditKeys.length}/${stableKeys.length}`,
+    tokens,
   };
 }
 
-const semChangedSet = new Set([...updatedKeys, ...awakenedKeys]);
+function scoreBaseline(name, baseResult) {
+  const byKey = new Map([...baseResult.checked.entries()].map(([id, r]) => [keyByTraceId.get(id), r]));
+  const misEditKeys = stableKeys.filter((k) => byKey.has(k) && !questionByKey.get(k).checkStable(byKey.get(k)));
+  return scoreMethod(name, { reviewed: baseResult.reviewed, selectedByKey: byKey, misEditKeys, tokens: baseResult.tokens });
+}
+
+const semChangedByKey = new Map([
+  ...digested.report.impact.updated.map((u) => [keyByTraceId.get(u.id), { state: u.new_state, answer: u.new_answer }]),
+  ...digested.report.impact.awakened.map((a) => [keyByTraceId.get(a.id), { state: 'RESOLVED', answer: a.new_answer }]),
+]);
+const semRow = scoreMethod('semantic_ci', {
+  reviewed: digested.report.impact.reviewed_count,
+  selectedByKey: semChangedByKey,
+  misEditKeys: stableKeys.filter((k) => semChangedByKey.has(k)),
+  tokens: digested.report.tokens,
+});
+assert.equal(semRow.selected_recall, '4/4');
+assert.equal(semRow.correct_update_recall, '4/4');
+assert.equal(semRow.stable_mis_edits, '0/20');
+
 const comparison = [
   scoreBaseline('citation_only', baselines.citation_only),
   scoreBaseline('full_reanswer', baselines.full_reanswer),
-  {
-    method: 'semantic_ci',
-    reviewed: digested.report.impact.reviewed_count,
-    impacted_recall: `${targetKeys.filter((k) => semChangedSet.has(k)).length}/${targetKeys.length}`,
-    longdoc_tail_hit: semChangedSet.has('q2_longdoc_tail') ? '1/1' : '0/1',
-    non_cited_hit: semChangedSet.has('q3_indirect_coop') ? '1/1' : '0/1',
-    gap_awakened: awakenedKeys.includes('q4_gap_yubikey') ? '1/1' : '0/1',
-    stable_mis_edits: `${stableKeys.filter((k) => semChangedSet.has(k)).length}/${stableKeys.length}`,
-    tokens: digested.report.tokens,
-  },
+  semRow,
 ];
 
 const fullTok = baselines.full_reanswer.tokens;
@@ -535,12 +563,19 @@ const artifact = {
     mergeCommit: digested.mergeCommit,
     revertCommit: revertSha,
     resolvedGapIds: digested.resolvedGapIds,
+    reopenedGapIds: revertRes.reopenedGapIds,
     unaffected_count: digested.report.impact.unaffected_count,
     scoped_count: digested.report.impact.scoped_count,
     reviewed_count: digested.report.impact.reviewed_count,
+    overflow_likely_changed_ids: digested.report.impact.overflow_likely_changed_ids,
     updated: digested.report.impact.updated.map((u) => ({ key: keyByTraceId.get(u.id), summary: u.summary, citations: u.citations })),
     awakened: digested.report.impact.awakened.map((a) => ({ key: keyByTraceId.get(a.id), gap_id: a.gap_id, citations: a.citations })),
     preserved: digested.report.impact.preserved.map((p) => ({ key: keyByTraceId.get(p.id), reviewed: p.reviewed, reason: p.reason })),
+  },
+  time_travel_check: {
+    main_head: digested.mergeCommit,
+    as_of_day1: { as_of: AS_OF_DAY1, answer: timeTravelDay1Seats.answer, citations: timeTravelDay1Seats.citations },
+    as_of_day2: { as_of: AS_OF_DAY2, answer: afterSeats.answer, citations: afterSeats.citations },
   },
   rollback_check: {
     after_merge_seats: { answer: afterSeats.answer, citations: afterSeats.citations },
@@ -549,6 +584,11 @@ const artifact = {
     after_revert_tail: { answer: revertedTail.answer, citations: revertedTail.citations },
     after_merge_gap: { state: afterGap.state, answer: afterGap.answer, citations: afterGap.citations },
     after_revert_gap: { state: revertedGap.state },
+    after_revert_gap_ledger: {
+      gap_id: yubikeyGapReverted.gap_id,
+      status: yubikeyGapReverted.status,
+      reopened_by: yubikeyGapReverted.reopened_by,
+    },
   },
   pr2_structural_conflict_blocked: {
     branch: pr2.branch,

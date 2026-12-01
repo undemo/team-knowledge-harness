@@ -34,7 +34,7 @@ export const DEFAULT_HARNESS = {
       id: 'pb_001',
       bucket: 'global::team',
       kind: 'conflict_policy',
-      trigger: 'conflicting numeric limits with overlapping valid window',
+      trigger: 'genuinely conflicting rules for the same subject with no later update or distinct scope',
       instruction: '并列输出冲突双方的数值、来源 ID 与生效日期，严禁折中猜测，并生成向 owner 的最小确认问题。',
     }],
   },

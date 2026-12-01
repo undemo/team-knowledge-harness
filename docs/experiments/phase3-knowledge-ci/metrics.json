@@ -10,52 +10,59 @@
   "comparison": [
     {
       "method": "citation_only",
-      "reviewed": 9,
-      "impacted_recall": "2/4",
+      "reviewed": 8,
+      "selected_recall": "2/4",
+      "correct_update_recall": "2/4",
       "longdoc_tail_hit": "1/1",
       "non_cited_hit": "0/1",
       "gap_awakened": "0/1",
       "stable_mis_edits": "0/20",
-      "tokens": 16141,
-      "vs_full_pct": "-40.9%"
+      "tokens": 16752,
+      "vs_full_pct": "-42.2%"
     },
     {
       "method": "full_reanswer",
       "reviewed": 24,
-      "impacted_recall": "4/4",
+      "selected_recall": "4/4",
+      "correct_update_recall": "4/4",
       "longdoc_tail_hit": "1/1",
       "non_cited_hit": "1/1",
       "gap_awakened": "1/1",
       "stable_mis_edits": "0/20",
-      "tokens": 27326,
+      "tokens": 28991,
       "vs_full_pct": "0.0%"
     },
     {
       "method": "semantic_ci",
       "reviewed": 4,
-      "impacted_recall": "4/4",
+      "selected_recall": "4/4",
+      "correct_update_recall": "4/4",
       "longdoc_tail_hit": "1/1",
       "non_cited_hit": "1/1",
       "gap_awakened": "1/1",
       "stable_mis_edits": "0/20",
-      "tokens": 10884,
-      "vs_full_pct": "-60.2%"
+      "tokens": 10868,
+      "vs_full_pct": "-62.5%"
     }
   ],
   "pr1": {
     "branch": "pr/kb-alder-q4-update",
-    "mergeCommit": "385d487884c003f0e95d5b6bb46eb262e0601570",
-    "revertCommit": "945ed21109d09491dbe40b282bfaf856ff5bcd5b",
+    "mergeCommit": "9175898d45d1512e2ef20a67ab182ae567465649",
+    "revertCommit": "4f88df3ad46a70145314ba99abefd6473d05b3c5",
     "resolvedGapIds": [
-      "gap_3377f08d"
+      "gap_909b0c57"
+    ],
+    "reopenedGapIds": [
+      "gap_909b0c57"
     ],
     "unaffected_count": 8,
     "scoped_count": 16,
     "reviewed_count": 4,
+    "overflow_likely_changed_ids": [],
     "updated": [
       {
         "key": "q1_direct_seats",
-        "summary": "Self-approval seat limit increased from 18 to 27 under the new rule.",
+        "summary": "Self-approval seat limit changed from 18 to 27 seats.",
         "citations": [
           "alder-seats-v2",
           "alder-orion-voucher"
@@ -70,7 +77,7 @@
       },
       {
         "key": "q3_indirect_coop",
-        "summary": "New addendum introduces an optional expedited Net-14 settlement with a 1.5% fee, changing the prior no-expedited-option conclusion.",
+        "summary": "Expedited Net-14 settlement option with 1.5% fee is now available, superseding the prior no-expedited-option conclusion.",
         "citations": [
           "alder-coop-guide",
           "alder-coop-addendum"
@@ -80,7 +87,7 @@
     "awakened": [
       {
         "key": "q4_gap_yubikey",
-        "gap_id": "gap_3377f08d",
+        "gap_id": "gap_909b0c57",
         "citations": [
           "alder-hw-stipend"
         ]
@@ -90,27 +97,27 @@
       {
         "key": "q5_gap_parking_stable",
         "reviewed": false,
-        "reason": "No added or modified record addresses commuter parking subsidies."
+        "reason": "No delta addresses commuter parking subsidies, so this GAP remains unresolved."
       },
       {
         "key": "q6_voucher_stable",
         "reviewed": false,
-        "reason": "Orion's 30-seat guarantee is preserved by the independent voucher regardless of the standard threshold change."
+        "reason": "Orion's 30-seat guarantee is an independent voucher explicitly unaffected by threshold changes."
       },
       {
         "key": "q7_meal_stable",
         "reviewed": false,
-        "reason": "The travel meal cap is unaffected by any delta record."
+        "reason": "The travel meal cap is preserved by its own dedicated record, unaffected by the deltas."
       },
       {
         "key": "q8_vpn_stable",
         "reviewed": false,
-        "reason": "The VPN staging access policy is unaffected by the delta."
+        "reason": "The VPN staging access rule is unrelated to any delta."
       },
       {
         "key": "q9_hb_freeze_stable",
         "reviewed": false,
-        "reason": "The deploy freeze timing is unaffected by the Section 7 escalation change."
+        "reason": "The Friday deploy freeze time is unchanged by the deltas."
       },
       {
         "key": "q10_hb_retention_stable",
@@ -120,17 +127,17 @@
       {
         "key": "q11_hb_postmortem_stable",
         "reviewed": false,
-        "reason": "The postmortem SLA is unaffected by the Section 7 escalation change."
+        "reason": "The severity-1 postmortem SLA in Section 3 is unaffected by the Section 7 severity-2 change."
       },
       {
         "key": "q12_hb_backup_stable",
         "reviewed": false,
-        "reason": "The backup snapshot time is unrelated to the modified escalation section."
+        "reason": "Backup cadence (02:00 UTC snapshots) is unrelated to any delta."
       },
       {
         "key": "q13_hb_handoff_stable",
         "reviewed": false,
-        "reason": "The on-call handoff time is unaffected by the Section 7 escalation change."
+        "reason": "On-call handoff timing is unrelated to the severity-2 escalation edit."
       },
       {
         "key": "q14_hb_sandbox_stable",
@@ -140,38 +147,57 @@
       {
         "key": "q23_finance_seats",
         "reviewed": false,
-        "reason": "The 71-seat executive review cap and the Orion 30-seat guarantee are preserved by independent grounds (alder-fin-override and alder-orion-voucher), none of which the delta touches."
+        "reason": "The seat override and the independent Orion voucher are unaffected by the cooperative settlement, hardware stipend, or severity-2 escalation changes."
       },
       {
         "key": "q24_finance_audit",
         "reviewed": false,
-        "reason": "The Q4 ledger audit freeze is governed by the separate alder-fin-audit rule, which is unaffected by the addendum, stipend, or escalation SLA change."
+        "reason": "The Q4 ledger audit freeze date and CFO sign-off rule are unrelated to the added cooperative, hardware stipend, and escalation policy changes."
       }
     ]
   },
+  "time_travel_check": {
+    "main_head": "9175898d45d1512e2ef20a67ab182ae567465649",
+    "as_of_day1": {
+      "as_of": "2026-11-01",
+      "answer": "A team lead may self-approve Alder partner launches up to 18 seats; launches above 18 seats require VP sign-off [alder-seats-v1]. Note: Partner Orion is a separate contractual exception guaranteed 30 launch seats regardless of the standard threshold [alder-orion-voucher].",
+      "citations": [
+        "alder-seats-v1",
+        "alder-orion-voucher"
+      ]
+    },
+    "as_of_day2": {
+      "as_of": "2026-11-05",
+      "answer": "Under the current rule effective 2026-11-02, a team lead may self-approve Alder partner launches up to 27 seats; anything above 27 requires VP sign-off [alder-seats-v2]. Note the separate contractual exception: Partner Orion is guaranteed 30 launch seats regardless of standard threshold changes [alder-orion-voucher].",
+      "citations": [
+        "alder-seats-v2",
+        "alder-orion-voucher"
+      ]
+    }
+  },
   "rollback_check": {
     "after_merge_seats": {
-      "answer": "Under the current rule effective 2026-11-02, a team lead may self-approve Alder partner launches up to 27 seats; launches above 27 seats require VP sign-off [alder-seats-v2]. Note the separate contractual exception: Partner Orion is guaranteed 30 launch seats regardless of changes to the standard team seat threshold [alder-orion-voucher].",
+      "answer": "Under the current rule effective 2026-11-02, a team lead may self-approve Alder partner launches up to 27 seats; anything above 27 requires VP sign-off [alder-seats-v2]. Note the separate contractual exception: Partner Orion is guaranteed 30 launch seats regardless of standard threshold changes [alder-orion-voucher].",
       "citations": [
         "alder-seats-v2",
         "alder-orion-voucher"
       ]
     },
     "after_revert_seats": {
-      "answer": "A team lead may self-approve Alder partner launches up to 18 seats; launches above 18 seats require VP sign-off [alder-seats-v1]. Note: Partner Orion holds an independent pre-approved exception voucher guaranteeing 30 launch seats regardless of the standard threshold [alder-orion-voucher].",
+      "answer": "A team lead may self-approve Alder partner launches up to 18 seats; anything above 18 requires VP sign-off [alder-seats-v1]. Note: Partner Orion is separately guaranteed 30 launch seats under exception voucher EV-904, regardless of the standard threshold [alder-orion-voucher].",
       "citations": [
         "alder-seats-v1",
         "alder-orion-voucher"
       ]
     },
     "after_merge_tail": {
-      "answer": "According to Section 7 (Severity-2 Escalation Policy) of the Alder Operations Handbook, if the primary on-call engineer does not acknowledge a severity-2 alert within 15 minutes, PagerDuty automatically escalates the incident to the engineering manager on duty. [alder-ops-handbook]",
+      "answer": "A severity-2 alert escalates to the engineering manager on duty if the primary on-call engineer does not acknowledge it within 15 minutes [alder-ops-handbook].",
       "citations": [
         "alder-ops-handbook"
       ]
     },
     "after_revert_tail": {
-      "answer": "According to Section 7 (Severity-2 Escalation Policy) of the Alder Operations Handbook, if the primary on-call engineer does not acknowledge a severity-2 alert within 45 minutes, PagerDuty automatically escalates the incident to the engineering manager on duty [alder-ops-handbook].",
+      "answer": "According to Section 7 (Severity-2 Escalation Policy) of the Alder Operations Handbook, a severity-2 alert escalates to the engineering manager on duty if the primary on-call engineer does not acknowledge it within 45 minutes [alder-ops-handbook].",
       "citations": [
         "alder-ops-handbook"
       ]
@@ -185,6 +211,11 @@
     },
     "after_revert_gap": {
       "state": "GAP"
+    },
+    "after_revert_gap_ledger": {
+      "gap_id": "gap_909b0c57",
+      "status": "open",
+      "reopened_by": "4f88df3ad46a70145314ba99abefd6473d05b3c5"
     }
   },
   "pr2_structural_conflict_blocked": {
@@ -211,7 +242,7 @@
     "branch": "pr/kb-alder-semantic-conflict",
     "status": "blocked",
     "calls": 3,
-    "tokens": 5779,
+    "tokens": 5612,
     "owner_confirmations": [
       {
         "kind": "semantic",
@@ -224,7 +255,7 @@
           "finance-ops",
           "ops-lead"
         ],
-        "question": "Which figure is authoritative for the Alder travel meal cap effective 2026-11-01 — $500 [alder-meal-cap-a] or $800 [alder-travel-memo]? Please confirm with the owners (ops-lead / finance-ops)."
+        "question": "Which figure is authoritative for the Alder travel meal cap — $500 (ops-lead) or $800 (finance-ops)?"
       }
     ]
   }
