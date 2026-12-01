@@ -13,7 +13,7 @@
 | **Phase 5.0**（前置） | 基线封存 | 当前工作区 7 个 Phase 5 文件 | 先将已完成但未提交的 Phase 5 干净落盘，建立可回退锚点 | `npm test` 19/19 全绿，`git status` 清空 |
 | **Phase 5A** | 日间检索与渐进阅读域（C2 + C3） | `src/store.mjs`, `src/awake.mjs`, `test/phase2-awake.test.mjs`, `docs/experiments/phase2-paging/e2e.json` | 显式 `preview_chars: 800`、`rewrite_search` 衔接修复、长 ID 唯一单编辑容错、中英文分词与 `baseBest` 防误澄清、刷新过期 `e2e.json`（已证伪回退头尾双窗 `1200` + 弱化提示词） | 确定性单测全绿 + `--e2e-only` 5/5 通过且 `GAP` 零无关引用 |
 | **Phase 5B** | 公开基准扩展与帕累托寻优域（C2） | `eval/phase2-paging-v2.mjs`, `docs/experiments/phase2-paging-v2/`, `src/store.mjs`（仅在过门禁后更新默认值） | 48 题 `top_k × page_in_max_docs` 寻优（冲击准确率反超 Fulltext Top-5 且省 ≥25% Token）+ 补测 4 类未测题型（累计 96 题，含 51.2 万库 `rewrite_search`）+ 异构强模型双裁判 | 独立缓存不污染旧结果；过门禁才更新默认超参，否则如实归档 |
-| **Phase 5C** | 知识变更 Semantic CI 域（C4） | `src/ci.mjs`（知识轨）, `test/phase3-knowledge-ci.test.mjs`, `eval/phase3-knowledge-ci.mjs`, `docs/experiments/phase3-knowledge-ci/` | 日期格式 Lint、分槽配额初筛（防 GAP 饿死）、长文 Diff 保真、小 Scope 省 Token 短路 + 20+ 条规模压测 & 真实无 `rule_key` 语义冲突 PR 实测 | 确定性单测全绿 + 实测召回 100%、语义冲突 100% 拦截、Token 省幅优于旧版 `-25.3%` |
+| **Phase 5C** | 知识变更 Semantic CI 域（C4） | `src/ci.mjs`（知识轨）, `test/phase3-knowledge-ci.test.mjs`, `eval/phase3-knowledge-ci.mjs`, `docs/experiments/phase3-knowledge-ci/` | 严格日历日期 Lint、单次 BM25 分槽配额初筛（防引用溢出饿死 `GAP`/无引用项）、长文 Diff 保真与 diff 聚焦检索 + 24 条多项目压测 & 真实无 `rule_key` 语义冲突 PR 实测 | 确定性单测全绿 + 实测召回 100%、稳态 0 误改、结构+语义冲突 100% 拦截、省 Token ≥ 40% |
 | **Phase 5D** | 睡眠 RSI 安全护栏与多日演化域（C5 + C6） | `src/ci.mjs`（Harness 轨）, `src/sleep.mjs`, `src/cli.mjs`, `test/phase4-collective-rsi.test.mjs`, `test/phase5-cli.test.mjs`, `eval/phase4-collective-rsi.mjs` | 封死自改 CI 阈值（防 Reward Hacking）、多日信号游标幂等、按桶独立 Harness PR、知识漂移 `ci-suite` 标脏、修复 CLI `feedback` 跨角色串桶 + 补齐 C5 无分桶对照组与多日连环漂移实测 | 无分桶组检出越权 vs 分桶组 0 泄漏；Night-2 幂等无崩无重；恶意篡改 CI 阈值 0 Token 阻断 |
 | **Phase 5E** | 报告终稿同步与全量收口 | `docs/submission/challenge05-report.md`, `README.md`, `docs/spec/evo-harness.md` | 修正 §2.3 `pb_003` diff 跳号与 §3.2 严口径脚注，合入 5A–5D 全部实证，全新终端实跑 `demo` 并逐项校验 JSON 对齐 | `npm test` + `npm run harness -- demo` + 报告数字核验脚本全绿 |
 
@@ -106,50 +106,51 @@
 
 ## Phase 5C：Knowledge PR Semantic CI 规模化加固与语义冲突实测（C4）
 
-> **领域边界**：仅修改 Track A 知识变更 CI 路径（`src/ci.mjs` 行 1–381）、配套单测（`test/phase3-knowledge-ci.test.mjs`）及 Phase 3 实测脚本（`eval/phase3-knowledge-ci.mjs`），**不触碰** Harness CI、Signals 与 Sleep Stage 2/3。
+> **领域边界**：仅修改 Track A 知识变更 CI 路径（`src/ci.mjs` 知识轨）、配套单测（`test/phase3-knowledge-ci.test.mjs`）及 Phase 3 实测脚本（`eval/phase3-knowledge-ci.mjs`），**不触碰** Harness CI、Signals 与 Sleep Stage 2/3。
+> **审核精简记录**：
+> 1. **移除“极小 Scope（`items.length <= 2`）词面短路”**：实查发现其对自身示例 `Alder::finance` 根本不触发（变更文档与财务问答共享项目名 `Alder` 与常见词 `up`，单次 OR 搜索必命中）；强行叠魔数阈值会引入维护负担与近义/别名漏检风险（违背 Phase 0 小范围全排实现 0/60 漏检的实证），且 24 条规模下仅靠数学精确的 `sameMount` 隔离已足以大幅超过 `≥40%` 省幅门禁；
+> 2. **移除冗余的 `--public-python` 重放开关**：`source-events.json` 的 3 组 Python 布尔题已在 Phase 0 归档（`docs/experiments/semantic-revision/runs/public.json`），且每组仅 8 条（不触发溢出、无 `GAP`、无长文、无多角色），额外编写 Schema 适配与判分胶水属于冗余工程；
+> 3. **合并优化三项真问题**：`lintCheckedOut` 补日历合法性校验并在存在静态错误时早退（顺带修复混合坏 frontmatter 时 `mountKnowledge` 抛错的隐患）；`prefilterCandidates` 仅用单次 `searchDocs` 驱动三槽配额与槽内排序，且 `modified` 文档仅以变更行构造 `deltaQuery` 防未改长段落稀释 BM25；长文摘要复用统一 `headTail` + 前后缀收敛 `diffLines/diffSnippet`，替换旧版 `before/after` 重复截断。
 
 ### 5C.1 要解决的具体缺陷与评测缺口
-1. **日期字段零格式检查**：`lintCheckedOut`（`src/ci.mjs:102`）只验 `!doc.valid_from`，不验 `YYYY-MM-DD` 格式和 `valid_from <= valid_to`，非法日期会导致挂载窗口比较静默出错。
-2. **大项目下 `GAP` 与无引用项会被显式引用挤出初筛池**：`src/ci.mjs:175-180, 294` 的 `poolLimit = Math.max(8, budget * 2)` 使用扁平拼接 `.slice(0, poolLimit)`，当直接引用变更文档的历史问答 ≥ 8 条时，无引用 BM25 命中与 `open GAP` 全被截断归零。
-3. **长文档尾部修订对排序器不可见**：`briefDoc`（`src/ci.mjs:27`）与 `modified`（`src/ci.mjs:193`）硬切前 `1600`/`1200` 字符，长规章尾部追加的例外条款会被截掉。
-4. **单条记录小 Scope 浪费整次 `rankImpact` 调用**：Phase 3 实测里 `Alder::finance` 仅有 1 条历史问答（`q10_finance_seats`），因继承 `kb/projects/Alder` 变动触发了一次完整 `rankImpact` LLM 调用，拉高了 Semantic CI 总成本（5,247 tok vs 全量 7,028 tok，仅省 25.3%）。
-5. **实测规模偏小且缺真实语义冲突**：原 `eval/phase3-knowledge-ci.mjs` 仅 10 条历史问答（`Alder::team` 仅 6 条 `< poolLimit`），且仅实测了 `rule_key` 结构性冲突，未真 LLM 实测无 `rule_key` 语义冲突拦截。
+1. **日期字段零格式/日历检查 & 静态错误未早退**：`lintCheckedOut`（`src/ci.mjs:102`）只验 `!doc.valid_from`，不验 `YYYY-MM-DD` 日历合法性和 `valid_from <= valid_to`，非法日期会导致挂载窗口比较静默出错；且当同一 PR 同时含合法文档与坏 frontmatter 文件时，后续 `mountKnowledge` 会直接抛错而非返回 `lint.errors`。
+2. **大项目下 `GAP` 与无引用项会被显式引用挤出初筛池**：`src/ci.mjs:175-180, 294` 的 `poolLimit = Math.max(8, budget * 2)` 使用扁平拼接 `.slice(0, poolLimit)`，当直接引用变更文档的历史问答 ≥ 8 条时，无引用 BM25 命中与 `open GAP` 全被截断归零；且显式引用内部未按与变更的相关度排序。
+3. **长文档尾部修订对排序器不可见且未改段落稀释 BM25**：`briefDoc` 与 `modified` 硬切前 `1600`/`1200` 字符（且 `modified` 重复发送 `before`/`after`），长规章尾部追加的例外条款会被截掉；同时 `deltaQuery` 混入 `modified` 整篇未改正文，稀释反向 BM25 信号。
+4. **实测规模偏小且缺长文尾改与真实语义冲突**：原 `eval/phase3-knowledge-ci.mjs` 仅 10 条历史问答（`Alder::team` 仅 6 条 `< poolLimit`）、0 篇 `modified` 长文，且仅实测了 `rule_key` 结构性冲突，未真 LLM 实测无 `rule_key` 语义冲突拦截。
 
 ### 5C.2 精确实现契约
 
-#### 1. `src/ci.mjs`（知识轨 4 处加固）
-1. **严格日期静态 Lint（`lintCheckedOut`）**：
-   - 增加 `ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/`；
-   - 校验 `ISO_DATE_RE.test(doc.valid_from)`、非空 `valid_to` 符合 `ISO_DATE_RE`、且 `!doc.valid_to || doc.valid_from <= doc.valid_to`；非法即 0 Token 阻断并返回明确 `errors`。
-2. **分槽配额初筛（Stratified `prefilterCandidates`）**：
+#### 1. `src/ci.mjs`（知识轨 3 处极简加固）
+1. **严格日期静态 Lint + 错误早退（`isIsoDate` + `lintCheckedOut`）**：
+   - 增加 1 行 `isIsoDate(s)`，同时验证 `/^\d{4}-\d{2}-\d{2}$/` 格式与真实 UTC 日历日期（拒绝 `2026-02-30` / `2026-13-01`）；
+   - 校验 `doc.valid_from`、非空 `doc.valid_to` 及 `doc.valid_from <= doc.valid_to`；若 `errors.length > 0` 立即 0 Token 早退返回 `errors`，避免 `mountKnowledge` 在损坏目录上崩溃。
+2. **单次 BM25 驱动的分槽配额初筛（`prefilterCandidates`）**：
    - 将 `poolLimit` 提升为 `Math.max(12, budget * 3)`；
-   - 当 `items.length > poolLimit` 时，按确定性分槽组装，确保三类候选永不互相饿死：
+   - `deltaQuery` 对 `modified` 文档仅提取实际变更行（元数据改动无正文变更时回退全文），避免长文未改段落稀释检索；
+   - 仅调用 **1 次** `searchDocs(searchables, deltaQuery, { aliases, limit: items.length })` 获得全桶 BM25 排序，对 `cited` 与 `GAP` 均按相关度排序后，用单一 `take(list, cap)` 顺序装配：
      - **槽位 1（显式引用命中）**：最多占 `Math.ceil(poolLimit * 0.45)`；
-     - **槽位 2（`open GAP` 监听池）**：按与 `deltaQuery` 的 BM25 相关度排序，保底占 `Math.ceil(poolLimit * 0.25)`（若全部 `GAP` 数量不足则将余量让给槽位 3）；
-     - **槽位 3（引用原文扩展反向 BM25 命中）**：填满剩余配额直至 `poolLimit`；若仍有空位再按顺序补齐其余 cited / GAP / 历史项。
-3. **长文档变更保真摘要（`briefDoc` + `extractChangedSnippet`）**：
-   - `briefDoc` 对超过 1,600 字的文档采用 **Head 1,000 + `...[omitted]...` + Tail 600**；
-   - `modified` 文档在发送给 `rankImpact` 时，按行对比 `before` 与 `after`，优先构造变更行及上下各 2 行上下文的紧凑 diff 片段（限 1,600 字内），确保长文末尾修改必进排序器视野。
-4. **极小 Scope 零开销/直通短路**：
-   - 当某个挂载发生变化的 `(project, role)` 桶满足 `items.length <= 2` 时，检查是否存在“显式引用命中 或 `state === 'GAP'` 或与 `deltaQuery` 有 ≥1 实词重叠（`searchDocs` 命中）”：
-     - 若均不满足（例如 `Alder::finance` 的 71 席专享问答遇上团队侧的 YubiKey 报销与合作社账期补充），直接跳过 `rankImpact` 并记为 `preserved (reviewed: false, reason: 'No lexical/citation overlap in small scope')`，**0 Token 省掉冗余排序调用**。
+     - **槽位 2（`open GAP` 监听池）**：最多占 `Math.ceil(poolLimit * 0.25)`；
+     - **槽位 3（非引用 BM25 命中）**：填满剩余配额直至 `poolLimit`；
+     - **余量回填**：若仍有空位，依次用剩余 `cited` → `gaps` → `items` 补满至 `poolLimit`。
+3. **长文档保真摘要与紧凑 Diff（`headTail` + `diffLines` + `diffSnippet`）**：
+   - `headTail(text, max)` 对超长文本采用 **Head 62.5% + `\n...[omitted]...\n` + Tail 37.5%**，统一复用于 `briefDoc`（1,600 字）与 `candidates[].cited_docs`（1,200 字）；
+   - `modified` 文档以 `{ id, rule_key, valid_from, valid_to, diff }` 替代重复截断的 `before`/`after`：`diffLines` 按行剥离公共前后缀，输出 `±2` 行上下文与 `- / +` 变更行（≤1,600 字直接无损输出；仅在超大跨度变更时对删除块/新增块各自 `headTail` 保底），确保长文末尾与中段修改必进排序器视野。
 
 #### 2. 单测与规模化实测升级
-- **扩展 [test/phase3-knowledge-ci.test.mjs](file:///Users/shiyunqi/Desktop/大生意/test/phase3-knowledge-ci.test.mjs)**：
-  1. 非法 `valid_from` 格式与 `valid_to < valid_from` 被 `lintKnowledgePR` 0 Token 拦截；
-  2. 构造 16 条历史问答（含 10 条显式引用 + 3 条无引用变更 + 3 条 `GAP`），断言分槽 `prefilterCandidates` 同时保住了显式引用、无引用 BM25 命中和 `open GAP`；
-  3. 长文档第 3,000 字符后的末尾修改出现在 `rankImpact` 载荷中；
-  4. 极小非相关 Scope 零 LLM 调用直接跳过。
+- **扩展 [test/phase3-knowledge-ci.test.mjs](file:///Users/shiyunqi/Desktop/大生意/test/phase3-knowledge-ci.test.mjs)**（全部通过公开 `lintKnowledgePR` / `reviewKnowledgePR` 契约零内部泄漏测试）：
+  1. 非法 `valid_from` 格式（如 `2026/11/01`）、非法日历日期（如 `2026-02-30`）、`valid_to < valid_from`，以及同 PR 混合坏 frontmatter 与合法文档均被 0 Token 拦截且不崩溃；
+  2. 构造 16 条历史问答（含 10 条显式引用 + 3 条无引用变更 + 3 条 `GAP`），断言分槽 `prefilterCandidates` 同时保住显式引用（且相关度高者靠前）、无引用 BM25 命中与 `open GAP`；
+  3. 构造 >3,000 字长文档并在末尾修订，断言 `rankImpact` 收到紧凑 `diff` 且包含末尾变更内容（同时未改段落不污染 `deltaQuery` 排序）。
 - **升级 [eval/phase3-knowledge-ci.mjs](file:///Users/shiyunqi/Desktop/大生意/eval/phase3-knowledge-ci.mjs)**：
-  1. 将多项目历史问答池从 **10 条扩充至 24 条**（`Alder::team` 14 条 > `poolLimit=12`、`Birch::team` 4 条、`Cedar::team` 2 条、`Global::team` 2 条、`Alder::finance` 2 条），真实压测分槽初筛与挂载零开销隔离；
-  2. 新增 **PR 3（`pr/kb-alder-semantic-conflict`）**：无 `rule_key`、不同文件名，正文给出与既有差旅/审批规则实质矛盾的数值，真调 DeepSeek 验证 `reviewKnowledgePR` 在靶向复答阶段检出 `kind: 'semantic'` 冲突、阻断合并并生成 `@Owner` 确认单；
-  3. 新增可选开关 `--public-python`：直接用生产模块 `src/ci.mjs` 重放 `docs/experiments/semantic-revision/source-events.json` 中 3 个真实 Python 官方文档版本变更（24 条历史问答），验证生产代码在真实文档变更上的召回与 0 误改。
+  1. 将多项目历史问答池从 **10 条扩充至 24 条**（`Alder::team` 14 条 > `poolLimit=12`、`Birch::team` 4 条、`Cedar::team` 2 条、`Global::team` 2 条、`Alder::finance` 2 条）；
+  2. PR 1 同步覆盖 **4 类真实变更**（直接 `supersedes` 规则升级 + **>2,800 字 `alder-ops-handbook` 末尾 `modified` 修订** + 无 `rule_key`/`supersedes` 补充条款 + 零引用 `GAP` 唤醒），其中 8 条历史问答显式引用变更文档，真实压测分槽防饿死、长文 Diff、挂载零 Token 隔离（8 条跨项目 0 Token 排除）与 `git revert` 回退；
+  3. 保留 **PR 2（结构性 `rule_key` 冲突，0 LLM 调用阻断）**，并新增 **PR 3（`pr/kb-alder-semantic-conflict`）**：无 `rule_key`、同生效日、不同 owner 的实质矛盾文档，真调 DeepSeek 验证 `reviewKnowledgePR` 在靶向复答阶段检出 `kind: 'semantic'` 冲突、阻断合并并生成 `@Owner` 确认单。
 
 ### 5C.3 验收门禁
-- `test/phase3-knowledge-ci.test.mjs` 全绿；
-- 24 条多项目实测中：`semantic_ci` 应改召回 **100%**（含无显式引用 + 旧 `GAP` 唤醒）、稳态误改 **0**、较 `full_reanswer` 省 Token **≥ 40%**（规模扩大 + 小 Scope 短路后优势应明显超过旧版 25.3%）；
-- PR 2（结构性冲突，0 LLM 调用）与 PR 3（无 `rule_key` 语义冲突，真 LLM 检出）均 **100% 阻断合并**。
-- **Commit 节点**：`Phase 5C: 加固 Knowledge PR 分槽初筛、长文 Diff 摘要与真实语义冲突/规模化评测`
+- `test/phase3-knowledge-ci.test.mjs` 全绿（且全仓 `npm test` 0 失败）；
+- 24 条多项目实测中：`semantic_ci` 应改召回 **4/4 (100%)**（直接更新 + 长文尾改 + 无显式引用 + 旧 `GAP` 唤醒）、稳态误改 **0/20**、较 `full_reanswer` 省 Token **≥ 40%**；
+- PR 2（结构性冲突，0 LLM 调用）与 PR 3（无 `rule_key` 语义冲突，真 LLM 检出）均 **100% 阻断合并**并产出正确 `@Owner` 确认单。
+- **Commit 节点**：`Phase 5C: 加固 Knowledge PR 日期 Lint、分槽初筛、长文 Diff 摘要与 24 题语义冲突实测`
 
 ---
 
@@ -227,7 +228,7 @@
    - 核对刷新后的 `docs/experiments/phase2-paging/e2e.json` 与正文描述 100% 一致。
 2. **增补 Phase 5A–5D 实证亮点**：
    - §3.2 新增 **96 题（8/10 题型）全维度消融表**、`top_k × page_in_max_docs` 帕累托寻优结果（若实现反超 `fulltext` Top-5 且省 ≥25% Token 则重点突出，若某组合未过门禁则如实呈现）、`semantic` 类 51.2 万库 `rewrite_search` 实测结果，以及 **异构强模型双裁判一致率与 Cohen's κ**；
-   - §3.3 增补 **24 条多项目规模化 Semantic CI 对比表** 与 **无 `rule_key` 语义冲突拦截实证**（以及 Python 真实文档回放结果，若已跑）；
+   - §3.3 增补 **24 条多项目规模化 Semantic CI 对比表**（含长文尾改与分槽防饿死）与 **无 `rule_key` 语义冲突拦截实证**；
    - §3.4 增补 **C5 无分桶 vs 权限分桶越权对照表**、**13 篇文档多干扰留出集结果**、**Day 1→Night 1→Day 2→Night 2 多日连环漂移闭环验证**，以及 **CI 治理防篡改 3/3 坏 Patch 拦截表**；
    - §1.5 与 §5.1 同步更新模块最终行数、单测总数与本人精修把关记录。
 
