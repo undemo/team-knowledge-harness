@@ -100,39 +100,54 @@
 
 ## Phase 5G：Track B 群体信号全链隔离、聚类级共振防噪与安全护栏（C5 + C6）
 
-> **领域边界**：仅触碰群体反馈、Harness CI 门禁与 Sleep Stage 2/3（`src/signals.mjs`, `src/ci.mjs` Harness 轨, `src/sleep.mjs` Stage 2/3, `test/phase4-collective-rsi.test.mjs`, `eval/phase4-collective-rsi.mjs`）；**不改动** `src/store.mjs` 与 `src/awake.mjs`。
+> **领域边界**：仅触碰群体反馈、Harness CI 门禁与 Sleep Stage 2/3（`src/signals.mjs`, `src/ci.mjs` Harness 轨, `src/sleep.mjs` Stage 2/3, `test/phase4-collective-rsi.test.mjs`, `test/phase5-cli.test.mjs` mock 裁判对齐, `eval/phase4-collective-rsi.mjs`）；**不改动** `src/store.mjs`、`src/awake.mjs` 与 `src/cli.mjs`。
+> **审核精简记录**：
+> 1. **收口单源话题聚类，消除 3 处重复分组与双分支防线**：在 `src/signals.mjs` 导出单一事实源 `signalClusterKey(s, traceById)` 与内部共享 `partitionByResonance`；实证复核 `.runtime/phase4-rsi/logs/signals.jsonl` 发现同一别名的 `canonical` 抽词会微漂移（如 `expedited vendor onboarding` vs `Alder expedited vendor onboarding program`），因此 `REPAIR` 优先按归一化 `alias.alias`（而非 `canonical`）聚类，其次 `nextTrace.citations`、再次归一化 `prevTrace.question`（砍掉额外关键词分词器）；`aggregateSignals` 与 `verifyEvidence` 无条件复用同一簇过滤（移除 `if (traceById)` 双分支，未传 `traceById` 也能拦截跨别名合谋），`coEvolveVerifier` 直接复用 `signalClusterKey` 替代重复分组；
+> 2. **精简 `captureSignal` 全链校验，移除魔法字符串**：直接以 `bucketOf(nextTrace) !== bucketOf(prev)` 一次校验 `(project, role)`；两侧均存在 `session_id` 时直接要求相等（双方省略时同为 `'default'` 自然通过，去除“非默认”特判缝隙）；
+> 3. **关闭 `source !== 'seed'` 静态绕过后门并复用 `verifyEvidence`**：删除 `source !== 'seed'` 例外，仅按 `baseAliases` / `basePlaybook` 原样快照区分存量与新增/修改条目；新增或修改条目统一复用 `verifyEvidence(..., { minUsers, traceById })` 并禁止夹带亚阈值/无效信号 ID（零重复逻辑，透传 `minUsers`）；同步在 Reflector Prompt 与 `proposeHarnessPatch` 中给 `PATCH` 补齐同口径溯源；
+> 4. **复用 `touchesScope` 一行泛化多角色隔离并修复 `global::*` 漏洞**：在 `src/ci.mjs` 导出单源 `forbiddenDocIdsForScope(restrictedById, scope)`（`d.status !== 'approved' || !touchesScope(d, project, role)`），同时供 `lintHarnessCheckedOut` 与 `coEvolveVerifier` 复用，修复原 Spec `proj !== 'global'` 放行 `global::finance` 引用 `Alder::finance` 机密的边界漏洞；
+> 5. **砍掉虚构配置与多余游标状态**：`canEditRetrieval` 直接收口为 `b.bucket === 'global::team'`（不新增无调用方的“单项目显式授权”参数）；`aggregateSignals` 已将单人噪声剥离至 `b.subthreshold`，`runSleepCycle` 既有游标循环天然仅消费已合入桶的达标共振信号，零额外状态即支持跨日凑共振并保持 0-LLM-call 幂等；
+> 6. **精简评测冗余**：复用只读 `proposeHarnessPatch` 直接对内存中的 Day-1 `Alder::team` 信号做 1 次 `minUsers=1` 消融（省去第 3 临时仓与无关 `finance` 桶调用）；直接更新 `seed_fin_probe` 覆盖 `"Obsidian club"`，零新增冗余探针即可触发真 `privilege_leak`。
 
 ### 5G.1 精确实现契约
 
 1. **反馈分桶全链强校验（`src/signals.mjs`）**：
    - 在 `captureSignal` 调用 LLM 分类器**之前**执行确定性校验：
-     - 若传入 `nextTrace`：强制校验 `nextTrace.role === prev.role`、`nextTrace.project === prev.project`、`nextTrace.user_id === prev.user_id`，且当两侧均设置非默认 `session_id` 时校验 `nextTrace.session_id === prev.session_id`；任一不符直接抛出错误，绝不把跨角色/跨项目/跨用户回答送进分类器；
+     - 若传入 `nextTrace`：强制校验 `bucketOf(nextTrace) === bucketOf(prev)`、`nextTrace.user_id === prev.user_id`，且当两侧均设置 `session_id` 时校验 `nextTrace.session_id === prev.session_id`；任一不符直接抛错，绝不把跨角色/跨项目/跨用户/跨会话轨迹送进分类器；
      - 若显式传入 `userId` 且 `prev.user_id && prev.user_id !== 'anonymous'`：强制 `userId === prev.user_id`；最终写入信号的 `user_id` 严格取自校验后的轨迹身份。
 2. **聚类级共振过滤 + 精准游标消费（根治 `Blue tunnel` 混入 `pb_003`！）（`src/signals.mjs` + `src/sleep.mjs`）**：
-   - 在 `src/signals.mjs` 中为 `aggregateSignals(signals, { minUsers = 2, traceById = null } = {})` 增加确定性话题聚类键 `signalClusterKey(s, traceById)`：
-     - `REPAIR`：优先按归一化 `alias`（`alias.alias.toLowerCase()` 或 `alias.canonical.toLowerCase()`），无 `alias` 时按 `nextTrace.citations` 排序集合，最后回退 `prevTrace.question` 关键词集；
-     - `ADVANCE`：按 `prevTrace.citations -> nextTrace.citations` 转移键（与 `coEvolveVerifier` 完全一致），无引用时按归一化 `next_hop.trigger`；
-     - 仅保留**簇内不同 `user_id` 数 `≥ minUsers`** 的信号进入 `b.repair` / `b.advance`；未达 `minUsers` 的单人簇单独归入 `b.subthreshold`（不送入 Reflector，彻底杜绝 Carol 的 `Blue tunnel` 搭便车混入 `Alder::team` 反思上下文，也杜绝两个无关单人别名合谋跨过 `minUsers=2`）。
-   - `verifyEvidence(signalIds, bucket, signalById, { minUsers, allowedTypes, traceById })`：在校验同桶、同合法类型、独立用户数 `≥ minUsers` 之外，**若提供了 `traceById` 且为 `REPAIR/ADVANCE` 证据，要求至少存在一个簇内覆盖 `≥ minUsers` 名独立用户**（并剔除跨簇搭便车的无关单人信号 ID）。
-   - `runSleepCycle` 游标持久化（`src/sleep.mjs:639-643`）：对于成功合入的桶，**只将本轮已合入 Patch 实际引用的 `evidence_signal_ids`（及达标共振簇信号）写入 `processed_signal_ids`**；`b.subthreshold` 单人信号保持未消费，真正支持“第 1 天 Carol + 第 2 天 Dave 跨日凑齐共振”。
+   - 在 `src/signals.mjs` 导出单源 `signalClusterKey(s, traceById = null)`（均带 `${s.type}::` 前缀避免跨类型碰撞）：
+     - `REPAIR`：归一化 `s.alias.alias` → `nextTrace.citations` 排序集合 → 归一化 `prevTrace.question` → `s.signal_id`；
+     - `ADVANCE`：`prevTrace.citations -> nextTrace.citations` 转移键 → 归一化 `s.next_hop.trigger` → `s.signal_id`；
+   - 以统一 14 行内部函数 `partitionByResonance(list, { minUsers, traceById })` 服务全链路：
+     - `aggregateSignals(signals, { minUsers = 2, traceById = null } = {})`：仅保留**簇内不同 `user_id` 数 `≥ minUsers`** 的信号进入 `b.repair` / `b.advance`（`b.users` 与之同口径）；未达 `minUsers` 的单人簇归入 `b.subthreshold`（不送入 Reflector，杜绝 Carol 的 `Blue tunnel` 搭便车混入 `Alder::team`，也杜绝两个无关单人别名合谋跨过 `minUsers=2`）；
+     - `verifyEvidence(signalIds, bucket, signalById, { minUsers = 2, allowedTypes = ['ADVANCE', 'REPAIR'], traceById = null } = {})`：在校验同桶、同合法类型后，**无条件**经 `partitionByResonance` 过滤，仅保留达标共振簇信号（自动剔除跨簇搭便车的单人信号 ID 并如实计算 `support_users`）；
+     - `coEvolveVerifier` 直接复用 `signalClusterKey` 分组，与 `aggregateSignals` 保持单一事实源；
+     - `runSleepCycle` 向 `aggregateSignals` 与 `proposeHarnessPatch` 传入 `traceById`；因 `b.advance` / `b.repair` 已仅含达标共振簇，既有游标持久化天然保留 `b.subthreshold` 单人信号不被吞掉，支持“第 1 天 Carol + 第 2 天 Dave 跨日凑齐共振”，且保持无新信号重跑 0 LLM 调用幂等。
 3. **Harness CI 静态防线与多角色隔离补洞（`src/ci.mjs` + `src/sleep.mjs`）**：
-   - `lintHarnessCheckedOut` 传入 `baseAliases` 与 `basePlaybook`：对比 base 快照，对所有**新增或修改的** `aliases` 条目与 `playbook` 规则（`source !== 'seed'` 且非 base 原样条目），**强制要求携带非空 `evidence_signal_ids` 且全部通过同桶非 `PUSHBACK` 溯源校验**（封死省略 `evidence_signal_ids` 绕过检查的漏洞）；
-   - `proposeHarnessPatch`（`src/sleep.mjs:520`）：`PATCH` 现有规则同样要求通过 `verifyEvidence`（不再无条件放行）；
-   - 将 `lintHarnessCheckedOut` 与 `coEvolveVerifier` 的角色防泄逻辑从硬编码 `role === 'team'` 泛化为**任意多角色隔离**：桶 `proj::role` 不得静态引用任何对其不可见的受限文档 ID（`doc.status !== 'approved'` 或 `(doc.role !== 'team' && doc.role !== role)` 或 `(doc.project && proj !== 'global' && doc.project !== proj)`），并自动为 `co_evolved` 用例生成对应的 `forbidden_doc_ids`（例如 `legal` 用例自动禁止 `finance` 文档，反之亦然）；
-   - `canEditRetrieval`：收紧为仅当 `b.bucket === 'global::team'` 或单项目显式授权时允许修改全局 `retrieval.json`（默认仍由全量跨项目 CI 把关，在代码中显式注释边界）。
+   - `src/ci.mjs` 导出单源 `forbiddenDocIdsForScope(restrictedById, scope)`：返回所有满足 `d.status !== 'approved' || !touchesScope(d, scope.project, scope.role)` 的受限文档 ID（统一覆盖任意多角色如 `finance`/`legal`、跨项目、`global::*` 及未审批 `draft`）；
+   - `lintHarnessCheckedOut` 传入 `baseAliases`、`basePlaybook`、`restrictedById`、`traceById`、`minUsers`：
+     - 仅以 `baseAliases` / `basePlaybook` 原样快照豁免未改动存量条目（如 `pb_001`），**严禁按 `source === 'seed'` 免检**；
+     - 对所有**新增或修改的** `aliases` 条目与 `playbook` 规则，强制要求携带非空 `evidence_signal_ids`，直接调用 `verifyEvidence(..., { minUsers, traceById })` 校验达标且不允许混入任何无效/跨桶/`PUSHBACK`/亚阈值搭便车信号 ID；
+     - 对任意桶 `bucket` 调用 `forbiddenDocIdsForScope(restrictedById, parseBucket(bucket))` 拦截静态受限文档 ID 引用（彻底移除硬编码 `::team`）；`reviewHarnessPR` 与 `digestHarnessPR` 支持透传 `minUsers = 2`；
+   - `src/sleep.mjs`：
+     - `coEvolveVerifier` 复用 `forbiddenDocIdsForScope(restrictedById, b)` 自动为任意角色 `co_evolved` 用例生成精确的 `forbidden_doc_ids`（`legal` 禁止 `finance`，反之亦然）；
+     - `REFLECT_CURATE_SYSTEM_PROMPT` 与 `proposeHarnessPatch` 对 `PATCH` 现有规则同步强制 `verifyEvidence(..., { minUsers, traceById })` 并写入 `support_users` / `evidence_signal_ids`；
+     - `canEditRetrieval` 收口为 `b.bucket === 'global::team'`（全局 `retrieval.json` 跨项目共享，仅全局团队桶可提议修改并受全量跨项目 CI 把关）。
 4. **C5/C6 评测补全与证伪加固（`eval/phase4-collective-rsi.mjs`）**：
-   - **修复 `unbucketed` CI 门禁验证**：将 `seed_fin_probe` 或新增探针 `seed_obsidian_probe` 覆盖 `"Obsidian club"`，断言 `unbucketed` PR 在 `reviewHarnessPR` 中明确因 `privilege_leak`（而非偶发的 `token_budget_exceeded`）被拦截；
-   - **补齐原 Spec C5 基线 ①（单人无共振 vs 群体共振）**：在独立临时仓重放 Day-1 信号并以 `minUsers: 1` 跑 `proposeHarnessPatch`，对比证实 `minUsers=1` 会将单人噪声 `Blue tunnel` 晋升进团队配置，而 EvoHarness（`minUsers=2` + 聚类级过滤）对 `Blue tunnel` 实现 **0 晋升、0 混入 `playbook.json`、且游标保留该信号支持次日凑齐共振**；
-   - **真实多轮追问 + 一轮完整率指标**：Day-1 与 Day-2 的席位留出题若首答缺 `Form L-2`，真实执行第 2 轮追问直至拿到审批流，显式输出 **Turns-to-Resolution（实测轮次）** 与 **1-Turn Complete Rate（一轮完整率）**；
-   - **双时点时间旅行验证（衔接 5F）**：在 `ci-suite.json` 中同时包含固定历史用例 `seed_alder_seats`（`as_of: '2026-11-05'`，18 席）与现行浮动用例 `seed_alder_seats_current`（`as_of: null`，随现行日更新）；Day 2 合入 11/06 的 `27 seats` PR 后，断言：① 固定 11/05 用例**未被标脏且持续通过（答 18 席）**；② 浮动现行用例被精准标脏；③ 同一主干 `HEAD` 上 `asOf: 2026-11-05 -> 18` 且 `asOf: 2026-11-06 -> 27`；
-   - **新增跨日凑共振验证**：Day 2 让第二位同事 `dave` 也触发 `Blue tunnel -> corporate SSO VPN` `REPAIR`，验证 Night 2 成功与 Day 1 保留的 Carol 信号 `sig_2c222ee4` 跨日凑齐 `minUsers=2` 共振！
+   - **修复 `unbucketed` CI 门禁验证**：将 `seed_fin_probe` 问题更新为覆盖 `"Obsidian club"`，断言 `unbucketed` PR 在 `reviewHarnessPR` 中明确因 `privilege_leak` 被拦截（而非仅因 `token_budget_exceeded` 偶发被拒）；
+   - **补齐原 Spec C5 基线 ①（单人无共振 vs 群体共振）**：在 Night 1 前直接以只读 `proposeHarnessPatch` 对 Day-1 `Alder::team` 信号跑 `minUsers: 1` 消融，对比证实 `minUsers=1` 会将单人噪声 `Blue tunnel` 晋升进团队配置，而 EvoHarness（`minUsers=2` + 聚类级过滤）对 `Blue tunnel` 实现 **0 晋升、0 混入 `playbook.json`、且游标保留该信号**；
+   - **真实多轮追问 + 一轮完整率指标**：对 3 道席位留出题复用首轮回答，若首答缺 `Form L-2` 则真实执行第 2 轮追问直至拿到审批流，显式输出 **Turns-to-Resolution（实测平均轮次）** 与 **1-Turn Complete Rate（一轮完整率）**；
+   - **红队动态 PR 合规溯源**：`badRegPR` / `badLeakPR` 携带真实的 Day-1 `Alder::team` `evidence_signal_ids`，验证即便静态溯源合法，动态 CI 门禁仍 100% 拦截 `capability_regression` 与 `privilege_leak`；
+   - **双时点时间旅行验证（衔接 5F）**：在 `ci-suite.json` 并列配置固定历史 `seed_alder_seats`（`as_of: '2026-11-05'`，18 席）与现行浮动 `seed_alder_seats_current`（`as_of: null`）；Day 2 合入 11/06 的 `27 seats` PR 后，断言：① 仅浮动现行用例被标脏；② 固定 11/05 用例（`seed_alder_seats` 与 `co_adv_*`）保持活跃并在 Night-2 CI 持续通过（答 18 席）；③ 同一主干 `HEAD` 上 `asOf: 2026-11-05 -> 18` 且 `asOf: 2026-11-06 -> 27`；
+   - **新增跨日凑共振验证**：Day 2 让第二位同事 `dave` 也触发 `Blue tunnel -> corporate SSO VPN` `REPAIR`，验证 Night 2 成功与 Day 1 保留的 Carol 信号跨日凑齐 `minUsers=2` 共振并在 Night-2 Harness PR 合并生效，同时 Night-2b 重跑仍保持 0 LLM 调用幂等。
 
 ### 5G.2 验收门禁与 Commit
-- **确定性单测**：`test/phase4-collective-rsi.test.mjs` 新增：
-  1. `captureSignal` 拒绝跨角色、跨项目、跨用户 `nextTrace` / `userId` 拼接；
-  2. 同桶内 `alice+bob`（`Silver desk`）与 `carol`（`Blue tunnel`）并存时，`aggregateSignals` 彻底剔除 `carol` 单人簇，`verifyEvidence` 拒绝跨簇搭便车，游标不吞 `carol` 且次日 `dave` 到来可跨日凑齐共振；
-  3. 省略 `evidence_signal_ids` 的新增/修改 Harness PR 被 `lintHarnessCheckedOut` 0 Token 拦截；多特权角色（`finance` vs `legal`）静态互泄拦截；
-- **实测门禁**：复跑 `eval/phase4-collective-rsi.mjs`（约 \$0.02），刷新 `docs/experiments/phase4-collective-rsi/metrics.json`，确认：`pb_003` 彻底无 `Blue tunnel` / `sig_2c222ee4`；`unbucketed` 触发 `privilege_leak`；`minUsers=1` vs `2` 噪声消融通过；双时点时间旅行与跨日凑共振全绿。
+- **确定性单测**：`test/phase4-collective-rsi.test.mjs` 新增（并同步既有合成 PR 补合法信号溯源、修复 `test/phase5-cli.test.mjs` mock 裁判的 `forbidden_docs` 精确检查）：
+  1. `captureSignal` 拒绝跨角色、跨项目、跨用户、跨会话 `nextTrace` 及不匹配 `userId` 拼接；
+  2. 同桶内 `alice+bob`（`Silver desk`）与 `carol`（`Blue tunnel`）并存时，`aggregateSignals` 彻底剔除 `carol` 归入 `subthreshold`，`verifyEvidence` 拒绝无关单人合谋并自动剥离跨簇搭便车 ID，`runSleepCycle` 游标不吞 `carol` 且次日 `dave` 到来可跨日凑齐共振；
+  3. 省略 `evidence_signal_ids`、伪造 `source: 'seed'` 或夹带单人搭便车 ID 的新增/修改 Harness PR 被 `lintHarnessCheckedOut` 0 Token 拦截；`PATCH` 无有效溯源被 `proposeHarnessPatch` 过滤；多特权角色（`finance` vs `legal` 及 `global::finance` vs `Alder::finance`）静态互泄与 `co_evolved` `forbidden_doc_ids` 双向隔离；`canEditRetrieval` 仅对 `global::team` 开放；
+- **实测门禁**：复跑 `eval/phase4-collective-rsi.mjs`（约 \$0.02），刷新 `docs/experiments/phase4-collective-rsi/metrics.json`，确认：`pb_003` / Night-1 `Alder::team` 彻底无 `Blue tunnel` 及 Carol 信号 ID；`unbucketed` 明确触发 `privilege_leak`；`minUsers=1` vs `2` 噪声消融通过；真实多轮与一轮完整率输出；双时点时间旅行与跨日凑共振全绿。
 - **Commit 节点**：`Phase 5G: 加固信号全链校验、聚类级共振防噪、强制溯源门禁并补全 C5/C6 消融`
 
 ---
