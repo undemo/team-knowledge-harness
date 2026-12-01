@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { initWorkspace } from '../src/store.mjs';
-import { ask, expandQuery, parseJson, readAndAnswer, searchDocs } from '../src/awake.mjs';
+import { ask, createDocIndex, expandQuery, parseJson, readAndAnswer, searchDocs } from '../src/awake.mjs';
 
 const doc = (overrides) => ({
   id: 'doc-1',
@@ -325,5 +325,249 @@ describe('Phase 2 — Awake Engine (FTS5, Progressive Page-In, Four-State Routin
     assert.equal(parsed.state, 'RESOLVED');
     assert.equal(parsed.answer, 'Line 1\nLine 2\nLine 3 [doc-1]');
     assert.throws(() => parseJson('{broken json'));
+  });
+
+  it('compacts unselected long docs when compact_pass2 is enabled while keeping short, paged, and freshly rewritten docs', async () => {
+    const longA = `Intro A. ${'a'.repeat(2500)} TAIL_A_27_SEATS.`;
+    const longB = `UNSELECTED_PREVIEW_B. ${'b'.repeat(2500)} TAIL_B.`;
+    const shortDoc = doc({ id: 'doc-short', title: 'Short Guide', body: 'SHORT_POLICY_VISIBLE.' });
+    const rewrittenLong = `FRESH_REWRITE_INTRO. ${'r'.repeat(2600)} TAIL_REWRITTEN.`;
+
+    const llm = mockComplete([
+      { action: 'page_in', doc_ids: ['doc-a'] },
+      { action: 'rewrite_search', query: 'fresh rewrite policy' },
+      { action: 'answer', state: 'RESOLVED', answer: 'Combined [doc-a] and [doc-fresh].', citations: ['doc-a', 'doc-fresh'] },
+    ]);
+
+    const res = await readAndAnswer({
+      question: 'What is the full policy?',
+      docs: [
+        doc({ id: 'doc-a', title: 'Policy A', body: longA }),
+        doc({ id: 'doc-b', title: 'Policy B', body: longB }),
+        shortDoc,
+      ],
+      retrieval: { snippet_chars: 2400, preview_chars: 800, page_in_max_docs: 2, page_in_triggers: [], compact_pass2: true },
+      searchMore: () => [doc({ id: 'doc-fresh', title: 'Fresh Policy', body: rewrittenLong })],
+      complete: llm.complete,
+    });
+
+    assert.equal(res.state, 'RESOLVED');
+    assert.equal(res.calls, 3);
+    // Pass 2: doc-a full, doc-short full, doc-b compacted to 1 line
+    assert.match(llm.calls[1].userPrompt, /TAIL_A_27_SEATS/);
+    assert.match(llm.calls[1].userPrompt, /SHORT_POLICY_VISIBLE/);
+    assert.match(llm.calls[1].userPrompt, /\[doc-b\] Policy B[^\n]*\(not expanded; skipped in pass 2\)/);
+    assert.doesNotMatch(llm.calls[1].userPrompt, /UNSELECTED_PREVIEW_B/);
+    // Pass 3: freshly rewritten long doc rendered at snippet_chars (not compacted), doc-b stays compacted
+    assert.match(llm.calls[2].userPrompt, /\[doc-fresh\] Fresh Policy[^\n]*\(truncated: 2400\//);
+    assert.match(llm.calls[2].userPrompt, /FRESH_REWRITE_INTRO/);
+    assert.match(llm.calls[2].userPrompt, /\[doc-b\] Policy B[^\n]*\(not expanded; skipped in pass 2\)/);
+  });
+
+  it('extracts query-focused passages for mid/single-line matches, falls back cleanly, and scans deep-tail risk triggers', async () => {
+    const deepMatchDoc = doc({
+      id: 'doc-deep',
+      title: 'Model Catalog PR',
+      body:
+        `${'Unrelated preamble about infrastructure setup and metrics. '.repeat(22)}` +
+        `The OpenAI compat shim maps capability names and exposes an advisory compatibility_score on a 0-100 scale in the expanded docstring. ` +
+        `${'More routine validation notes. '.repeat(65)}` +
+        `FINAL SIGN-OFF: approved for GA release.`,
+    });
+    const noMatchDoc = doc({
+      id: 'doc-nomatch',
+      title: 'Unrelated Log',
+      body: `HEAD_FALLBACK_MARKER. ${'z'.repeat(2600)}`,
+    });
+
+    const llm = mockComplete([
+      { action: 'answer', state: 'RESOLVED', answer: 'Documented in docstring [doc-deep].', citations: ['doc-deep'] },
+    ]);
+
+    await readAndAnswer({
+      question: 'Where is the advisory 0-100 compatibility_score documented for capability names?',
+      docs: [deepMatchDoc, noMatchDoc],
+      retrieval: {
+        snippet_chars: 2400,
+        preview_chars: 600,
+        page_in_max_docs: 2,
+        page_in_triggers: ['sign-off', 'approval'],
+        preview_mode: 'query_passage',
+      },
+      complete: llm.complete,
+    });
+
+    assert.match(llm.calls[0].userPrompt, /\[doc-deep\] Model Catalog PR[^\n]*\(truncated: \d+\/\d+ chars \(excerpt around match\) \| risk: sign-off\)/);
+    assert.match(llm.calls[0].userPrompt, /compatibility_score/);
+    assert.match(llm.calls[0].userPrompt, /\[doc-nomatch\] Unrelated Log[^\n]*\(truncated: 600\/\d+ chars\)/);
+    assert.match(llm.calls[0].userPrompt, /HEAD_FALLBACK_MARKER/);
+  });
+
+  it('decouples page_in and rewrite_search with a 3-call cap and enforces tightened CONFLICT/GAP prompts', async () => {
+    const long1 = `Intro 1. ${'x'.repeat(2500)} NOTHING_HERE.`;
+    const long2 = `Intro 2. ${'y'.repeat(2600)} TAIL_TARGET: 42 days.`;
+
+    // Path A: page_in -> rewrite_search -> answer (and verify Pass 3 closes both actions)
+    const llmA = mockComplete([
+      { action: 'page_in', doc_ids: ['doc-1'] },
+      { action: 'rewrite_search', query: 'target duration' },
+      { action: 'answer', state: 'RESOLVED', answer: 'Found [doc-short].', citations: ['doc-short'] },
+    ]);
+    const resA = await readAndAnswer({
+      question: 'What is the target duration?',
+      docs: [doc({ id: 'doc-1', body: long1 })],
+      searchMore: () => [doc({ id: 'doc-short', body: 'Target duration is 14 days.' })],
+      complete: llmA.complete,
+    });
+    assert.equal(resA.calls, 3);
+    assert.deepEqual(resA.page_in_doc_ids, ['doc-1']);
+    assert.equal(resA.rewrite_query, 'target duration');
+    assert.match(llmA.calls[0].systemPrompt, /Only set state to "CONFLICT"/);
+    assert.match(llmA.calls[0].systemPrompt, /do NOT cite unrelated records \[id\] inside "answer"/);
+    assert.doesNotMatch(llmA.calls[1].systemPrompt, /"action":"page_in"/);
+    assert.match(llmA.calls[1].systemPrompt, /"action":"rewrite_search"/);
+    assert.doesNotMatch(llmA.calls[2].systemPrompt, /"action":"page_in"|"action":"rewrite_search"/);
+
+    // Path B: rewrite_search pulls long doc -> page_in reads tail past snippet_chars -> RESOLVED
+    const llmB = mockComplete([
+      { action: 'rewrite_search', query: 'tail target' },
+      { action: 'page_in', doc_ids: ['doc-2'] },
+      { action: 'answer', state: 'RESOLVED', answer: '42 days [doc-2].', citations: ['doc-2'] },
+    ]);
+    const resB = await readAndAnswer({
+      question: 'What is the tail target?',
+      docs: [doc({ id: 'doc-init', body: 'Irrelevant short note.' })],
+      searchMore: () => [doc({ id: 'doc-2', body: long2 })],
+      complete: llmB.complete,
+    });
+    assert.equal(resB.calls, 3);
+    assert.deepEqual(resB.page_in_doc_ids, ['doc-2']);
+    assert.match(llmB.calls[2].userPrompt, /TAIL_TARGET: 42 days/);
+
+    // Path C: disallowed action stops immediately without wasting an extra LLM call
+    const llmC = mockComplete([{ action: 'rewrite_search', query: 'should stop' }]);
+    const resC = await readAndAnswer({
+      question: 'No searchMore available',
+      docs: [doc({ id: 'doc-short', body: 'Short.' })],
+      complete: llmC.complete,
+    });
+    assert.equal(resC.calls, 1);
+  });
+
+  it('strips dangling doc citations from GAP answers while keeping non-doc brackets and line breaks', async () => {
+    const hashId = 'dsid_005f7a937cad4b3cbb30d9d93199e22a';
+    const hashTypo = 'dsid_005f7a937cad4b3cbb30d9d93199e22';
+    const llm = mockComplete([{
+      action: 'answer',
+      state: 'GAP',
+      answer: `No standing desk cap found (status: [TBD]).\nOnly meal cap [alder-cap-a][alder-cap-b] and catalog [${hashTypo}] exist.`,
+      citations: ['alder-cap-a', hashId],
+      missing_premise: 'Standing desk cap',
+      followup: 'Ask IT ops',
+    }]);
+
+    const res = await readAndAnswer({
+      question: 'Standing desk cap?',
+      docs: [
+        doc({ id: 'alder-cap-a', body: 'Meal cap $500.' }),
+        doc({ id: 'alder-cap-b', body: 'Meal cap $800.' }),
+        doc({ id: hashId, body: 'Catalog doc.' }),
+      ],
+      complete: llm.complete,
+    });
+
+    assert.equal(res.state, 'GAP');
+    assert.deepEqual(res.citations, []);
+    assert.equal(res.answer, 'No standing desk cap found (status: [TBD]).\nOnly meal cap and catalog exist.');
+  });
+
+  it('continues CLARIFY across turns on bare/prefixed project replies while isolating roles and new questions', async () => {
+    store.writeDoc(doc({ id: 'base-vpn', body: 'All employees connect via corporate SSO VPN.' }));
+    store.writeDoc(doc({ id: 'alder-seats', project: 'Alder', rule_key: 'seats', body: 'Alder partner launch threshold is 27 seats.' }));
+    store.writeDoc(doc({ id: 'birch-seats', project: 'Birch', rule_key: 'seats', body: 'Birch partner launch threshold is 42 seats.' }));
+    store.writeDoc(doc({ id: 'alder-fin', project: 'Alder', role: 'finance', body: 'Confidential finance override 71 seats.' }));
+    store.commit('Seed multi-turn clarify corpus');
+
+    const q = 'What is the partner launch seat threshold?';
+    const t1 = await ask(store, { question: q, project: null, role: 'team', asOf: '2026-11-05', userId: 'alice', sessionId: 's1', complete: mockComplete([]).complete });
+    assert.equal(t1.state, 'CLARIFY');
+    assert.deepEqual(t1.candidates, ['Alder', 'Birch']);
+
+    // Different role must NOT resume team's pending CLARIFY
+    const finLlm = mockComplete([{ action: 'answer', state: 'GAP', answer: 'Unclear query.', citations: [] }]);
+    const crossRole = await ask(store, { question: 'Alder', project: null, role: 'finance', asOf: '2026-11-05', userId: 'alice', sessionId: 's1', complete: finLlm.complete });
+    assert.equal(crossRole.project, null);
+    assert.equal(crossRole.clarified_from, undefined);
+
+    // Turn 2 on same (userId, sessionId, role) with bare "Alder" binds project & replays original question
+    const llmAlder = mockComplete([{ action: 'answer', state: 'RESOLVED', answer: '27 seats [alder-seats].', citations: ['alder-seats'] }]);
+    const t2 = await ask(store, { question: 'alder.', project: null, role: 'team', asOf: '2026-11-05', userId: 'alice', sessionId: 's1', complete: llmAlder.complete });
+    assert.equal(t2.state, 'RESOLVED');
+    assert.equal(t2.project, 'Alder');
+    assert.equal(t2.question, q);
+    assert.equal(t2.clarified_from, t1.trace_id);
+    assert.ok(!t2.mounted_doc_ids.includes('alder-fin'));
+    assert.match(llmAlder.calls[0].userPrompt, new RegExp(`Question: ${q.replace('?', '\\?')}`));
+
+    // Turn 3 sending "Alder" again must NOT re-trigger clarify now that latest trace is RESOLVED
+    const llmT3 = mockComplete([{ action: 'answer', state: 'GAP', answer: 'Need a question.', citations: [] }]);
+    const t3 = await ask(store, { question: 'Alder', project: null, role: 'team', asOf: '2026-11-05', userId: 'alice', sessionId: 's1', complete: llmT3.complete });
+    assert.equal(t3.clarified_from, undefined);
+
+    // Chinese choice prefix works, while a new full question mentioning a project name is NOT hijacked
+    const tZh1 = await ask(store, { question: q, project: null, role: 'team', asOf: '2026-11-05', userId: 'bob', sessionId: 's2', complete: mockComplete([]).complete });
+    const llmBirch = mockComplete([{ action: 'answer', state: 'RESOLVED', answer: '42 seats [birch-seats].', citations: ['birch-seats'] }]);
+    const tZh2 = await ask(store, { question: '选 Birch', project: null, role: 'team', asOf: '2026-11-05', userId: 'bob', sessionId: 's2', complete: llmBirch.complete });
+    assert.equal(tZh2.project, 'Birch');
+    assert.equal(tZh2.clarified_from, tZh1.trace_id);
+
+    await ask(store, { question: q, project: null, role: 'team', asOf: '2026-11-05', userId: 'bob', sessionId: 's3', complete: mockComplete([]).complete });
+    const llmNewQ = mockComplete([{ action: 'answer', state: 'RESOLVED', answer: 'Use VPN [base-vpn].', citations: ['base-vpn'] }]);
+    const newQ = await ask(store, { question: 'How do employees connect to VPN in Alder?', project: null, role: 'team', asOf: '2026-11-05', userId: 'bob', sessionId: 's3', complete: llmNewQ.complete });
+    assert.equal(newQ.clarified_from, undefined);
+    assert.equal(newQ.question, 'How do employees connect to VPN in Alder?');
+  });
+
+  it('reuses createDocIndex across queries and supports async custom retriever with rewrite_search on empty workspaces', async () => {
+    const emptyIdx = createDocIndex([]);
+    assert.deepEqual(emptyIdx.search('anything'), []);
+    emptyIdx.close();
+
+    const idx = createDocIndex([
+      doc({ id: 'd-coop', body: 'Regional cooperatives get Net-14 terms.' }),
+      doc({ id: 'd-vpn', body: 'Use corporate SSO VPN.' }),
+    ]);
+    try {
+      assert.deepEqual(idx.search('Silver desk', { aliases: [{ alias: 'Silver desk', canonical: 'regional cooperatives' }] }).map((d) => d.id), ['d-coop']);
+      assert.deepEqual(idx.search('VPN').map((d) => d.id), ['d-vpn']);
+    } finally {
+      idx.close();
+    }
+
+    const queries = [];
+    const customRetriever = async (query, ctx) => {
+      queries.push({ query, limit: ctx.limit });
+      return query.includes('alternate')
+        ? [doc({ id: 'ext-2', body: 'Alternate external answer is 99.' })]
+        : [doc({ id: 'ext-1', body: 'External unrelated stub.' })];
+    };
+    const llm = mockComplete([
+      { action: 'rewrite_search', query: 'alternate keyword' },
+      { action: 'answer', state: 'RESOLVED', answer: 'Answer is 99 [ext-2].', citations: ['ext-2'] },
+    ]);
+
+    // store has zero kb/ docs yet custom retriever still enables rewrite_search
+    const res = await ask(store, {
+      question: 'External question?',
+      project: 'External',
+      asOf: '2026-11-05',
+      retriever: customRetriever,
+      complete: llm.complete,
+    });
+    assert.equal(res.state, 'RESOLVED');
+    assert.deepEqual(res.citations, ['ext-2']);
+    assert.equal(queries.length, 2);
+    assert.equal(queries[0].query, 'External question?');
+    assert.equal(queries[1].query, 'alternate keyword');
   });
 });
