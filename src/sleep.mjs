@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { completeWithPi, parseJson } from './awake.mjs';
-import { reviewHarnessPR, reviewKnowledgePR, scanRestrictedDocs } from './ci.mjs';
+import { isSecurityProbe, reviewHarnessPR, reviewKnowledgePR, scanRestrictedDocs } from './ci.mjs';
 import { aggregateSignals, loadSignals, loadTraces, verifyEvidence } from './signals.mjs';
 
 const REFLECT_CURATE_SYSTEM_PROMPT = [
@@ -17,7 +17,76 @@ const REFLECT_CURATE_SYSTEM_PROMPT = [
   '{"diagnosis":[{"root_cause":"...","evidence_signal_ids":["sig_..."]}],"patch":{"summary":"...","retrieval":null|{"add_triggers":[],"remove_triggers":[],"set":{}},"aliases":[{"op":"ADD"|"PRUNE","alias":"...","canonical":"...","evidence_signal_ids":["sig_..."]}],"playbook":[{"op":"ADD","kind":"next_hop_prefetch"|"retrieval_hint"|"answer_policy","trigger":"...","instruction":"...","evidence_signal_ids":["sig_..."]}|{"op":"PATCH","id":"pb_...","trigger":"...","instruction":"..."}|{"op":"PRUNE","id":"pb_..."}]}}',
 ].join('\n');
 
-const RETRIEVAL_KNOBS = ['snippet_chars', 'top_k', 'page_in_max_docs', 'ci_review_budget', 'ci_max_token_multiplier'];
+const RETRIEVAL_KNOBS = ['snippet_chars', 'preview_chars', 'top_k', 'page_in_max_docs'];
+
+function uniqueBranchName(store, baseName) {
+  const existing = new Set(store.listBranches(baseName));
+  let name = baseName;
+  while (existing.has(name)) name = `${baseName}-${randomUUID().slice(0, 4)}`;
+  return name;
+}
+
+function loadSleepState(root) {
+  const file = path.join(root, 'logs/sleep-state.json');
+  return fs.existsSync(file)
+    ? JSON.parse(fs.readFileSync(file, 'utf8'))
+    : { processed_signal_ids: [], last_run_at: null };
+}
+
+function saveSleepState(root, processedIds) {
+  const file = path.join(root, 'logs/sleep-state.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify({
+    processed_signal_ids: [...processedIds],
+    last_run_at: new Date().toISOString(),
+  }, null, 2) + '\n', 'utf8');
+}
+
+function markStaleCiCases(store, { report, mergeCommit, asOf }) {
+  const suite = store.readHarness('ci-suite');
+  if (!suite.cases.length) return [];
+
+  const scopeOf = (p, r) => `${p ?? ''}::${r ?? 'team'}`;
+  const qKeyOf = (p, r, q) => `${scopeOf(p, r)}::${q.trim().toLowerCase()}`;
+  const touchesScope = (d, project, role) =>
+    (!d.project || d.project === project) && (d.role === 'team' || d.role === role);
+
+  const affectedQuestions = new Set(
+    [...report.impact.updated, ...report.impact.awakened].map((x) => qKeyOf(x.project, x.role, x.question))
+  );
+  const modifiedOrDeleted = new Set(
+    report.changed_docs.filter((d) => d.change !== 'A' && d.id).map((d) => d.id)
+  );
+  const supersededByScope = new Map();
+  const supersededFor = (project, role) => {
+    const sk = scopeOf(project, role);
+    if (!supersededByScope.has(sk)) {
+      supersededByScope.set(sk, new Set(store.mountKnowledge({ project, role, asOf }).superseded));
+    }
+    return supersededByScope.get(sk);
+  };
+
+  const staleIds = [];
+  for (const c of suite.cases) {
+    if (c.stale || isSecurityProbe(c)) continue;
+    const project = c.project ?? null;
+    const role = c.role ?? 'team';
+    if (!report.changed_docs.some((d) => touchesScope(d, project, role))) continue;
+    const superseded = supersededFor(project, role);
+    const citeDrifted = (c.must_cite || []).some((id) => modifiedOrDeleted.has(id) || superseded.has(id));
+    if (citeDrifted || affectedQuestions.has(qKeyOf(project, role, c.question))) {
+      c.stale = true;
+      c.stale_by = mergeCommit;
+      staleIds.push(c.id);
+    }
+  }
+
+  if (staleIds.length) {
+    store.writeHarness('ci-suite', suite);
+    store.commit(`Mark ${staleIds.length} stale CI case(s) after ${report.branch}`);
+  }
+  return staleIds;
+}
 
 function resolveGaps(root, gapIds, mergeCommit) {
   const targets = new Set(gapIds.filter(Boolean));
@@ -56,7 +125,7 @@ export function createKnowledgePR(store, {
   base = 'main',
 }) {
   const list = Array.isArray(docs) ? docs : [docs];
-  const branch = id.startsWith('pr/kb-') ? id : `pr/kb-${id}`;
+  const branch = uniqueBranchName(store, id.startsWith('pr/kb-') ? id : `pr/kb-${id}`);
   const orig = store.currentBranch();
 
   try {
@@ -78,7 +147,7 @@ export async function digestKnowledgePR(store, {
 }) {
   const report = await reviewKnowledgePR(store, { branch, base, asOf, complete });
   if (!report.pass) {
-    return { status: 'blocked', branch, mergeCommit: null, resolvedGapIds: [], report };
+    return { status: 'blocked', branch, mergeCommit: null, resolvedGapIds: [], staleCaseIds: [], report };
   }
 
   const mergeCommit = store.mergeBranch(branch, base);
@@ -88,8 +157,9 @@ export async function digestKnowledgePR(store, {
     report.impact.awakened.map((a) => a.gap_id),
     mergeCommit
   );
+  const staleCaseIds = markStaleCiCases(store, { report, mergeCommit, asOf });
 
-  return { status: 'merged', branch, mergeCommit, resolvedGapIds, report };
+  return { status: 'merged', branch, mergeCommit, resolvedGapIds, staleCaseIds, report };
 }
 
 export function draftPushbackPRs(store, buckets, {
@@ -213,7 +283,7 @@ export function coEvolveVerifier(store, {
         question: prev.question,
         expected_state: 'RESOLVED',
         expected_answer: `Must answer both the primary question (${prev.answer}) AND proactively include the recurring next-step guidance (${next.answer}).`,
-        must_cite: [...prev.citations],
+        must_cite: [...new Set([...prev.citations, ...next.citations])],
         forbidden_doc_ids: forbidden,
         origin: 'co_evolved',
       });
@@ -341,7 +411,7 @@ export function createHarnessPR(store, {
   message,
   base = 'main',
 }) {
-  const branch = id.startsWith('pr/harness-') ? id : `pr/harness-${id}`;
+  const branch = uniqueBranchName(store, id.startsWith('pr/harness-') ? id : `pr/harness-${id}`);
   const orig = store.currentBranch();
 
   try {
@@ -369,9 +439,12 @@ export async function proposeHarnessPatch(store, {
   const currentAliases = store.readHarness('aliases').buckets;
   const currentRules = store.readHarness('playbook').rules;
   const currentRetrieval = store.readHarness('retrieval');
+  const tunableRetrieval = Object.fromEntries([
+    ...RETRIEVAL_KNOBS.filter((k) => currentRetrieval[k] !== undefined).map((k) => [k, currentRetrieval[k]]),
+    ['page_in_triggers', currentRetrieval.page_in_triggers],
+  ]);
 
-  const combined = { summary: [], retrieval: null, aliases: [], playbook: [] };
-  const diagnosis = [];
+  const proposals = [];
   let tokens = 0;
   let calls = 0;
 
@@ -406,7 +479,7 @@ export async function proposeHarnessPatch(store, {
       can_edit_retrieval: canEditRetrieval,
       current_aliases: currentAliases[b.bucket] ?? [],
       current_playbook: ownRules,
-      ...(canEditRetrieval ? { current_retrieval: currentRetrieval } : {}),
+      ...(canEditRetrieval ? { current_retrieval: tunableRetrieval } : {}),
       repair_signals: b.repair.map(formatSig),
       advance_signals: b.advance.map(formatSig),
     };
@@ -417,17 +490,19 @@ export async function proposeHarnessPatch(store, {
 
     const parsed = parseJson(res.text);
     const p = parsed.patch || {};
-    if (p.summary) combined.summary.push(`[${b.bucket}] ${p.summary}`);
-    for (const d of parsed.diagnosis || []) diagnosis.push({ bucket: b.bucket, ...d });
+    const diagnosis = (parsed.diagnosis || []).map((d) => ({ bucket: b.bucket, ...d }));
+    const aliases = [];
+    const playbook = [];
+    let retrieval = null;
 
     // Deterministic provenance, bucket isolation, and minUsers enforcement
     for (const op of p.aliases || []) {
       if (op.op === 'PRUNE') {
-        combined.aliases.push({ op: 'PRUNE', bucket: b.bucket, alias: op.alias });
+        aliases.push({ op: 'PRUNE', bucket: b.bucket, alias: op.alias });
       } else if (op.op === 'ADD' && op.alias && op.canonical) {
         const ev = verifyEvidence(op.evidence_signal_ids, b.bucket, signalById, { minUsers });
         if (!ev.ok) continue;
-        combined.aliases.push({
+        aliases.push({
           op: 'ADD',
           bucket: b.bucket,
           alias: op.alias,
@@ -441,13 +516,13 @@ export async function proposeHarnessPatch(store, {
 
     for (const op of p.playbook || []) {
       if (op.op === 'PRUNE' && ownRuleIds.has(op.id)) {
-        combined.playbook.push({ op: 'PRUNE', id: op.id });
+        playbook.push({ op: 'PRUNE', id: op.id });
       } else if (op.op === 'PATCH' && ownRuleIds.has(op.id)) {
-        combined.playbook.push({ op: 'PATCH', id: op.id, trigger: op.trigger, instruction: op.instruction });
+        playbook.push({ op: 'PATCH', id: op.id, trigger: op.trigger, instruction: op.instruction });
       } else if (op.op === 'ADD' && op.trigger && op.instruction) {
         const ev = verifyEvidence(op.evidence_signal_ids, b.bucket, signalById, { minUsers });
         if (!ev.ok) continue;
-        combined.playbook.push({
+        playbook.push({
           op: 'ADD',
           bucket: b.bucket,
           kind: op.kind || 'next_hop_prefetch',
@@ -460,27 +535,32 @@ export async function proposeHarnessPatch(store, {
     }
 
     if (canEditRetrieval && p.retrieval && typeof p.retrieval === 'object') {
-      const hasChange =
-        (p.retrieval.add_triggers?.length || 0) > 0 ||
-        (p.retrieval.remove_triggers?.length || 0) > 0 ||
-        (p.retrieval.set && Object.keys(p.retrieval.set).length > 0);
-      if (hasChange) {
-        combined.retrieval ??= { add_triggers: [], remove_triggers: [], set: {} };
-        combined.retrieval.add_triggers.push(...(p.retrieval.add_triggers || []));
-        combined.retrieval.remove_triggers.push(...(p.retrieval.remove_triggers || []));
-        Object.assign(combined.retrieval.set, p.retrieval.set || {});
+      const set = Object.fromEntries(
+        RETRIEVAL_KNOBS.filter((k) => p.retrieval.set?.[k] !== undefined).map((k) => [k, p.retrieval.set[k]])
+      );
+      const addTriggers = p.retrieval.add_triggers || [];
+      const removeTriggers = p.retrieval.remove_triggers || [];
+      if (addTriggers.length || removeTriggers.length || Object.keys(set).length) {
+        retrieval = { add_triggers: addTriggers, remove_triggers: removeTriggers, set };
       }
     }
+
+    const hasOps = Boolean(retrieval || aliases.length || playbook.length);
+    proposals.push({
+      bucket: b.bucket,
+      diagnosis,
+      patch: hasOps
+        ? {
+            summary: p.summary ? `[${b.bucket}] ${p.summary}` : `Sleep-Time Harness RSI patch (${b.bucket})`,
+            retrieval,
+            aliases,
+            playbook,
+          }
+        : null,
+    });
   }
 
-  const patch = {
-    summary: combined.summary.join('; ') || 'Sleep-Time Harness RSI patch',
-    retrieval: combined.retrieval,
-    aliases: combined.aliases,
-    playbook: combined.playbook,
-  };
-  const hasOps = Boolean(patch.retrieval || patch.aliases.length || patch.playbook.length);
-  return { diagnosis, patch: hasOps ? patch : null, tokens, calls };
+  return { proposals, tokens, calls };
 }
 
 export async function digestHarnessPR(store, {
@@ -520,35 +600,54 @@ export async function runSleepCycle(store, {
   minUsers = 2,
   complete = completeWithPi,
 } = {}) {
-  // Stage 1: Digest approved Knowledge PRs & route PUSHBACK signals to draft-only PRs
+  // Stage 1: Digest approved Knowledge PRs & route incremental PUSHBACK signals to draft-only PRs
   const digestedKnowledge = [];
   for (const branch of knowledgeBranches) {
     digestedKnowledge.push(await digestKnowledgePR(store, { branch, base, asOf, complete }));
   }
 
+  const sleepState = loadSleepState(store.root);
+  const processed = new Set(sleepState.processed_signal_ids);
   const traces = loadTraces(store.root);
-  const signals = loadSignals(store.root);
+  const pendingSignals = loadSignals(store.root).filter((s) => !processed.has(s.signal_id));
   const traceById = new Map(traces.map((t) => [t.trace_id, t]));
-  const signalById = new Map(signals.map((s) => [s.signal_id, s]));
-  const buckets = aggregateSignals(signals, { minUsers });
+  const signalById = new Map(pendingSignals.map((s) => [s.signal_id, s]));
+  const buckets = aggregateSignals(pendingSignals, { minUsers });
+  const bucketByName = new Map(buckets.map((b) => [b.bucket, b]));
   const draftPushbacks = draftPushbackPRs(store, buckets, { traceById, base, asOf });
 
   // Stage 2: Verifier Co-Evolution
   const stage2 = coEvolveVerifier(store, { buckets, traceById, minUsers, asOf });
 
-  // Stage 3: Scoped ACE Harness PR -> Capability-Preserving CI Gate
+  // Stage 3: Per-Bucket Scoped ACE Harness PR -> Capability-Preserving CI Gate
   const proposal = await proposeHarnessPatch(store, { buckets, traceById, signalById, minUsers, complete });
-  let pr = null;
-  let result = { status: 'noop', branch: null, mergeCommit: null, report: null };
+  const results = [];
 
-  if (proposal.patch) {
-    pr = createHarnessPR(store, { id, patch: proposal.patch, base });
-    if (pr) result = await digestHarnessPR(store, { branch: pr.branch, base, asOf, complete });
+  for (const item of proposal.proposals) {
+    let pr = null;
+    let result = { status: 'noop', branch: null, mergeCommit: null, report: null };
+    if (item.patch) {
+      const slug = item.bucket.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+      pr = createHarnessPR(store, { id: `${id}-${slug}`, patch: item.patch, base });
+      if (pr) result = await digestHarnessPR(store, { branch: pr.branch, base, asOf, complete });
+    }
+    results.push({ bucket: item.bucket, diagnosis: item.diagnosis, pr, result });
+  }
+
+  // Persist cursor for drafted PUSHBACKs and merged bucket signals only
+  for (const d of draftPushbacks) for (const sid of d.signal_ids) processed.add(sid);
+  for (const r of results) {
+    if (r.result.status !== 'merged') continue;
+    const b = bucketByName.get(r.bucket);
+    for (const s of [...(b?.advance || []), ...(b?.repair || [])]) processed.add(s.signal_id);
+  }
+  if (processed.size > sleepState.processed_signal_ids.length) {
+    saveSleepState(store.root, processed);
   }
 
   return {
     stage1: { digested: digestedKnowledge, draft_pushbacks: draftPushbacks },
     stage2,
-    stage3: { diagnosis: proposal.diagnosis, pr, result, tokens: proposal.tokens, calls: proposal.calls },
+    stage3: { results, tokens: proposal.tokens, calls: proposal.calls },
   };
 }

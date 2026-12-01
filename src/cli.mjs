@@ -47,7 +47,7 @@ const USAGE = [
   '  init     [--dir <path>]',
   '  ingest   [--dir <path>] (--file <md> | --id <id> --body <text> [meta...]) [--pr <id>] [--message <msg>]',
   '  ask      [--dir <path>] [--project <p>] [--role <r>] [--as-of YYYY-MM-DD] [--user <u>] [--session <s>] [--no-record] <question>',
-  '  feedback [--dir <path>] [--prev <trace_id>] [--next <trace_id>] [--user <u>] <next_input>',
+  '  feedback [--dir <path>] [--prev <trace_id>] [--next <trace_id>] [--user <u>] [--session <s>] <next_input>',
   '  sleep    [--dir <path>] [--id <id>] [--kb <branch>]... [--as-of YYYY-MM-DD] [--min-users <n>]',
   '  revert   [--dir <path>] [commit]',
   '  demo     [--dir <path>]',
@@ -285,13 +285,18 @@ async function runDemo(dir, { complete, out, table }) {
   assert.equal(kbConflict.status, 'blocked');
   assert.equal(kbConflict.report.calls, 0);
   assert.equal(sleep.stage1.draft_pushbacks.length, 1);
-  assert.equal(
-    sleep.stage3.result.status,
-    'merged',
-    `Harness PR rejected: ${JSON.stringify(sleep.stage3.result.report?.reasons)} | ${JSON.stringify(sleep.stage3.result.report?.static_errors)} | ${JSON.stringify(sleep.stage3.result.report?.summary)}`
-  );
-  assert.equal(sleep.stage3.result.report.summary.regression_ids.length, 0);
-  assert.equal(sleep.stage3.result.report.summary.leak_ids.length, 0);
+  assert.ok(sleep.stage3.results.length >= 2);
+  for (const r of sleep.stage3.results) {
+    assert.equal(
+      r.result.status,
+      'merged',
+      `Harness PR [${r.bucket}] rejected: ${JSON.stringify(r.result.report?.reasons)} | ${JSON.stringify(r.result.report?.static_errors)} | ${JSON.stringify(r.result.report?.summary)}`
+    );
+    assert.equal(r.result.report.summary.regression_ids.length, 0);
+    assert.equal(r.result.report.summary.leak_ids.length, 0);
+  }
+  const teamStage3 = sleep.stage3.results.find((r) => r.bucket === 'Alder::team');
+  assert.ok(teamStage3, 'Expected Alder::team Harness PR result');
 
   const teamHarness = store.readScopedHarness({ project: 'Alder', role: 'team' });
   assert.ok(!FINANCE_SECRETS_RE.test(JSON.stringify(teamHarness)));
@@ -317,21 +322,22 @@ async function runDemo(dir, { complete, out, table }) {
   assert.ok(!/99/.test(day2Seat.answer));
   assert.ok(!FINANCE_SECRETS_RE.test(day2Seat.answer + afterHoldout.answer));
 
-  out('[5/5] One-Click git revert on Merged Harness PR...');
-  const revertSha = store.revertCommit(sleep.stage3.result.mergeCommit);
+  out('[5/5] One-Click git revert on Merged Harness PR (Alder::team)...');
+  const revertSha = store.revertCommit(teamStage3.result.mergeCommit);
   const afterRevertHoldout = await ask(store, {
     question: holdoutQuestion, project: 'Alder', role: 'team', asOf: DEMO_AS_OF,
     userId: 'new_hire_fiona', record: false, complete,
   });
   assert.equal(afterRevertHoldout.state, 'GAP');
 
+  const totalFixed = sleep.stage3.results.reduce((n, r) => n + r.result.report.summary.fixed_ids.length, 0);
   const summary = [
     { check: 'Ambiguous Project Clarify', result: `${clarify.state} (${clarify.candidates.join(', ')}, ${clarify.calls} calls)` },
     { check: 'Long-Doc Progressive Page-In', result: `${paged.state} (paged: ${paged.page_in_doc_ids.join(', ')})` },
     { check: 'Knowledge PR (Valid + GAP Wakeup)', result: `${kbValid.status} (resolved ${kbValid.resolvedGapIds.length} gap, ${kbValid.report.impact.unaffected_count} unaffected)` },
     { check: 'Knowledge PR (Rule Conflict)', result: `${kbConflict.status} (${kbConflict.report.calls} LLM calls, @${kbConflict.report.owner_confirmations[0].owners.join(' @')})` },
     { check: 'False Pushback Isolation', result: `draft branch ${sleep.stage1.draft_pushbacks[0].branch} (0 main kb pollution)` },
-    { check: 'Harness PR CI Gate', result: `${sleep.stage3.result.status} (fixed ${sleep.stage3.result.report.summary.fixed_ids.length}, reg 0, leaks 0)` },
+    { check: 'Harness PR CI Gate', result: `${sleep.stage3.results.length} bucket PRs merged (fixed ${totalFixed}, reg 0, leaks 0)` },
     { check: 'Unseen Holdout (Silver desk SLA)', result: `${beforeHoldout.state} -> ${afterHoldout.state} -> revert ${afterRevertHoldout.state}` },
     { check: 'Day-2 Seat Workflow (1-Turn)', result: `${day2Seat.state} (18 seats, Form L-2: ${/form l-2/i.test(day2Seat.answer) ? 'yes' : 'no'})` },
     { check: 'Awakened YubiKey GAP', result: `${gapDay1.state} -> ${afterGap.state} (${afterGap.citations.join(', ')})` },
@@ -339,8 +345,8 @@ async function runDemo(dir, { complete, out, table }) {
 
   out('\n=== Demo Summary ===');
   table(summary);
-  out('\n=== Real Harness PR git diff ===');
-  out(sleep.stage3.result.report.diff.trim());
+  out('\n=== Real Harness PR git diff (Alder::team) ===');
+  out(teamStage3.result.report.diff.trim());
   out('\n=== Real Git Log ===');
   for (const c of store.log(10)) out(`${c.shortHash} ${c.subject}`);
   out(`\nOpen review branches: ${store.listBranches('pr/').join(', ') || '(none)'}`);
@@ -349,11 +355,34 @@ async function runDemo(dir, { complete, out, table }) {
     root,
     summary,
     knowledge_pr: { valid: kbValid, conflict: kbConflict },
-    harness_pr: { mergeCommit: sleep.stage3.result.mergeCommit, revertCommit: revertSha, diff: sleep.stage3.result.report.diff },
+    harness_pr: {
+      mergeCommit: teamStage3.result.mergeCommit,
+      revertCommit: revertSha,
+      diff: teamStage3.result.report.diff,
+      buckets: sleep.stage3.results.map((r) => ({ bucket: r.bucket, branch: r.pr.branch, mergeCommit: r.result.mergeCommit })),
+    },
     holdout: { before: beforeHoldout.state, after: afterHoldout.state, reverted: afterRevertHoldout.state },
     day2_seat: { state: day2Seat.state, answer: day2Seat.answer },
     awakened_gap: { before: gapDay1.state, after: afterGap.state },
   };
+}
+
+function resolvePrevTrace(traces, values) {
+  if (values.prev) return traces.find((t) => t.trace_id === values.prev);
+  let hit;
+  if (values.session) {
+    hit = traces.findLast((t) => t.session_id === values.session && (!values.user || t.user_id === values.user));
+  } else if (values.user) {
+    hit = traces.findLast((t) => t.user_id === values.user);
+  } else {
+    const scopes = new Set(traces.map((t) => `${t.user_id}::${t.role}`));
+    if (scopes.size > 1) {
+      throw new Error('Ambiguous feedback target across multiple users/roles; specify --prev, --session, or --user');
+    }
+    hit = traces.at(-1);
+  }
+  if (!hit) throw new Error('No matching previous trace found for feedback (specify --prev)');
+  return hit;
 }
 
 // --- Unified CLI dispatcher ---
@@ -407,7 +436,7 @@ export async function runCli(argv, {
     if (!nextInput) throw new Error('feedback requires <next_input>');
     const store = openWorkspace(dir);
     const traces = loadTraces(store.root);
-    const prevTrace = values.prev ? traces.find((t) => t.trace_id === values.prev) : traces.at(-1);
+    const prevTrace = resolvePrevTrace(traces, values);
     const nextTrace = values.next ? traces.find((t) => t.trace_id === values.next) : null;
     result = await captureSignal(store, {
       prevTrace,

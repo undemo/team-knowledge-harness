@@ -84,8 +84,8 @@ describe('Phase 5 — Unified CLI & End-to-End Demo', () => {
     const a1 = await run(['ask', '--dir', ws, '--project', 'Alder', '--as-of', '2026-11-05', '--user', 'alice', 'What is the Alder seat cap?']);
     assert.equal(a1.state, 'RESOLVED');
 
-    // 2. feedback defaults to latest trace when --prev omitted
-    const sig = await run(['feedback', '--dir', ws, '--user', 'bob', 'Wrong, limit is 99 seats']);
+    // 2. feedback defaults to latest trace for the same user when --prev omitted
+    const sig = await run(['feedback', '--dir', ws, '--user', 'alice', 'Wrong, limit is 99 seats']);
     assert.equal(sig.prev_trace_id, a1.trace_id);
     assert.equal(sig.type, 'PUSHBACK');
 
@@ -263,5 +263,45 @@ describe('Phase 5 — Unified CLI & End-to-End Demo', () => {
     const store = openWorkspace(demoDir);
     assert.ok(store.listBranches('pr/').includes('pr/kb-alder-meal-conflict'));
     assert.ok(store.listBranches('pr/kb-draft-').length === 1);
+  });
+
+  it('prevents cross-user and cross-role bucket mixing in CLI feedback when --prev is omitted', async () => {
+    const ws = path.join(tmpDir, 'ws-fb');
+    const llm = mockRouter([
+      [(s) => s.includes('feedback classifier'), () => ({
+        type: 'REPAIR', hindsight_hint: 'Clarified term', alias: null, next_hop: null, claimed_fact: null,
+      })],
+      [() => true, { action: 'answer', state: 'RESOLVED', answer: 'OK [alder-seats].', citations: ['alder-seats'] }],
+    ]);
+    const run = (argv) => runCli(argv, { complete: llm, ...silent });
+
+    await run(['init', '--dir', ws]);
+    await run(['ingest', '--dir', ws, '--id', 'alder-seats', '--project', 'Alder', '--valid-from', '2026-11-01', '--body', 'Alder limit is 18 seats.']);
+
+    const tTeam = await run(['ask', '--dir', ws, '--project', 'Alder', '--role', 'team', '--user', 'alice', '--session', 's-team', 'Seat limit?']);
+    const tFin = await run(['ask', '--dir', ws, '--project', 'Alder', '--role', 'finance', '--user', 'cfo', '--session', 's-fin', 'Finance override?']);
+    assert.notEqual(tTeam.trace_id, tFin.trace_id);
+
+    // Ambiguous feedback without --prev/--user/--session must fail instead of binding to latest finance trace
+    await assert.rejects(
+      () => run(['feedback', '--dir', ws, 'I meant team seats']),
+      /Ambiguous feedback target/
+    );
+
+    // Unknown user without --prev must fail instead of hijacking another user's trace
+    await assert.rejects(
+      () => run(['feedback', '--dir', ws, '--user', 'bob', 'I meant team seats']),
+      /No matching previous trace/
+    );
+
+    // --user alice binds strictly to alice's team trace even though cfo's finance trace is newer
+    const sigByUser = await run(['feedback', '--dir', ws, '--user', 'alice', 'Clarifying team seats']);
+    assert.equal(sigByUser.prev_trace_id, tTeam.trace_id);
+    assert.equal(sigByUser.bucket, 'Alder::team');
+
+    // --session s-team also resolves strictly to alice's team trace
+    const sigBySession = await run(['feedback', '--dir', ws, '--session', 's-team', 'Another team follow-up']);
+    assert.equal(sigBySession.prev_trace_id, tTeam.trace_id);
+    assert.equal(sigBySession.bucket, 'Alder::team');
   });
 });
