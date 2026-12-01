@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { initWorkspace } from '../src/store.mjs';
-import { ask, expandQuery, readAndAnswer, searchDocs } from '../src/awake.mjs';
+import { ask, expandQuery, parseJson, readAndAnswer, searchDocs } from '../src/awake.mjs';
 
 const doc = (overrides) => ({
   id: 'doc-1',
@@ -317,5 +317,12 @@ describe('Phase 2 — Awake Engine (FTS5, Progressive Page-In, Four-State Routin
     assert.match(llm.calls[0].userPrompt, /conflict pairs/i);
     assert.match(llm.calls[0].userPrompt, /cap-a/);
     assert.match(llm.calls[0].userPrompt, /cap-b/);
+  });
+
+  it('parses LLM JSON containing literal newlines inside string values', () => {
+    const parsed = parseJson('{"action":"answer","state":"RESOLVED","answer":"Line 1\\nLine 2\nLine 3 [doc-1]","citations":["doc-1"]}');
+    assert.equal(parsed.state, 'RESOLVED');
+    assert.equal(parsed.answer, 'Line 1\nLine 2\nLine 3 [doc-1]');
+    assert.throws(() => parseJson('{broken json'));
   });
 });

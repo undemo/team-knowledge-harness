@@ -84,7 +84,12 @@ export async function completeWithPi(systemPrompt, userPrompt) {
 }
 
 export function parseJson(text) {
-  return JSON.parse(text.trim().replace(/^```(?:json)?\s*|\s*```$/g, ''));
+  const s = text.trim().replace(/^```(?:json)?\s*|\s*```$/g, '');
+  try { return JSON.parse(s); } catch {
+    return JSON.parse(s.replace(/"(?:\\.|[^"\\])*"/g, (m) =>
+      m.replace(/\r/g, '\\r').replace(/\n/g, '\\n').replace(/\t/g, '\\t')
+    ));
+  }
 }
 
 function formatDoc(doc, { snippetChars, previewChars = snippetChars, triggers = [], full = false }) {
