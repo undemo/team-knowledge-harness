@@ -146,11 +146,13 @@
   2. PR 1 同步覆盖 **4 类真实变更**（直接 `supersedes` 规则升级 + **>2,800 字 `alder-ops-handbook` 末尾 `modified` 修订** + 无 `rule_key`/`supersedes` 补充条款 + 零引用 `GAP` 唤醒），其中 8 条历史问答显式引用变更文档，真实压测分槽防饿死、长文 Diff、挂载零 Token 隔离（8 条跨项目 0 Token 排除）与 `git revert` 回退；
   3. 保留 **PR 2（结构性 `rule_key` 冲突，0 LLM 调用阻断）**，并新增 **PR 3（`pr/kb-alder-semantic-conflict`）**：无 `rule_key`、同生效日、不同 owner 的实质矛盾文档，真调 DeepSeek 验证 `reviewKnowledgePR` 在靶向复答阶段检出 `kind: 'semantic'` 冲突、阻断合并并生成 `@Owner` 确认单。
 
-### 5C.3 验收门禁
-- `test/phase3-knowledge-ci.test.mjs` 全绿（且全仓 `npm test` 0 失败）；
-- 24 条多项目实测中：`semantic_ci` 应改召回 **4/4 (100%)**（直接更新 + 长文尾改 + 无显式引用 + 旧 `GAP` 唤醒）、稳态误改 **0/20**、较 `full_reanswer` 省 Token **≥ 40%**；
-- PR 2（结构性冲突，0 LLM 调用）与 PR 3（无 `rule_key` 语义冲突，真 LLM 检出）均 **100% 阻断合并**并产出正确 `@Owner` 确认单。
-- **Commit 节点**：`Phase 5C: 加固 Knowledge PR 日期 Lint、分槽初筛、长文 Diff 摘要与 24 题语义冲突实测`
+### 5C.3 验收门禁与实测结果
+- `test/phase3-knowledge-ci.test.mjs`（7/7）与全仓 `npm test`（26/26）全绿；
+- 24 条多项目实测（[docs/experiments/phase3-knowledge-ci/metrics.json](file:///Users/shiyunqi/Desktop/大生意/docs/experiments/phase3-knowledge-ci/metrics.json)）全部过门禁：
+  - `semantic_ci` 仅复核 **4 条**即实现 **4/4 (100%) 召回**（直接更新 + >2,800 字长文尾改 + 无显式引用 + 旧 `GAP` 唤醒）、稳态误改 **0/20**、总计 **10,884 tok**（较 `full_reanswer` 27,326 tok 省 **-60.2%**，且在召回与成本两端同时帕累托支配 `citation_only` 的 2/4 召回 / 16,141 tok）；
+  - `Birch (4) + Cedar (2) + Global (2)` 共 **8 条跨项目历史 0 Token 排除**，`Alder::team` 14 条真实触发分槽溢流（2 条未改手册项落出 12 槽池，4 条应改全部保底入池）；
+  - PR 2（结构性 `rule_key` 冲突，0 次 LLM 调用）与 PR 3（无 `rule_key` 语义冲突，真 LLM 3 次调用检出 `kind: 'semantic'` 并生成 `@finance-ops / @ops-lead` 确认单）均 **100% 阻断合并**，`git revert` 一键还原席位/长文尾改/GAP 状态。
+- **Commit 节点**：`Phase 5C: 完成 24 条规模化 Knowledge CI 与真实无 rule_key 语义冲突实测验证`
 
 ---
 
