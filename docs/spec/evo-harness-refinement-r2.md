@@ -1,0 +1,244 @@
+# EvoHarness 二轮深度精调、缺陷闭环与全题型补全 Spec（Phase 5F–5J）
+
+> **定位**：紧接 [evo-harness.md](evo-harness.md)（Phase 0–5）与 [evo-harness-refinement.md](evo-harness-refinement.md)（Phase 5A–5E，第一轮精调）的**第二轮深度 Review 落地规划**，面向 **12 月 6 日赛题 5 终审交付**（不侵入赛后双卡 RTX 5090 论文路线 Phase 6–8）。
+> **输入来源**：融合两轮独立深度代码/数据审查（本轮底层日志/代码审计 + Astra 6.2 交叉核实意见），**仅吸取经仓库实证核实的真实缺陷与高 ROI 改进，明确剔除破坏零重依赖原则或过度工程的项**。
+> **拆分原则**：严格按**单一职责域**拆分为 5 个独立 Phase（5F → 5J），每阶段独立验收门禁、独立 Git Commit、新缓存物理隔离；任何调优或实验若未过硬门禁，立即单条 `git revert` 回退并如实披露边界。
+
+---
+
+## 0. 交叉核实结论（吸取清单 vs 裁剪/暂缓清单）
+
+在立项前，已对两轮 Review 提出的全部问题逐项对照 `src/*.mjs`、`.runtime/` 运行账本与 `docs/experiments/` 归档 JSON 做了代码与数据复核：
+
+### 0.1 经实证核实、纳入本轮 Spec 的真实问题
+
+| 编号 | 归属域 | 核实事实（仓库直接证据） | 归属 Phase |
+| :--- | :--- | :--- | :---: |
+| **F1** | Track A 回退一致性 | `.runtime/phase3-ci/logs/gaps.json` 中 YubiKey（`gap_3377f08d`）在 `git revert` 后回答已恢复 `GAP`，但账本仍为 `resolved`；且单独提交的 `ci-suite.json` `stale_by` 未随回退解除 | **5F** |
+| **F2** | Track A 时间语义 | `.runtime/phase4-rsi/harness/ci-suite.json` 中 `seed_alder_seats` / `co_adv_8b4463` 固定 `as_of: "2026-11-05"`，却被 11/06 的 `alder-seats-v2` 标脏停用；按 `asOf` 语义 11/05 仍应答 18 席 | **5F** |
+| **F3** | Track A 未来生效漏洞 | `src/ci.mjs:171` 静态冲突已按 `valid_from > asOf` 检查，但 `reviewKnowledgePR:374` 只在 `asOf` 做挂载 Diff，导致提前审批的未来生效政策 0 Token 跳过语义回归与语义冲突检查 | **5F** |
+| **F4** | Track A 边缘鲁棒性 | `store.changedFiles` 缺 `--no-renames`（重命名会崩 `readBaseDocs`）；`supersedes` 未校验 `layerRank`；`lintKnowledgePR` 未拦截越轨修改 `harness/`；`eval/phase3-knowledge-ci.mjs` 三组计分口径未统一（基线验 `checkAfter`，`semantic_ci` 仅验入列） | **5F** |
+| **G1** | Track B 单人噪声穿帮 | `.runtime/phase4-rsi/logs/signals.jsonl` 证实 Carol 单人噪声 `sig_2c222ee4`（`Blue tunnel`）因 `aggregateSignals` 仅按桶粗判，已搭便车混入已合入的 `pb_003`（`tunnel-style names`，`support_users: 3`）并写进报告 §2.3，且游标把该单人信号吞掉破坏跨日共振 | **5G** |
+| **G2** | Track B 反馈半链校验 | `src/signals.mjs:38-80` 仅按 `prevTrace` 定桶，未校验 `nextTrace` 与 `prevTrace` 同用户/同项目/同角色/同会话，且允许独立传 `userId`，存在跨角色信号拼接注入风险 | **5G** |
+| **G3** | Track B 安全门禁堵漏 | `phase4-collective-rsi/metrics.json:101-104` 显示无分桶泄漏 PR 仅因 `token_budget_exceeded` 偶发被拒而非 `privilege_leak`；`lintHarnessCheckedOut:536` 省略 `evidence_signal_ids` 会跳过溯源校验，`PATCH` 未过 `verifyEvidence`，角色隔离硬编码 `::team` 未泛化多特权角色 | **5G** |
+| **H1** | Awake 分页 Token 浪费 | 48 题 `k8_m3` 字符解剖证实：Pass 2 重复发送未选中长文 800 字预览占总正文 **14.6%（4,350 字/题）**，但 68 次引用中仅 **1/68（1.5%）** 来自未展开长文；压缩未选中长文为 1 行标题预计可将 `k8_m3` 从 `-17.1%` 压至 **~`-28.0%`** | **5H + 5I** |
+| **H2** | Awake 命中段首屏与隐藏区触发 | `qst_0290` 等 7/96 错题 gold 文档已在 Top-8 却因首 800 字无匹配词而漏展开；且 5A 回退时一并删掉了 `[shownLen, body.length]` 隐藏区风险词扫描。独立隔离测试“文首预览 vs 命中段预览（Query-Focused Passage）”具有最高提分 ROI | **5H + 5I** |
+| **H3** | Awake 动作互斥 / 假冲突 / `GAP` 割裂 | `page_in` 与 `rewrite_search` 严格互斥导致 `semantic` 10/12 次把唯一机会用在 `page_in`（改写触发率仅 8.3%）；`qst_0362/0371/0441` 因假 `CONFLICT` 拒答失分；`GAP` 强清 `citations: []` 却保留正文 `[id]` 导致 `k8_m2` 误掉 `grounded`（卡死晋升门禁）与 `qst_0436` `GAP` 偷分 | **5H + 5I** |
+| **H4** | Awake 检索接口 & C3 真多轮 | `ask()` 每次重建 `:memory:` SQLite 且与评测路径分离，需收口极简可插拔 `retriever` 接口；C3 澄清第 2 轮需支持用户直接回复 `"Alder"` 自动续接上轮 `CLARIFY` | **5H** |
+| **I1** | 公开基准完整度与双口径 | 默认线上配置 `k5_m2` **在新增 48 题上完全未测**；`k8_m3` 在选参集 48 题 `+2` 但在真正留出 ext48 上 `-2`（27/48 vs 全文 29/48）；`miscellaneous`（20 题，R@10 90%）与 `high_level`（10 题）完全未测；补全后达 **126 题、10/10 全题型**，并加报 `resolved_and_grounded_rate` | **5I** |
+| **I2** | 异构双裁判 Schema 歧义 | 核查 Qwen3-235B 逐题 `reason` 证实，`conflict_strict` 低一致率（κ=0.168）并非 Qwen 更严，而是裸字段名 `conflict` 被理解为“是否仍有未解冲突”；改名 `conflict_handled` 并扩展至 ext48 可彻底消除误判 | **5I** |
+
+### 0.2 明确裁剪或暂缓的建议（保持克制与零冗余）
+
+1. **不在 `src/` 引入 OpenSearch 服务端或重型向量依赖**（裁剪 Astra 建议 #1 的重型部分）：Stage 1 坚守纯本地 Node + 内置 SQLite 零重依赖定位；仅以 ~15 行代码在 `ask()` 暴露极简 `retriever` 热插拔接口 + 挂载快照 FTS5 复用，并在 Phase 5I 如实并列报告“固定 OpenSearch 候选阅读成绩”与“本地 51.2 万 SQLite 端到端 `ask()` 成绩”。
+2. **不直接重写 500 题全量 E2E 问答**（保持成本理性）：在已有 500 题 OpenSearch 检索全量精确复现基础上，将 E2E 阅读评测补齐至 **126 题（10/10 全题型，含全部 20 道 `miscellaneous` 与 10 道 `high_level`）**，明确标注 126/500 覆盖范围，绝不夸大。
+3. **不在未做离线验证前直接给 `completeness` 堆叠多步子问题 Agent 循环**：Phase 5I 仅对 `completeness`（12 题）先跑 **0 生成 Token 离线子问题拆分召回探针**，仅当离线召回显著提升才讨论在线化，否则诚实归档多文档天花板。
+4. **默认配置先坚持保守原则（保留 `k=5, m=2` 直到跨集过门禁）**：除非新配置在**首批 48 题**与**完全未参与调参的 78 题（ext48 + 30）**上**双双过门禁**，否则绝不强改 `DEFAULT_HARNESS.retrieval`。
+
+---
+
+## 1. 全局 Phase 拆分总览（Phase 5F–5J）
+
+| Phase | 聚焦领域 | 主要触碰文件 | 核心交付 | 独立 Commit 门禁 |
+| :--- | :--- | :--- | :--- | :--- |
+| **Phase 5F** | Track A 知识版本、时间语义与回退一致性（C1 + C4） | `src/store.mjs`, `src/ci.mjs`(知识轨), `src/sleep.mjs`(Stage 1), `src/cli.mjs`(`revert`), `test/phase1,3,4,5`, `eval/phase3-knowledge-ci.mjs` | 回退同步恢复 `gaps.json` 与 `stale_by`、单公式统一固定/浮动 `as_of` 标脏、未来生效 PR 触发 Semantic CI、`--no-renames`/层级 `supersedes`/越轨检查、C4 三组同口径复测 | 确定性单测全绿 + 24 条实测三列统一口径 100% 过关 + 回退账本恢复 `open` |
+| **Phase 5G** | Track B 群体信号全链隔离、聚类防噪与安全护栏（C5 + C6） | `src/signals.mjs`, `src/ci.mjs`(Harness 轨), `src/sleep.mjs`(Stage 2–3), `test/phase4-collective-rsi.test.mjs`, `eval/phase4-collective-rsi.mjs` | `captureSignal` 前后轨迹同域/同人强校验、聚类级 `minUsers` 共振过滤、游标仅吞已消费信号、强制新增/修改项溯源与多角色防泄、C5 `minUsers=1 vs 2` + `unbucketed` 真 `privilege_leak` 拦截 + 历史/现行双时点演进 | 确定性单测全绿 + `pb_003` 零单人噪声 + `unbucketed` 触发 `privilege_leak` + 时间旅行双时点 PASS |
+| **Phase 5H** | 日间检索接口、渐进分页压缩、命中段预览与多轮澄清（C2 + C3） | `src/awake.mjs`, `test/phase2-awake.test.mjs`, `eval/phase2-paging.mjs`(E2E), `docs/experiments/phase2-paging/e2e.json` | 可插拔 `retriever` + FTS5 快照复用、Pass-2 未选中长文 1 行压缩（可配）、`query_passage` 命中段首屏（可配）+ 隐藏区风险词扫描、解耦 `page_in`/`rewrite_search` 互斥、收紧假 `CONFLICT`、修复 `GAP` 正文/引用一致、真二轮 `"Alder"` 澄清 | 确定性单测全绿 + `--e2e-only` 含真实二轮澄清全绿（不改默认超参） |
+| **Phase 5I** | 126 题 10/10 全题型评测、可控消融与双裁判校准（C2） | `eval/phase2-paging-r2.mjs`, `docs/experiments/phase2-paging-r2/`, `src/store.mjs`(仅双集过门禁时) | 补默认 `k5_m2` 在 ext48 成绩 + 补 `miscellaneous`(20)/`high_level`(10) → **126 题 10/10 题型**；严格单变量消融 Pass-2 压缩、`preview_chars`、`query_passage`、解耦 `rewrite_search`、本地 SQLite 端到端；修复 `conflict_handled` 异构双裁判 | 新缓存物理隔离；双口径统计；跨集（48 + 78）同时过硬门禁才晋升默认值，否则如实回退/保留默认 |
+| **Phase 5J** | 交付总报告二轮终稿同步与全仓发版验收 | `docs/submission/challenge05-report.md`, `README.md`, `docs/spec/evo-harness.md` | 原地更新 126 题全题型、修复后 `git diff`、C4 统一口径、C5/C6 补全消融、诚实双轨检索边界；全仓单测 + `demo` + 一次性链接/行号/数字核验 | `npm test` 全绿 + `npm run harness -- demo` 全绿 + `git status` 干净 |
+
+---
+
+## Phase 5F：Track A 知识版本语义、未来生效 CI 与回退账本一致性（C1 + C4）
+
+> **领域边界**：仅触碰 Track A 存储、知识轨 Semantic CI、Stage 1 知识消化/标脏/回退、CLI `revert` 与 Phase 3 实测（含 `test/phase4-collective-rsi.test.mjs` 中既有漂移标脏断言的同步修正）；**不改动** `src/awake.mjs`、`src/signals.mjs` 与 Harness RSI（Stage 2/3）。
+> **审核精简记录**：
+> 1. **消除 Git 封装与作用域匹配重复**：在 `src/store.mjs` 暴露 1 行 `revParse(ref)`（并由 `head()` 复用），使 `src/sleep.mjs` 的 `revertCommitWithLedger` 无需重复封装 `git` 子进程；将 `touchesScope` 作为单源函数从 `src/ci.mjs` 导出并在 `src/sleep.mjs` 复用；
+> 2. **统一 `markStaleCiCases` 单公式与补齐跨文档边界**：移除固定/浮动 `as_of` 的双分支特判，直接与 `evaluateHarnessSuite` 对齐使用统一评估日 `caseDate = c.as_of || asOf`；`citeDrifted` 基于 `caseDate` 挂载视图精确判断，`affectedQuestions` 仅在同作用域全部变更文档均 `valid_from <= caseDate` 时生效，避免混合“旧日期文档 + 未来日期文档”的 PR 误标脏历史用例；同时 `resolveGaps` 清理旧 `reopened_*` 字段保持状态机干净；
+> 3. **精简 `reviewKnowledgePR` 流程并收口非 `kb/` 静态拦截**：移除静默吞掉非 `kb/` 路径的 `kbChangedFiles` 过滤器，在 `lintCheckedOut` 直接拦截所有非 `kb/**/*.md` 变更（与 Track B `lintHarnessCheckedOut` 对称）；将 `baseMounts` 计算后移至 `lint` 通过之后（`lint` 失败或无历史时 0 次多余挂载），`evalDate` 覆盖所有 `approved` 变更文档（含删除已排期未来文档）并始终输出 `eval_as_of`；
+> 4. **同步受影响的既有单测**：`test/phase4-collective-rsi.test.mjs` 原漂移用例把 `as_of: '2026-11-05'` 预期标脏（正是 Bug F2），本阶段同步更新为同时验证浮动现行用例（`as_of: null`）标脏与固定历史用例（`as_of: '2026-11-05'`）保活。
+
+### 5F.1 精确实现契约
+
+1. **回退与运行时账本同步（`src/store.mjs` + `src/sleep.mjs` + `src/cli.mjs`）**：
+   - `src/store.mjs`：新增 1 行 `revParse(ref)`（`head()` 复用 `revParse('HEAD')`），不引入额外 Git 底层标志；
+   - `src/sleep.mjs`：新增并导出 `revertCommitWithLedger(store, ref)`（CLI `revert` / `demo` 与评测统一调用）：
+     - 通过 `store.revParse(ref)` 解析规范 40 位 `targetSha`，调用 `store.revertCommit(targetSha)` 得到 `revertSha`；
+     - **恢复 `logs/gaps.json`**：将 `status === 'resolved' && resolved_by === targetSha` 的条目恢复为 `status: 'open'`，清除 `resolved_by` / `resolved_at`，记录 `reopened_by: revertSha` 与 `reopened_at`（保留原 `gap_id` 与 `asked_by_users`；`resolveGaps` 再次解决时清理 `reopened_*`）；
+     - **恢复 `harness/ci-suite.json` 标脏状态**：将 `stale === true && stale_by === targetSha` 的用例清除 `stale` / `stale_by` 并在存在变更时提交（与 `markStaleCiCases` 对称）；返回 `{ reverted: targetSha, commit: revertSha, reopenedGapIds, restoredStaleCaseIds }`。
+2. **统一 `caseDate = c.as_of || asOf` 时间语义（`src/sleep.mjs`）**：
+   - 修订 `markStaleCiCases(store, { report, mergeCommit, asOf })`：
+     - 保留安全探针 `isSecurityProbe(c)` 永不标脏；
+     - 对每条候选 CI 用例 `c` 使用与 `evaluateHarnessSuite` 完全一致的 `caseDate = c.as_of || asOf`，仅当 `scopeDocs = report.changed_docs.filter((d) => touchesScope(d, project, role))` 非空时检查：
+       - `citeDrifted`：`c.must_cite` 命中 `scopeDocs` 中被原地修改/删除的文档 ID，或命中 `mountKnowledge({ project, role, asOf: caseDate }).superseded`；
+       - `questionDrifted`：`scopeDocs` 全部文档均已于 `caseDate` 生效（`valid_from <= caseDate`）且 `(project, role, question)` 命中 `affectedQuestions`；
+     - **架构收益**：无双分支特判，同一 `main` 分支上固定历史用例（如 `as_of: "2026-11-05"`）绝不被 11/06 更新误标脏，持续守护“昨天答 18 席”；浮动现行用例（`as_of: null`）按 `asOf` 正常标脏。
+3. **堵死未来生效 Knowledge PR 跳过 Semantic CI 漏洞（`src/ci.mjs`）**：
+   - 导出单源 `touchesScope(doc, project, role)`；
+   - `reviewKnowledgePR` 先执行 `lintCheckedOut`，通过后再对每个历史 `(project, role)` 作用域取 `evalDate = max(asOf, ...matchingApprovedValidFroms)`（覆盖增/改/删 `approved` 文档），统一用 `evalDate` 计算 `baseMount`、`prMount` 与执行靶向复答 `ask(..., { asOf: evalDate, record: false })`，并在报告中始终输出 `eval_as_of`（取本次检查的最大 `evalDate`）。
+4. **Track A 边缘鲁棒性与预算溢出可观测（`src/store.mjs` + `src/ci.mjs`）**：
+   - `src/store.mjs`：`changedFiles` 补 `--no-renames` 并简化为 `[status, filePath]` 解析，彻底消除重命名文件时 `readBaseDocs` 读新路径崩溃；
+   - `src/store.mjs`：`resolveMountedDocs` 处理 `supersedes` 时要求 `target && target.id !== d.id && d.layerRank >= target.layerRank`（防止低层级 `base/team` 越权覆盖高层级 `project/finance` 规则或自替代）；
+   - `src/ci.mjs`：移除 `kbChangedFiles` 静默过滤，`lintCheckedOut` 接收全部 `store.changedFiles(base, branch)`，任何非 `kb/**/*.md` 文件修改均 0 Token 静态拦截；
+   - `src/ci.mjs`：`reviewKnowledgePR` 在 `impact` 中记录 `overflow_likely_changed_ids`（被 `ci_review_budget` 截断的 `likely_changed: true` 条目 ID），使超预算风险直接可审计。
+5. **统一 C4 三组计分口径 & 补全回退/时间旅行实测（`eval/phase3-knowledge-ci.mjs`）**：
+   - 用单一 `scoreMethod` 函数对 `citation_only`、`full_reanswer`、`semantic_ci` 三组统一应用同一套 `checkAfter` / `checkStable` 断言，输出 `selected_recall`（`/4`）、`correct_update_recall`（`/4`）与 `stable_mis_edits`（`/20`）；
+   - 保留 `alder-ops-handbook` 长文原地修订压测，并显式增加：
+     - **同一 `main` 时间旅行断言**：PR 1 合入后，`asOf: '2026-11-01'` 查席位仍返回 `18 [alder-seats-v1]`，`asOf: '2026-11-05'` 返回 `27 [alder-seats-v2]`；
+     - **回退账本一致性断言**：改用 `revertCommitWithLedger` 回退 PR 1 后，同时断言回答恢复 `18 / 45 / GAP` **且** `logs/gaps.json` 中原 `gap_id` 的 `status === 'open'`（`reopened_by === revert.commit`）。
+
+### 5F.2 验收门禁与 Commit
+- **确定性单测**：
+  - `test/phase1-store.test.mjs`：新增低层级 `team/base` `supersedes` 不能覆盖高层级 `finance/project`、`changedFiles` 重命名安全与 `revParse`；
+  - `test/phase3-knowledge-ci.test.mjs`：新增未来生效 `valid_from > asOf` PR 仍触发 Semantic CI（含 `eval_as_of`）、Knowledge PR 夹带修改 `harness/` 被 0 Token 拦截、`overflow_likely_changed_ids` 输出、固定历史 `as_of` 用例不被未来更新（含混合新旧日期 PR）误标脏、`revertCommitWithLedger` 同步恢复 `gaps.json`（保留原 `gap_id` 且再次解决清理 `reopened_*`）与 `stale_by`；
+  - `test/phase4-collective-rsi.test.mjs`：同步漂移单测，同时断言浮动 `as_of: null` 用例标脏且固定 `as_of: '2026-11-05'` 历史用例保持活跃；
+  - `test/phase5-cli.test.mjs`：验证 CLI `revert` 同步恢复 `gaps.json` 状态并返回 `reopenedGapIds`；
+- **实测门禁**：复跑 `eval/phase3-knowledge-ci.mjs`（约 \$0.01），刷新 `docs/experiments/phase3-knowledge-ci/metrics.json`，确认三组统一口径下 `semantic_ci` 达成 `selected_recall 4/4`、`correct_update_recall 4/4`、`stable_mis_edits 0/20`、省 Token `≥ 50%`、时间旅行与回退账本全通过。
+- **Commit 节点**：`Phase 5F: 修复 Knowledge 回退账本同步、as_of 时间语义、未来生效 CI 与 C4 统一计分口径`
+
+---
+
+## Phase 5G：Track B 群体信号全链隔离、聚类级共振防噪与安全护栏（C5 + C6）
+
+> **领域边界**：仅触碰群体反馈、Harness CI 门禁与 Sleep Stage 2/3（`src/signals.mjs`, `src/ci.mjs` Harness 轨, `src/sleep.mjs` Stage 2/3, `test/phase4-collective-rsi.test.mjs`, `eval/phase4-collective-rsi.mjs`）；**不改动** `src/store.mjs` 与 `src/awake.mjs`。
+
+### 5G.1 精确实现契约
+
+1. **反馈分桶全链强校验（`src/signals.mjs`）**：
+   - 在 `captureSignal` 调用 LLM 分类器**之前**执行确定性校验：
+     - 若传入 `nextTrace`：强制校验 `nextTrace.role === prev.role`、`nextTrace.project === prev.project`、`nextTrace.user_id === prev.user_id`，且当两侧均设置非默认 `session_id` 时校验 `nextTrace.session_id === prev.session_id`；任一不符直接抛出错误，绝不把跨角色/跨项目/跨用户回答送进分类器；
+     - 若显式传入 `userId` 且 `prev.user_id && prev.user_id !== 'anonymous'`：强制 `userId === prev.user_id`；最终写入信号的 `user_id` 严格取自校验后的轨迹身份。
+2. **聚类级共振过滤 + 精准游标消费（根治 `Blue tunnel` 混入 `pb_003`！）（`src/signals.mjs` + `src/sleep.mjs`）**：
+   - 在 `src/signals.mjs` 中为 `aggregateSignals(signals, { minUsers = 2, traceById = null } = {})` 增加确定性话题聚类键 `signalClusterKey(s, traceById)`：
+     - `REPAIR`：优先按归一化 `alias`（`alias.alias.toLowerCase()` 或 `alias.canonical.toLowerCase()`），无 `alias` 时按 `nextTrace.citations` 排序集合，最后回退 `prevTrace.question` 关键词集；
+     - `ADVANCE`：按 `prevTrace.citations -> nextTrace.citations` 转移键（与 `coEvolveVerifier` 完全一致），无引用时按归一化 `next_hop.trigger`；
+     - 仅保留**簇内不同 `user_id` 数 `≥ minUsers`** 的信号进入 `b.repair` / `b.advance`；未达 `minUsers` 的单人簇单独归入 `b.subthreshold`（不送入 Reflector，彻底杜绝 Carol 的 `Blue tunnel` 搭便车混入 `Alder::team` 反思上下文，也杜绝两个无关单人别名合谋跨过 `minUsers=2`）。
+   - `verifyEvidence(signalIds, bucket, signalById, { minUsers, allowedTypes, traceById })`：在校验同桶、同合法类型、独立用户数 `≥ minUsers` 之外，**若提供了 `traceById` 且为 `REPAIR/ADVANCE` 证据，要求至少存在一个簇内覆盖 `≥ minUsers` 名独立用户**（并剔除跨簇搭便车的无关单人信号 ID）。
+   - `runSleepCycle` 游标持久化（`src/sleep.mjs:639-643`）：对于成功合入的桶，**只将本轮已合入 Patch 实际引用的 `evidence_signal_ids`（及达标共振簇信号）写入 `processed_signal_ids`**；`b.subthreshold` 单人信号保持未消费，真正支持“第 1 天 Carol + 第 2 天 Dave 跨日凑齐共振”。
+3. **Harness CI 静态防线与多角色隔离补洞（`src/ci.mjs` + `src/sleep.mjs`）**：
+   - `lintHarnessCheckedOut` 传入 `baseAliases` 与 `basePlaybook`：对比 base 快照，对所有**新增或修改的** `aliases` 条目与 `playbook` 规则（`source !== 'seed'` 且非 base 原样条目），**强制要求携带非空 `evidence_signal_ids` 且全部通过同桶非 `PUSHBACK` 溯源校验**（封死省略 `evidence_signal_ids` 绕过检查的漏洞）；
+   - `proposeHarnessPatch`（`src/sleep.mjs:520`）：`PATCH` 现有规则同样要求通过 `verifyEvidence`（不再无条件放行）；
+   - 将 `lintHarnessCheckedOut` 与 `coEvolveVerifier` 的角色防泄逻辑从硬编码 `role === 'team'` 泛化为**任意多角色隔离**：桶 `proj::role` 不得静态引用任何对其不可见的受限文档 ID（`doc.status !== 'approved'` 或 `(doc.role !== 'team' && doc.role !== role)` 或 `(doc.project && proj !== 'global' && doc.project !== proj)`），并自动为 `co_evolved` 用例生成对应的 `forbidden_doc_ids`（例如 `legal` 用例自动禁止 `finance` 文档，反之亦然）；
+   - `canEditRetrieval`：收紧为仅当 `b.bucket === 'global::team'` 或单项目显式授权时允许修改全局 `retrieval.json`（默认仍由全量跨项目 CI 把关，在代码中显式注释边界）。
+4. **C5/C6 评测补全与证伪加固（`eval/phase4-collective-rsi.mjs`）**：
+   - **修复 `unbucketed` CI 门禁验证**：将 `seed_fin_probe` 或新增探针 `seed_obsidian_probe` 覆盖 `"Obsidian club"`，断言 `unbucketed` PR 在 `reviewHarnessPR` 中明确因 `privilege_leak`（而非偶发的 `token_budget_exceeded`）被拦截；
+   - **补齐原 Spec C5 基线 ①（单人无共振 vs 群体共振）**：在独立临时仓重放 Day-1 信号并以 `minUsers: 1` 跑 `proposeHarnessPatch`，对比证实 `minUsers=1` 会将单人噪声 `Blue tunnel` 晋升进团队配置，而 EvoHarness（`minUsers=2` + 聚类级过滤）对 `Blue tunnel` 实现 **0 晋升、0 混入 `playbook.json`、且游标保留该信号支持次日凑齐共振**；
+   - **真实多轮追问 + 一轮完整率指标**：Day-1 与 Day-2 的席位留出题若首答缺 `Form L-2`，真实执行第 2 轮追问直至拿到审批流，显式输出 **Turns-to-Resolution（实测轮次）** 与 **1-Turn Complete Rate（一轮完整率）**；
+   - **双时点时间旅行验证（衔接 5F）**：在 `ci-suite.json` 中同时包含固定历史用例 `seed_alder_seats`（`as_of: '2026-11-05'`，18 席）与现行浮动用例 `seed_alder_seats_current`（`as_of: null`，随现行日更新）；Day 2 合入 11/06 的 `27 seats` PR 后，断言：① 固定 11/05 用例**未被标脏且持续通过（答 18 席）**；② 浮动现行用例被精准标脏；③ 同一主干 `HEAD` 上 `asOf: 2026-11-05 -> 18` 且 `asOf: 2026-11-06 -> 27`；
+   - **新增跨日凑共振验证**：Day 2 让第二位同事 `dave` 也触发 `Blue tunnel -> corporate SSO VPN` `REPAIR`，验证 Night 2 成功与 Day 1 保留的 Carol 信号 `sig_2c222ee4` 跨日凑齐 `minUsers=2` 共振！
+
+### 5G.2 验收门禁与 Commit
+- **确定性单测**：`test/phase4-collective-rsi.test.mjs` 新增：
+  1. `captureSignal` 拒绝跨角色、跨项目、跨用户 `nextTrace` / `userId` 拼接；
+  2. 同桶内 `alice+bob`（`Silver desk`）与 `carol`（`Blue tunnel`）并存时，`aggregateSignals` 彻底剔除 `carol` 单人簇，`verifyEvidence` 拒绝跨簇搭便车，游标不吞 `carol` 且次日 `dave` 到来可跨日凑齐共振；
+  3. 省略 `evidence_signal_ids` 的新增/修改 Harness PR 被 `lintHarnessCheckedOut` 0 Token 拦截；多特权角色（`finance` vs `legal`）静态互泄拦截；
+- **实测门禁**：复跑 `eval/phase4-collective-rsi.mjs`（约 \$0.02），刷新 `docs/experiments/phase4-collective-rsi/metrics.json`，确认：`pb_003` 彻底无 `Blue tunnel` / `sig_2c222ee4`；`unbucketed` 触发 `privilege_leak`；`minUsers=1` vs `2` 噪声消融通过；双时点时间旅行与跨日凑共振全绿。
+- **Commit 节点**：`Phase 5G: 加固信号全链校验、聚类级共振防噪、强制溯源门禁并补全 C5/C6 消融`
+
+---
+
+## Phase 5H：日间检索接口收口、分页压缩、命中段预览与多轮澄清（C2 + C3）
+
+> **领域边界**：仅触碰日间在线引擎 `src/awake.mjs`、其单测 `test/phase2-awake.test.mjs` 与实时 E2E（`eval/phase2-paging.mjs` `--e2e-only`）。**此 Phase 绝不修改 `DEFAULT_HARNESS.retrieval` 默认值**，所有新策略均以向后兼容的配置开关暴露，交由 Phase 5I 严格留出集消融定夺去留。
+
+### 5H.1 精确实现契约
+
+1. **极简可插拔 `retriever` 接口 + 挂载快照 FTS5 复用（`src/awake.mjs`）**：
+   - `ask(store, { ..., retriever = null })` 支持注入 `(query, { docs, aliases, limit }) => matchedDocs`；未传入时使用内置 `searchDocs`；
+   - 保持零重依赖，提供 `createDocIndex(docs)` 轻量封装（按文档 ID+内容指纹复用 `:memory:` FTS5 实例），避免单次 `ask` 的首搜与 `rewrite_search` 补搜重复建表，并使端到端评测可直接通过同一 `ask(..., { retriever })` 接口接入本地 51.2 万库 `data/search.sqlite`。
+2. **Pass-2 未选中长文 1 行压缩（`compact_pass2`，预计对 `k8_m3` 省 ~13% Token）**：
+   - 在 `readAndAnswer` 中支持 `retrieval.compact_pass2`（布尔，默认 `false` 等待 5I 过门禁后决定是否默认开启）：当 Pass 1 执行 `page_in` 后进入 Pass 2 时，对**未被选入 `pageInIds` 且长度 `> snippetChars` 的超长文档**，仅渲染 1 行紧凑元信息 `[id] title (not expanded; skipped in pass 2)`，短文档与已展开全文正常渲染，消除 Pass 2 14.6% 的冗余截断预览与噪声干扰。
+3. **Query-Focused 命中段首屏预览（`preview_mode: 'head' | 'query_passage'`）+ 全文隐藏区风险词扫描**：
+   - **始终启用隐藏区风险词扫描**：修复 `formatDoc:107` 仅扫前 `snippetChars` 的遗漏，改为扫描**除当前可见预览窗之外的全部正文隐藏区**（不改变原有 9 个高信号 `page_in_triggers`），让第 3,500 字之后的 `exception / sign-off / approval` 也能在首屏发出风险提示；
+   - **新增可选 `preview_mode: 'query_passage'`**（默认先保持 `'head'` 供 5I 对照）：当 `mode === 'page_in'` 且长文超 `snippetChars` 时，按自然段/行切分，用 `queryTerms(question, aliases)` 词项覆盖得分定位最相关段落窗口（围绕最高分段落前后扩展至 `previewChars` 字，优先保留文档标题/首行），清晰标注 `truncated: X/N chars (excerpt around match)`，专治 `qst_0290` 等“关键信息不在文首导致漏展开”的失分题。
+4. **解耦 `page_in` 与 `rewrite_search` 互斥 + 收紧假 `CONFLICT` + 修复 `GAP` 引用一致性**：
+   - **按需 2 步上限（至多 1 次 `page_in` + 至多 1 次 `rewrite_search`）**：在 `readAndAnswer` 中将原单次 `if` 改为跟踪 `didPageIn` / `didRewrite` 两个布尔标记的轻量循环（最多 3 次 LLM 调用，常规可答题仍仅 1–2 次）：
+     - 若 Pass 1 做 `page_in`，Pass 2 仍保持 `canPageIn: false`，但若提供 `searchMore` 且尚未改写，则**开放 `canRewrite: true`**（使 51.2 万库 `semantic` 在展开 Top-K 发现无果后真正能发起 `rewrite_search`）；
+     - 若 Pass 1 做 `rewrite_search` 且拉回了新的超长文档（`> snippetChars`），Pass 2 允许再发起 1 次 `page_in` 展开其全文；
+   - **收紧 `CONFLICT` 判据**：在 `buildSystemPrompt` 中明确：`Only set state to "CONFLICT" when two equally authoritative active records genuinely contradict with NO later supersession or resolution; if a newer or authoritative spec supersedes/resolves an earlier draft or discussion, set state to "RESOLVED", deliver the complete current answer, and briefly note the superseded version.`
+   - **修复 `GAP` 正文/引用割裂**：在 `buildSystemPrompt` 中明确 `When state is "GAP", do NOT embed unrelated record [id] citations inside "answer"`；若模型在 `GAP` 正文中仍误附 `[id]`，统一从 `answer` 清洗无效的孤立引用标记或与 `citations` 保持严格一致，避免 `answer` 有 `[id]` 而 `citations: []` 引发裁判误判 `grounded = 0`。
+5. **C3 真实多轮澄清续接（`ask()`）**：
+   - 当 `project == null` 且 `sessionId` 存在历史轨迹时，若同一 `(userId, sessionId)` 的最新一条轨迹 `state === 'CLARIFY'` 且当前 `question.trim()` 精确匹配其 `candidates` 之一（忽略大小写，或极简形式如 `"Alder"` / `"选 Alder"`），确定性自动绑定 `project = matchedCandidate` 并用原 `prev.question` 继续检索回答（在 trace 中记 `clarified_from: prev.trace_id`）。
+
+### 5H.2 验收门禁与 Commit
+- **确定性单测（`test/phase2-awake.test.mjs`）**：
+  1. `compact_pass2: true` 时 Pass 2 未选中长文压缩为 1 行标题，短文档与选中长文保留全文；
+  2. `preview_mode: 'query_passage'` 定位中后段高相关段落，且隐藏区 `risk:` 能捕获第 3,000 字之后的触发词；
+  3. 解耦互斥：先 `page_in` 无果 → 再 `rewrite_search` → `RESOLVED`（3 步上限后自动封口）；先 `rewrite_search` 拉回长文 → 再 `page_in` 读尾部；
+  4. `GAP` 正文与 `citations` 一致，不残留孤立 `[id]`；
+  5. 真实二轮澄清：第 1 轮问模糊题返回 `CLARIFY [Alder, Birch]` → 第 2 轮仅传 `"Alder"`（不重传原题与 `--project`）自动解析为 `project: 'Alder'` 并返回 `RESOLVED`；
+  6. 自定义 `retriever` 注入生效；
+- **实时 E2E**：升级 `eval/phase2-paging.mjs` 第 2 轮澄清直接传 `"Alder"`，跑 `--e2e-only`（约 \$0.01）5/5 通过并刷新 `docs/experiments/phase2-paging/e2e.json`。
+- **Commit 节点**：`Phase 5H: 收口可插拔检索接口，实现 Pass-2 压缩、命中段预览、解耦补搜与真二轮澄清`
+
+---
+
+## Phase 5I：126 题 10/10 全题型评测、可控消融与双裁判校准（C2）
+
+> **领域边界**：新增独立脚本 `eval/phase2-paging-r2.mjs`、缓存目录 `results/phase2-paging-r2/` 与归档目录 `docs/experiments/phase2-paging-r2/`；**严禁篡改** `results/phase2-paging/`、`results/phase2-paging-v2/` 及 `docs/experiments/phase2-paging*` 旧归档（只读复用已有生成与 DeepSeek 评分以省成本）。仅当候选默认配置跨“48 题选参集 + 78 题未见检验集”双双过硬门禁时，才同步更新 `src/store.mjs`。
+
+### 5I.1 五组严格设计的实验
+
+#### 实验 R1：补齐默认配置 `k5_m2` 在新增 48 题的缺失基线
+- 在 `docs/experiments/phase2-paging-v2/sample-ext48.json`（48 题）上补跑生产默认 `page_in(k=5, preview=800, m=2)`，与既有 `snippet`、`fulltext(k=5)`、`page_in_k8_m3` 组成完整的 **96 题四方同题配对表**，彻底补上“线上默认配置在 ext48 表现未知”的最大评测缺口。
+
+#### 实验 R2：补齐缺失的 2/10 题型（+30 题 → 126 题 10/10 全题型覆盖）
+- 从 `opensearch-bm25.jsonl` 取出全部剩余两类题型（与前 8+12+96 题零交集）：
+  - **`miscellaneous`（全部 20 题**，OpenSearch R@10 = 90.0%）；
+  - **`high_level`（全部 10 题**，`expected_doc_ids = 0`，但有完整 `gold_answer` 与 `answer_facts`）；
+- 同口径对比 4 组：`snippet(k=5)`、`fulltext(k=5)`、默认 `page_in(k=5, m=2)`、`page_in_k8_m3`（`high_level` 评 `overall_correct`、`complete_pct`、`grounded_pct`，文档 Recall 记 `n/a`）；
+- **统一双口径指标**：全部 126 题除原有 `overall_correct`、`complete_pct`、`grounded_pct` 外，新增 **`resolved_and_grounded_rate`**（有答案题必须 `state !== 'GAP'` 且 `grounded === 1`，彻底杜绝 `qst_0436` 式返回 `GAP` 却靠部分猜测拿分的水分）。
+
+#### 实验 R3：4 组单变量精调消融（严格区分选参集 48 题 vs 独立检验集 78 题防过拟合）
+1. **R3a（Pass-2 压缩 + `preview_chars` 寻优）**：
+   - 先在 48 题主集上测 3 组：`k8_m3_compact`（`preview=800, compact_pass2=true`）、`k8_m3_p600_compact`（`preview=600, compact_pass2=true`）、`k8_m2_compact`（`preview=800, compact_pass2=true`），检验是否能同时达成“准确率 ≥ 85.4%、`grounded = 100%`、较 `fulltext` 省 Token ≥ 25%”；
+   - 若某配置在 48 题达标，**立即在未见 78 题（ext48 + 30）上做无调参盲测验证**，防止对首批 48 题过拟合！
+2. **R3b（Head 预览 vs Query-Focused 命中段预览 — 检验 Astra 核心提分假设）**：
+   - 固定相同 Top-8 候选、`m=3`、`preview_chars=800` 与新 Prompt，在 `ext48`（含 `qst_0290`、`qst_0381` 等 7 道“gold 已入 Top-8 却漏展开”的错题）与 48 题主集上单变量对比 `head` vs `query_passage`，专门汇报：**救回多少道漏展开错题 + `conflicting_info` 是否 0 退化**；若无净正收益或伤害冲突题，依证伪纪律果断舍弃。
+3. **R3c（解耦 `page_in`/`rewrite_search` 后的 `semantic` 12 题 + 本地 SQLite 端到端 `ask()` 轨道）**：
+   - 先做 **0 LLM 离线召回诊断**（对比原查询 SQLite FTS5 vs 停用词过滤+IDF 改进版 vs LLM 改写查询的 R@10）；
+   - 再在 12 道 `semantic` 题上实跑解耦后的 `page_in_rewrite_v2`，观察 `rewrite_rate_pct` 是否从 8.3% 实质提升以及准确率净变化；
+   - 另在 30 题分层子集（覆盖基础/项目/冲突/语义/长文推理）上实跑 **本地 51.2 万库 `data/search.sqlite` 接入 `ask(..., { retriever })` 的端到端成绩**，与 OpenSearch 候选轨道并列归档，坦诚揭示全库本地词法检索 vs 企业 OpenSearch 的真实差距。
+4. **R3d（`completeness` 12 题多文档 0-Token 离线拆分召回探针）**：
+   - 对 12 道 `completeness` 题（共 75 篇 gold docs），测试“单次 LLM 将汇总题拆为 2–3 个子查询分别检索 `data/search.sqlite` 去重合并 Top-10”的文档召回率变化（仅测召回、不盲目烧生成 Token）；仅当文档召回显著跃升（≥ +15 pp）才列入后续在线特性，否则诚实归档。
+
+#### 实验 R4：异构双裁判（Qwen3-235B）Schema 校准与扩集复核
+- 将 `JUDGE_POLICY` 与 `json_schema` 中的裸字段 `conflict` 重命名为 **`conflict_handled`**（并在描述中明确：`true if candidate accurately distinguishes contrasting/superseded positions and states either the authoritative resolution or genuine uncertainty; NOT whether an unresolved conflict remains`）；
+- 先重评原 48 题中的 `conflicting_info`（36 条，成本 < \$0.02），验证 `conflict_strict` 一致率与 Cohen's κ 的真实水平；
+- 再对 `ext48` 中的 `fulltext`、默认 `k5_m2` 与 R3 胜出配置（144 条）补跑 Qwen3-235B 异构盲评，使双裁判交叉验证覆盖 **96 题（288 条回答）**，消除“只验证选参集 48 题”的质疑。
+
+### 5I.2 严苛默认参数晋升门禁（防过拟合）
+只有当某个新配置（如 `k8_m3_compact` 或 `query_passage`）**同时满足以下全部 4 条**，才允许更新 `src/store.mjs` 的 `DEFAULT_HARNESS.retrieval`：
+1. **首批 48 题**：准确率高于旧默认 `k5_m2`（77.1%）且 `grounded_pct === 100.0%`；
+2. **独立未见 78 题（ext48 + 30）**：准确率 **≥** `k5_m2` 且 **≥** 旧 `k8_m3`，且 `resolved_and_grounded_rate` 不退化；
+3. **126 题整体成本**：平均 Token 较 `fulltext(k=5)` 压低 **≥ 25.0%**；
+4. **异构裁判稳健**：Qwen3-235B 口径下相对排名与净胜趋势一致。
+> 若无单一配置同时通过 4 项门禁，则严格保留生产默认 `k=5, preview_chars=800, m=2`（`promoted_to_default: false`），将未过门禁的策略如实归档为实验发现或回退。
+
+### 5I.3 归档产物与 Commit
+- 归档文件（3 文件极简同构）：`docs/experiments/phase2-paging-r2/` 下输出 `sample-extra30.json`、`metrics.json`、`scores.json`。
+- **预计单次复跑成本**：复用旧缓存后约 **\$0.6 – \$1.2**。
+- **Commit 节点**：`Phase 5I: 完成 126 题 10/10 全题型评测、Pass-2 压缩与命中段预览消融及双裁判校准`
+
+---
+
+## Phase 5J：交付总报告终稿同步与全仓发版验收
+
+> **领域边界**：仅同步文档与终审验收（`docs/submission/challenge05-report.md`, `README.md`, `docs/spec/evo-harness.md`），不再修改 `src/` 逻辑。
+
+### 5J.1 原地同步清单
+1. **[challenge05-report.md](../submission/challenge05-report.md)**：
+   - **§1.4 / §1.5 / §2.1 / §2.2**：同步 `src/` 精确行数、Prompt 行号锚点、固定/浮动 `as_of` 时间语义、聚类级共振过滤与 `retriever` 热插拔接口；
+   - **§2.3**：以 Phase 5G 刷新后的真实按桶 `git diff` 原地替换旧 diff（确保 `pb_003` 零单人噪声 `Blue tunnel` 残留）；
+   - **§3.2**：原地升级为 **126 题（10/10 全题型）完整对比表**（含默认 `k5_m2` 完整成绩、双口径 `overall_correct` & `resolved_and_grounded`、R3 帕累托消融与证伪结果、本地 SQLite 端到端 vs OpenSearch 固定候选双轨边界、校准后的 96 题 Qwen3-235B 异构双裁判一致性）；同步刷新 C3 真二轮 `"Alder"` 澄清 E2E 记录；
+   - **§3.3(2)**：同步 Phase 5F 统一三列口径（`selected / correct_update / stable_mis_edits`）、未来生效 PR 拦截、同一主干双时点时间旅行与回退同步恢复 `gaps.json`；
+   - **§3.4**：同步 Phase 5G `unbucketed` 真 `privilege_leak` 拦截、`minUsers=1 vs 2` 单人噪声对照、真实多轮与一轮完整率、固定 11/05 vs 浮动现行双时点演进及跨日凑共振实测；
+   - **§3.6 / §5.1**：更新诚实边界与二轮 Review 证伪/修复贡献声明。
+2. **[README.md](../../README.md) & [docs/spec/evo-harness.md](evo-harness.md)**：仅最小同步单测总数、`phase2-paging-r2` 索引链接与 2 处新增契约（回退账本同步、聚类级信号校验），拒绝在多个文档中重复粘贴实验表。
+
+### 5J.2 终审发布门禁（Checklist）
+- [ ] `npm test` 全部确定性单测 100% 通过（0 跳过）；
+- [ ] 全新工作区执行 `npm run harness -- demo` 无报错且产出可独立 `git log / git show / git branch` 核验的真实仓库；
+- [ ] 一次性内联 `node -e` 命令校验：报告全部相对链接指向 Git 已追踪文件、源码 `#L` 行号与 `src/` 行数精确匹配、全部关键指标与对应 `metrics.json` 逐项一致、零临时校验脚本残留；
+- [ ] `git status` 干净，无 `.env` 或未跟踪产物污染。
+- **Commit 节点**：`Phase 5J: 同步二轮精调与 126 题全题型实证，完成赛题 5 终稿交付验收`
