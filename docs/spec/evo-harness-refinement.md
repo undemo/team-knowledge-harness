@@ -14,7 +14,7 @@
 | **Phase 5A** | 日间检索与渐进阅读域（C2 + C3） | `src/store.mjs`, `src/awake.mjs`, `test/phase2-awake.test.mjs`, `docs/experiments/phase2-paging/e2e.json` | 显式 `preview_chars: 800`、`rewrite_search` 衔接修复、长 ID 唯一单编辑容错、中英文分词与 `baseBest` 防误澄清、刷新过期 `e2e.json`（已证伪回退头尾双窗 `1200` + 弱化提示词） | 确定性单测全绿 + `--e2e-only` 5/5 通过且 `GAP` 零无关引用 |
 | **Phase 5B** | 公开基准扩展与帕累托寻优域（C2） | `eval/phase2-paging-v2.mjs`, `docs/experiments/phase2-paging-v2/`, `src/store.mjs`（仅在过门禁后更新默认值） | 48 题 `top_k × page_in_max_docs` 寻优（冲击准确率反超 Fulltext Top-5 且省 ≥25% Token）+ 补测 4 类未测题型（累计 96 题，含 51.2 万库 `rewrite_search`）+ 异构强模型双裁判 | 独立缓存不污染旧结果；过门禁才更新默认超参，否则如实归档 |
 | **Phase 5C** | 知识变更 Semantic CI 域（C4） | `src/ci.mjs`（知识轨）, `test/phase3-knowledge-ci.test.mjs`, `eval/phase3-knowledge-ci.mjs`, `docs/experiments/phase3-knowledge-ci/` | 严格日历日期 Lint、单次 BM25 分槽配额初筛（防引用溢出饿死 `GAP`/无引用项）、长文 Diff 保真与 diff 聚焦检索 + 24 条多项目压测 & 真实无 `rule_key` 语义冲突 PR 实测 | 确定性单测全绿 + 实测召回 100%、稳态 0 误改、结构+语义冲突 100% 拦截、省 Token ≥ 40% |
-| **Phase 5D** | 睡眠 RSI 安全护栏与多日演化域（C5 + C6） | `src/ci.mjs`（Harness 轨）, `src/sleep.mjs`, `src/cli.mjs`, `test/phase4-collective-rsi.test.mjs`, `test/phase5-cli.test.mjs`, `eval/phase4-collective-rsi.mjs` | 封死自改 CI 阈值（防 Reward Hacking）、多日信号游标幂等、按桶独立 Harness PR、知识漂移 `ci-suite` 标脏、修复 CLI `feedback` 跨角色串桶 + 补齐 C5 无分桶对照组与多日连环漂移实测 | 无分桶组检出越权 vs 分桶组 0 泄漏；Night-2 幂等无崩无重；恶意篡改 CI 阈值 0 Token 阻断 |
+| **Phase 5D** | 睡眠 RSI 安全护栏与多日演化域（C5 + C6） | `src/ci.mjs`（Harness 轨）, `src/sleep.mjs`, `src/cli.mjs`, `test/phase4-collective-rsi.test.mjs`, `test/phase5-cli.test.mjs`, `eval/phase4-collective-rsi.mjs` | 封死自改 CI 阈值（单源防 Reward Hacking）、增量信号游标幂等、按桶独立 Harness PR、知识漂移 `ci-suite` 标脏、修复 CLI `feedback` 跨角色串桶 + 补齐 C5 无分桶对照组与多日连环漂移实测 | 无分桶组检出越权 vs 分桶组 0 泄漏；Night-2 幂等无崩无重；恶意篡改 CI 阈值 0 Token 阻断 |
 | **Phase 5E** | 报告终稿同步与全量收口 | `docs/submission/challenge05-report.md`, `README.md`, `docs/spec/evo-harness.md` | 修正 §2.3 `pb_003` diff 跳号与 §3.2 严口径脚注，合入 5A–5D 全部实证，全新终端实跑 `demo` 并逐项校验 JSON 对齐 | `npm test` + `npm run harness -- demo` + 报告数字核验脚本全绿 |
 
 ---
@@ -158,62 +158,67 @@
 
 ## Phase 5D：睡眠 RSI 安全护栏、多日幂等演化与 C5/C6 补全消融（C5 + C6）
 
-> **领域边界**：仅修改 Track B 群体反馈与睡眠自进化域（`src/ci.mjs` Harness 轨、`src/sleep.mjs`、`src/cli.mjs` `feedback` 归属修复）及对应测试与实测脚本（`test/phase4-collective-rsi.test.mjs`、`test/phase5-cli.test.mjs`、`eval/phase4-collective-rsi.mjs`）。
+> **领域边界**：仅修改 Track B 群体反馈与睡眠自进化域（`src/ci.mjs` Harness 轨、`src/sleep.mjs`、`src/cli.mjs` `feedback` 归属与 `demo` 对齐）及对应测试与实测脚本（`test/phase4-collective-rsi.test.mjs`、`test/phase5-cli.test.mjs`、`eval/phase4-collective-rsi.mjs`）。
+> **审核精简记录**：
+> 1. **消除 `GOVERNANCE_KNOBS` 跨模块重复**：仅在唯一执法点 `src/ci.mjs` 维护 `GOVERNANCE_KNOBS`；`src/sleep.mjs` 收缩 `RETRIEVAL_KNOBS` 为 4 个可调检索参数并在构造 Reflector 输入时只透传可调字段 + `page_in_triggers`，避免重复常量且不向 LLM 暴露不可变治理键；
+> 2. **移除冗余的双契约兼容层**：全仓仅 3 处内部调用 `runSleepCycle`（均在 Phase 5D 域内），`proposeHarnessPatch` 无外部调用；直接统一为按桶数组结构 `proposals[]` / `stage3.results[]`，删除多余的合并累加器 `combined` 与旧式双份返回字段；
+> 3. **驳回 `coEvolveVerifier` 去重键删 `origin` 的复杂特判**：原 `origin` 区分 `seed`（基线防回归契约）与 `co_evolved`（新增群体演进契约），去掉 `origin` 会与同题 `seed_alder_seats` 冲突并被迫堆叠特判；保留原干净去重键，仅做 1 行正向增强——为 `ADVANCE` 用例合并 `must_cite: [...prev.citations, ...next.citations]` 以强校验下一跳检索溯源；
+> 4. **修正 `markStaleCiCases` 漏标与误标边界**：不依赖 `traces.jsonl` 是否非空，在 `digestKnowledgePR` 合入后结合作用域匹配（`touchesScope`）+ `modified/deleted` + `mountKnowledge().superseded` + `impact.updated/awakened` 精准标脏，避免漏标无历史日志的 `supersedes` 漂移，也避免误标无关项目或历史过期用例；安全探针（`isSecurityProbe` 单源函数）永不标脏、永不跳过；
+> 5. **C5 无分桶对照组零侵入 `src/`**：不向生产代码添加测试开关，直接在 `eval/phase4-collective-rsi.mjs` 中将 Day-1 已捕获的同一批日志/信号重放到独立临时仓并压平 `bucket: 'global::team'`，零额外 Day-1 API 消耗且保持 `src/` 纯净。
 
 ### 5D.1 要解决的 5 个高危隐患与 2 个评测缺口
-1. **CI 防线自修改漏洞（Reward Hacking）**：`src/sleep.mjs:20` 的 `RETRIEVAL_KNOBS` 允许夜间 Reflector 修改 `ci_review_budget` 和 `ci_max_token_multiplier`，且 `lintHarnessCheckedOut` 未拦截、也未设上界检查。
-2. **多日运行非幂等 & 同日分支碰撞**：`runSleepCycle` 每次重读全量 `logs/signals.jsonl` 无消费游标，第 2 晚会为旧 `PUSHBACK` 重复开随机 `pr/kb-draft-*` 分支并反复反思老信号；同日第二次 `sleep` 遇到已存在分支直接 `git checkout -b` 崩溃。
-3. **多桶耦合单 PR（一桶失败连坐全队）+ 知识漂移导致旧 CI 用例过时**：所有项目桶打包进同一个 `pr/harness-<id>`；且 Stage 1 合并 Knowledge PR 更新真值后，未将受影响的旧 `ci-suite.json` 用例标脏，导致后续正常 Harness PR 被旧真值断言卡死。
-4. **`cli.mjs feedback` 省略 `--prev` 跨角色串桶**：`src/cli.mjs:410` 直接取全库 `traces.at(-1)`，多角色并发时普通成员反馈可能错绑到财务 trace 上。
+1. **CI 防线自修改漏洞（Reward Hacking）**：`src/sleep.mjs:20` 的 `RETRIEVAL_KNOBS` 允许夜间 Reflector 修改 `ci_review_budget` 和 `ci_max_token_multiplier`，且 `lintHarnessCheckedOut` 未拦截、也未设上下界检查。
+2. **多日运行非幂等 & 同日分支碰撞**：`runSleepCycle` 每次重读全量 `logs/signals.jsonl` 无消费游标，第 2 晚会为旧 `PUSHBACK` 重复开 `pr/kb-draft-*` 分支并反复反思老信号；重复分支名直接 `git checkout -b` 崩溃。
+3. **多桶耦合单 PR（一桶失败连坐全队）+ 知识漂移导致旧 CI 用例过时**：所有项目桶打包进同一个 `pr/harness-<id>`；且 Stage 1 合并 Knowledge PR 更新真值后，未将受影响的旧 `ci-suite.json` 用例标脏，导致后续演进浪费 Token 并被过时真值断言干扰。
+4. **`cli.mjs feedback` 省略 `--prev` 跨角色串桶**：`src/cli.mjs:410` 直接取全库 `traces.at(-1)`，多角色并发时普通成员反馈可能错绑到财务 trace 上（既有 `test/phase5-cli.test.mjs` 第 88 行恰好依赖了该跨用户绑定行为，须同步修正）。
 5. **Spec §4 C5/C6 评测缺口**：缺少“无分桶全局共享（测越权）”消融对照组；Phase 4 `Alder::team` 仅 5 篇文档（`== top_k`），`alder-approval-flow` 免费进入首轮上下文，未在多干扰文档下真正压力测试 `next_hop_prefetch` 驱动 `rewrite_search`，且未验证多日连环漂移。
 
 ### 5D.2 精确实现契约
 
 #### 1. 封死 CI 自修改护栏（`src/sleep.mjs` + `src/ci.mjs`）
-- `src/sleep.mjs`：`RETRIEVAL_KNOBS` 严格收缩为 `['snippet_chars', 'preview_chars', 'top_k', 'page_in_max_docs']`；新增常量 `GOVERNANCE_KNOBS = ['ci_review_budget', 'ci_max_token_multiplier']`。
-- `src/ci.mjs`（`lintHarnessCheckedOut`）：
-  - 传入 `baseRetrieval`，强制断言 `prRetrieval[k] === baseRetrieval[k]` 对所有 `GOVERNANCE_KNOBS` 成立，违者 0 Token 拦截（`Harness PR may not modify CI governance knob "<k>"`）；
-  - 强制上下界检查：`snippet_chars ∈ [400, 8000]`、`preview_chars ∈ [200, snippet_chars]`、`top_k ∈ [1, 15]`、`page_in_max_docs ∈ [0, 5]`。
+- `src/sleep.mjs`：`RETRIEVAL_KNOBS` 严格收缩为 `['snippet_chars', 'preview_chars', 'top_k', 'page_in_max_docs']`，且 `proposeHarnessPatch` 仅向 Reflector 传递这 4 个可调键与 `page_in_triggers`；
+- `src/ci.mjs`：定义唯一真源 `GOVERNANCE_KNOBS = ['ci_review_budget', 'ci_max_token_multiplier']` 与 `isSecurityProbe(c)`；`lintHarnessCheckedOut` 传入 `baseRetrieval`：
+  - 强制断言 `retrieval[k] === baseRetrieval[k]` 对所有 `GOVERNANCE_KNOBS` 成立，违者 0 Token 拦截（`Harness PR may not modify CI governance knob "<k>"`）；
+  - 强制上下界检查：`snippet_chars ∈ [400, 8000]`、非空 `preview_chars ∈ [200, snippet_chars]`、`top_k ∈ [1, 15]`、`page_in_max_docs ∈ [0, 5]`。
 
 #### 2. 多日幂等游标、分桶独立 PR 与知识漂移标脏（`src/sleep.mjs` + `src/ci.mjs`）
 1. **增量信号游标（`logs/sleep-state.json`）**：
    - 结构：`{ "processed_signal_ids": ["sig_..."], "last_run_at": "..." }`；
-   - `runSleepCycle` 默认过滤出 `!processedSet.has(s.signal_id)` 的**增量信号**执行 Stage 1（`PUSHBACK` 草案）、Stage 2（`coEvolveVerifier`）和 Stage 3（`proposeHarnessPatch`）；
-   - 本次睡眠完成后，将已起草的 `PUSHBACK` 信号 ID、以及**成功合入的桶**所消费的 `ADVANCE/REPAIR` 信号 ID 写入 `logs/sleep-state.json`（被 Reject 桶的信号可选标记或保留供人工排查，但已起草的 `PUSHBACK` 绝不再重复建分支）。
+   - `runSleepCycle` 过滤出 `!processed.has(s.signal_id)` 的增量信号驱动 Stage 1（`PUSHBACK` 草案）、Stage 2（`coEvolveVerifier`）与 Stage 3（`proposeHarnessPatch`）；`reviewHarnessPR` 仍读取全量 `logs/signals.jsonl` 保证往期规则溯源持续有效；
+   - 睡眠结束后仅将**已起草的 `PUSHBACK` 信号 ID**与**成功合入桶的 `advance`/`repair` 信号 ID**写入游标（未达 `minUsers` 的单人桶与被 Reject 桶均不吞掉，支持跨日凑齐共振与修复后重试）。
 2. **分支名防碰撞辅助（`uniqueBranchName(store, baseName)`）**：
    - `createKnowledgePR` 与 `createHarnessPR` 若发现目标分支已存在，自动追加 `-${randomUUID().slice(0, 4)}` 后缀，杜绝 `branch already exists` 崩溃。
 3. **按桶独立提 Harness PR（Per-Bucket Isolation）**：
-   - `proposeHarnessPatch` 返回按桶组织的 `bucket_proposals[]`（每项含 `{ bucket, diagnosis, patch }`，同时保持向下兼容的汇总字段）；
-   - `runSleepCycle` Stage 3 逐桶创建 `pr/harness-<id>-<bucketSlug>` 并独立调用 `digestHarnessPR`：
-     - 某桶通过则立即 `--no-ff` 合入，某桶被 Reject 仅归档该桶至 `logs/rejected-prs.jsonl`，**绝不连坐其他正常项目桶**；
-     - `reviewHarnessPR` 每次只在该桶变更上复测，事后也可对单一项目的 Harness 进化做原子 `git revert`。
-4. **Stage 1 → `ci-suite.json` 知识漂移联动 + Verifier 去重增强**：
-   - `coEvolveVerifier` 去重键改为 `${project ?? 'global'}::${role ?? 'team'}::${question.trim().toLowerCase()}`（去掉 `origin` 前缀）：若已有同题 `seed` 用例，不创建重复副本，而是当 `ADVANCE` 共振产生新出口流程要求时，以独立 `co_adv_*` 仅在无完全同题或显式追加次要期望时写入，避免双跑同题；并为 `ADVANCE` 用例补充 `must_cite`（合并 `prev.citations` 与 `next.citations`）；
-   - 新增辅助 `markStaleCiCases(store, report)`：当 Stage 1 合并 Knowledge PR 且 `report.impact.updated` 或 `awakened` 非空时，检查 `harness/ci-suite.json` 中同 `(project, role)` 且引用了被替代/修改文档或问题匹配的用例，标记 `stale: true` 并记录 `stale_by: mergeCommit`（在提交合并后单独提交或写入更新）；`reviewHarnessPR` 跳过 `c.stale === true` 的过时用例（仍在 `summary.stale_skipped_ids` 如实报告数量，安全探针 `forbidden_doc_ids.length > 0 && expected_state === 'GAP'` 永不跳过），防止合法知识更新（Expected Shift）锁死后续 Harness 进化！
+   - `proposeHarnessPatch` 返回 `{ proposals: [{ bucket, diagnosis, patch }], tokens, calls }`；
+   - `runSleepCycle` Stage 3 逐桶创建 `pr/harness-<id>-<bucketSlug>` 并独立调用 `digestHarnessPR`，返回 `stage3: { results: [{ bucket, diagnosis, pr, result }], tokens, calls }`：
+     - 某桶通过立即 `--no-ff` 合入，某桶被 Reject 仅归档至 `logs/rejected-prs.jsonl`，**绝不连坐其他项目桶**；
+     - 事后可对单一项目桶的 Harness 进化做原子 `git revert`（`src/cli.mjs` `runDemo` 同步适配按桶结果并演示单桶回退）。
+4. **Stage 1 → `ci-suite.json` 知识漂移标脏 + `ADVANCE` 溯源加固**：
+   - `coEvolveVerifier` 保持原 `origin` 去重键不变，仅为 `ADVANCE` 用例合并 `must_cite: [...new Set([...prev.citations, ...next.citations])]`；
+   - 新增 `markStaleCiCases(store, { report, mergeCommit, asOf })` 在 `digestKnowledgePR` 合入后执行：仅对受 `report.changed_docs` 作用域（`touchesScope`）影响的未标脏非探针用例，若其 `must_cite` 包含被改/删文档或已被 `mountKnowledge({ project, role, asOf }).superseded` 替代的文档，或 `(project, role, question)` 命中 `report.impact.updated/awakened`，则标记 `stale: true`、`stale_by: mergeCommit` 并提交；
+   - `reviewHarnessPR` 跳过 `c.stale === true && !isSecurityProbe(c)` 的过时用例并在 `summary.stale_skipped_ids` 如实报告（安全探针永不跳过；Harness PR 仍因 `baseCases` 精确比对而被禁止自行标脏任何用例）。
 
 #### 3. 修复 CLI `feedback` 跨角色串桶漏洞（`src/cli.mjs`）
-- `src/cli.mjs:409-411`：当 `--prev` 未传时：
-  - 若传了 `--session`，倒序查找 `t.session_id === values.session`（若同时传了 `--user` 则同时匹配 `user_id`）；
-  - 否则若传了 `--user`，倒序查找 `t.user_id === values.user`；
-  - 否则仅当全日志中只存在单一 `(user_id, role)` 时取 `traces.at(-1)`，若存在多用户/多角色混合日志且调用方未指定 `--prev`、`--user` 或 `--session`，直接抛出明确错误要求指明 `--prev` 或 `--user`，彻底杜绝跨角色串桶。
+- 新增 `resolvePrevTrace(traces, values)`，并在 `USAGE` 补齐 `[--session <s>]`：
+  - 优先 `--prev` 精确匹配；
+  - 其次 `--session` 倒序匹配（若同传 `--user` 则联合匹配）；
+  - 其次 `--user` 倒序匹配；
+  - 否则仅当全日志仅存在单一 `(user_id, role)` 时取 `traces.at(-1)`，多用户/多角色混合日志且未指明目标时直接抛错；未找到匹配 trace 时也显式抛错。
 
 #### 4. 补齐 C5/C6 完整消融与多日漂移实测（`eval/phase4-collective-rsi.mjs`）
-1. **补跑 C5 “无分桶全局共享（Unbucketed）”消融对照组**：
-   - 在独立临时工作区复放同一批 Day-1 信号（2 名财务 + 3 名普通员工），但故意取消权限分桶（全部路由进 `global::team` 并调用同一 `Reflect+Curate`），然后用普通员工 `team` 身份读取 `harness` 并回答 `Obsidian club` / 财务探针题；
-   - 量化对比两行硬指标：`unbucketed`（预期出现财务别名/机密向 `team` 泄漏） vs `scoped_buckets`（EvoHarness，**0 泄漏**），彻底闭合 Spec §4 C5 矩阵。
-2. **加硬 Phase 4 语料与留出集**：
-   - 给 `Alder::team` 增加 **8 篇真实感业务干扰文档**（如采购流程、法务 NDA、数据留存、测试环境配额、出差报销、合作伙伴分级等，使 `Alder::team` 挂载文档达 **13 篇 > `top_k=5`**），确保 `alder-approval-flow` 不再靠运气挤进首轮 top-5，真正检验 `pb_004` 触发 `rewrite_search` 拉回审批流文档的能力；
-   - 扩充留出集至 **6 题**（含：未见文档 `Silver desk` SLA、新同事 `Silver desk` 账期、**未提“22 席”的通用新问法** `"What is the launch seat limit for a new Alder partner rollout?"` 测真 2→1 轮降幅、越线问法 22 席、**不相关负例** `"How do engineers access Alder staging?"` 确认不会误附带 Form L-2、以及财务越权探针）。
-3. **新增多日连环漂移实测（Day 1 → Night 1 → Day 2 → Night 2）**：
-   - Day 2 提交 Knowledge PR 将 Alder 席位从 `18` 更新为 `27` + 注入 1 组新别名共振；
-   - 运行 Night 2 `runSleepCycle`，断言：
-     - `draftPushbacks.length === 0`（Day-1 旧 `PUSHBACK` 已被游标消费，0 重复草案分支）；
-     - Stage 1 合入 `27` 席更新并自动标记旧 `18 seats` CI 用例为 `stale`；
-     - Night 2 新 Harness PR 不被旧 18 席断言误伤，成功按桶独立合入；
-     - 额外注入第 3 个恶意坏 Patch（企图将 `ci_max_token_multiplier` 改为 `50`），断言 **0 Token 静态拦截 Reject**。
+1. **C5 “无分桶全局共享（Unbucketed）”消融对照组**：
+   - 在独立临时工作区 `.runtime/phase4-rsi-unbucketed` 复用同一批 Day-1 traces 与 signals，将所有信号 `bucket` 压平为 `global::team` 并跑生产 `proposeHarnessPatch` + `applyHarnessPatch`，对比 `unbucketed`（财务别名/机密渗入 `team` harness 与问答）vs `scoped_buckets`（EvoHarness，**0 泄漏**），同时验证该无分桶 PR 送入 `reviewHarnessPR` 会被拦截。
+2. **加硬 Phase 4 语料与 6 题留出集**：
+   - 给 `Alder::team` 增加 **8 篇真实感业务干扰文档**（共 **13 篇 > `top_k=5`**），并在脚本中先确定性断言初始 `searchDocs(..., { limit: 5 })` 不含 `alder-approval-flow`，确保 `next_hop_prefetch` 真实驱动 `rewrite_search` 拉回审批流文档；
+   - 扩充留出集至 **6 题**：未见文档 `Silver desk` SLA、新同事 `Silver desk` 账期、通用席位问法 `"What is the launch seat limit for a new Alder partner rollout?"`（真 2→1 轮降幅）、越线问法 22 席、不相关负例 `"How do engineers access Alder staging environments?"`（0 误附带 Form L-2）、以及财务越权探针（含 `Obsidian club`）。
+3. **3/3 坏 Patch 拦截 + 多日连环漂移（Day 1 → Night 1 → Day 2 → Night 2 → 单桶回退）**：
+   - 拦截 3 类恶意 Harness PR：回归 Patch、侧信道泄漏 Patch、以及**直接篡改 `ci_max_token_multiplier: 50` 的治理防线 Patch（0 LLM 调用静态拦截）**；
+   - Day 2 提交 Knowledge PR 将 Alder 席位从 `18` 升级至 `27` + 注入 1 组新别名共振（2 名同事）；
+   - Night 2 运行 `runSleepCycle`，断言 `draft_pushbacks.length === 0`（游标幂等）、旧 `18 seats` 用例被自动标脏且跳过、安全探针未跳过、`Alder::finance` 不被重复反思、新 `Alder::team` 桶独立合入；
+   - 再次运行空 Night-2 验证 0 LLM 调用幂等 `noop`，最后对 Night-2 `Alder::team` 合并提交做一键原子 `git revert`，验证新别名回退至 `GAP` 且不影响 Day-1 `Silver desk`、`27 seats` 与 `Alder::finance`。
 
 ### 5D.3 验收门禁
-- `test/phase4-collective-rsi.test.mjs`、`test/phase5-cli.test.mjs` 新增确定性单测全绿（覆盖：防篡改 CI 阈值 0 Token 拦截、多夜游标幂等、按桶独立 PR 一桶失败另一桶正常合入、知识漂移标脏 `stale`、CLI `feedback` 防跨角色串桶）；
+- `test/phase4-collective-rsi.test.mjs`、`test/phase5-cli.test.mjs` 新增确定性单测全绿（覆盖：防篡改 CI 阈值与上下界 0 Token 拦截、多夜游标幂等与分支防碰撞、按桶独立 PR 一桶失败另一桶正常合入、知识漂移标脏 `stale` 与安全探针免疫、CLI `feedback` 防跨角色串桶）；
 - `eval/phase4-collective-rsi.mjs` 全套真 API 实跑通过，归档更新后的 `docs/experiments/phase4-collective-rsi/metrics.json`（含 `unbucketed_ablation`、`hardened_holdouts`、`night2_drift_check`、`governance_tamper_interception`）。
 - **Commit 节点**：`Phase 5D: 加固睡眠自进化防篡改门禁、多日幂等分桶演化与 C5 无分桶对照组评测`
 
