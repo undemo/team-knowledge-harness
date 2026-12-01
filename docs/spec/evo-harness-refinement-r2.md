@@ -45,7 +45,7 @@
 | **Phase 5G** | Track B 群体信号全链隔离、聚类防噪与安全护栏（C5 + C6） | `src/signals.mjs`, `src/ci.mjs`(Harness 轨), `src/sleep.mjs`(Stage 2–3), `test/phase4-collective-rsi.test.mjs`, `eval/phase4-collective-rsi.mjs` | `captureSignal` 前后轨迹同域/同人强校验、聚类级 `minUsers` 共振过滤、游标仅吞已消费信号、强制新增/修改项溯源与多角色防泄、C5 `minUsers=1 vs 2` + `unbucketed` 真 `privilege_leak` 拦截 + 历史/现行双时点演进 | 确定性单测全绿 + `pb_003` 零单人噪声 + `unbucketed` 触发 `privilege_leak` + 时间旅行双时点 PASS |
 | **Phase 5H** | 日间检索接口、渐进分页压缩、命中段预览与多轮澄清（C2 + C3） | `src/awake.mjs`, `test/phase2-awake.test.mjs`, `eval/phase2-paging.mjs`(E2E), `docs/experiments/phase2-paging/e2e.json` | 可插拔 `retriever` + FTS5 快照复用、Pass-2 未选中长文 1 行压缩（可配）、`query_passage` 命中段首屏（可配）+ 隐藏区风险词扫描、解耦 `page_in`/`rewrite_search` 互斥、收紧假 `CONFLICT`、修复 `GAP` 正文/引用一致、真二轮 `"Alder"` 澄清 | 确定性单测全绿 + `--e2e-only` 含真实二轮澄清全绿（不改默认超参） |
 | **Phase 5I** | 126 题 10/10 全题型评测、可控消融与双裁判校准（C2） | `eval/phase2-paging-r2.mjs`, `docs/experiments/phase2-paging-r2/`, `src/store.mjs`(仅双集过门禁时) | 补默认 `k5_m2` 在 ext48 成绩 + 补 `miscellaneous`(20)/`high_level`(10) → **126 题 10/10 题型**；严格单变量消融 Pass-2 压缩、`preview_chars`、`query_passage`、解耦 `rewrite_search`、本地 SQLite 端到端；修复 `conflict_handled` 异构双裁判 | 新缓存物理隔离；双口径统计；跨集（48 + 78）同时过硬门禁才晋升默认值，否则如实回退/保留默认 |
-| **Phase 5J** | 交付总报告二轮终稿同步与全仓发版验收 | `docs/submission/challenge05-report.md`, `README.md`, `docs/spec/evo-harness.md` | 原地更新 126 题全题型、修复后 `git diff`、C4 统一口径、C5/C6 补全消融、诚实双轨检索边界；全仓单测 + `demo` + 一次性链接/行号/数字核验 | `npm test` 全绿 + `npm run harness -- demo` 全绿 + `git status` 干净 |
+| **Phase 5J** | 交付总报告二轮终稿同步与全仓发版验收 | `docs/submission/challenge05-report.md`, `README.md`, `docs/spec/evo-harness.md` | 收口 126 题主表与 48/78 消融表（消除 96 题旧表冗余）、原地替换零噪声 diff 与 5F–5I 全量实证、补齐路由/4/4 拦截/成本/边界漂移；全仓单测 + `demo` + 内联核验 | `npm test` (43/43) + `npm run harness -- demo` + 内联链路/行号/指标核验 + `git status` 干净 |
 
 ---
 
@@ -250,21 +250,27 @@
 
 ## Phase 5J：交付总报告终稿同步与全仓发版验收
 
-> **领域边界**：仅同步文档与终审验收（`docs/submission/challenge05-report.md`, `README.md`, `docs/spec/evo-harness.md`），不再修改 `src/` 逻辑。
+> **领域边界**：仅同步文档与终审验收（`docs/submission/challenge05-report.md`, `README.md`, `docs/spec/evo-harness.md`），不再修改 `src/` 逻辑，不沉淀任何持久校验脚本。
+> **审核精简记录**：
+> 1. **消除报告表格膨胀与跨文档重复**：§3.2 以单一 **126 题（10/10 全题型）5 方主表**原地替代旧 96 题表（涵盖全部 10 类题型，避免重复堆叠 96 题与 126 题两套大表），将 48 题 2×2 寻优与 Phase 5I R3a/R3b 收口至一张“选参 48 vs 未见 78”精调与门禁对照表，R3c/R3d 收口为单节（双轨检索边界 + 拆分证伪），R4 以校准后 **96 题（288 条）**双裁判表原地替换旧 48 题表；`README.md` 与 `docs/spec/evo-harness.md` 仅做最小索引与漂移契约同步，绝不复制实验表；
+> 2. **补齐 7 处实查发现的真实漂移点**：修正 §3 顶部过时的 OpenRouter 路由说明（移除 `4089a0f` 已删去的 `/fp8` 后缀）；同步 `src/` 精确行数（**3,103 行**）、单测数（**43 项**）与偏移后的 Prompt 源码锚点（`src/awake.mjs#L172-L200`、`src/ci.mjs#L501-L507`）；同步 §2.3 Phase 5G 真实按桶 diff（`pb_002`/`pb_003`，零 `Blue tunnel` 残留，并精简附注 Night-2 跨日共振 diff）；补齐 §3.4 **4/4 恶意 Patch 拦截**（增补 `missing_provenance_patch` 0 调用静态拦截）；补齐原 Spec 漏列的 §3.5 C1–C6 验收总表、§4.1 Stage 2（`ask(..., { retriever })` 已就绪）、§4.2 刷新后的 C2/C4 月度成本口径与 §5.2 `43/43` 核验声明；
+> 3. **消除 §3.6 自相矛盾**：原 §3.6 仍把 `conflict_strict` 低一致率（`52.8% / κ=0.168`）列为未解局限，而 Phase 5I R4 已凭 `conflict_handled` Schema 校准将其修复至 **`94.4% / κ=0.880`**；本阶段将其替换为真正经实证确认的剩余边界（`completeness` 多文档天花板与拆分证伪、`compact_pass2` 在 `sample48` 上 2 例过度保守 `GAP` 致未过 Gate 1、`semantic` 跨词汇召回上限与长周期 200–1,000 主张规模）。
 
 ### 5J.1 原地同步清单
 1. **[challenge05-report.md](../submission/challenge05-report.md)**：
-   - **§1.4 / §1.5 / §2.1 / §2.2**：同步 `src/` 精确行数、Prompt 行号锚点、固定/浮动 `as_of` 时间语义、聚类级共振过滤与 `retriever` 热插拔接口；
-   - **§2.3**：以 Phase 5G 刷新后的真实按桶 `git diff` 原地替换旧 diff（确保 `pb_003` 零单人噪声 `Blue tunnel` 残留）；
-   - **§3.2**：原地升级为 **126 题（10/10 全题型）完整对比表**（含默认 `k5_m2` 完整成绩、双口径 `overall_correct` & `resolved_and_grounded`、R3 帕累托消融与证伪结果、本地 SQLite 端到端 vs OpenSearch 固定候选双轨边界、校准后的 96 题 Qwen3-235B 异构双裁判一致性）；同步刷新 C3 真二轮 `"Alder"` 澄清 E2E 记录；
-   - **§3.3(2)**：同步 Phase 5F 统一三列口径（`selected / correct_update / stable_mis_edits`）、未来生效 PR 拦截、同一主干双时点时间旅行与回退同步恢复 `gaps.json`；
-   - **§3.4**：同步 Phase 5G `unbucketed` 真 `privilege_leak` 拦截、`minUsers=1 vs 2` 单人噪声对照、真实多轮与一轮完整率、固定 11/05 vs 浮动现行双时点演进及跨日凑共振实测；
-   - **§3.6 / §5.1**：更新诚实边界与二轮 Review 证伪/修复贡献声明。
-2. **[README.md](../../README.md) & [docs/spec/evo-harness.md](evo-harness.md)**：仅最小同步单测总数、`phase2-paging-r2` 索引链接与 2 处新增契约（回退账本同步、聚类级信号校验），拒绝在多个文档中重复粘贴实验表。
+   - **顶部摘要 / §1.4 / §1.5 / §2.1 / §2.2 / §2.4**：同步 `src/` 精确行数（共 **3,103 行**：`store 342 / awake 562 / signals 193 / ci 807 / sleep 717 / cli 482`）、43 项单测、Prompt 精确锚点（`src/awake.mjs#L172-L200`、`src/ci.mjs#L7-L20`、`src/signals.mjs#L8-L17`、`src/sleep.mjs#L8-L18`、`src/ci.mjs#L501-L507`），并同步二轮新增契约（`revertCommitWithLedger`、统一 `caseDate` 标脏、未来生效 `eval_as_of` CI、全链信号校验与话题聚类共振、强制溯源与多角色隔离、`retriever` 热插拔 + `compact_pass2`/`query_passage` 开关 + 解耦补搜 + 真二轮澄清）；
+   - **§2.3**：以 Phase 5G 刷新后的真实按桶 `git diff`（`Alder::finance` `a27e63f` `pb_002` 与 `Alder::team` `9eeaa50` `pb_003`）原地替换旧 diff（零单人噪声 `Blue tunnel` 及 Carol 信号残留），并简附 Night-2 跨日共振合入 diff（`fa990ed`）；
+   - **§3 顶部 & §3.2**：修正 OpenRouter 路由说明（`pearl-research`）；以 **126 题（10/10 全题型）5 方主表**（含双口径 `overall_correct` & `resolved_and_grounded`）+ **选参 48 vs 未见 78 帕累托消融与 4 门禁裁决表**（`promoted_to_default: false`）原地替换旧 48/96 题冗表；合入 R3c（`semantic` 12 题解耦补搜 `5/12 → 7/12` + 30 题本地 SQLite 端到端 `ask()` vs OpenSearch 均 `20/30 = 66.7%` 双轨对比）与 R3d（`completeness` 75 篇拆分探针 `-5.4 pp` 证伪）；以 **96 题（288 条）校准双裁判表**原地替换旧 48 题表（`conflict_strict` `52.8%/0.168 → 94.4%/0.880`、`overall_correct` `99.3%/0.985`）；同步 C3 刷新后 `e2e.json`（真二轮 `"Alder"` `clarified_from` 续接与 `GAP` 正文零残留 `[id]`）；
+   - **§3.3(2)**：原地同步 Phase 5F 统一三列口径（`selected_recall 4/4`、`correct_update_recall 4/4`、`stable_mis_edits 0/20`、`10,868 tok / -62.5%`）、未来生效 PR 触发 Semantic CI、同一主干双时点时间旅行（11/01→18 席、11/05→27 席）与 `revertCommitWithLedger` 同步恢复 `gaps.json`（`gap_909b0c57` `open`）；
+   - **§3.4**：原地同步 Phase 5G `minUsers=1 vs 2` 单人噪声消融、`unbucketed` 真 `privilege_leak` 拦截、实测轮次与一轮完整率（`2 → 1 turns`，`0/3 → 3/3`）、**4/4 恶意 Patch 拦截**（新增 `missing_provenance_patch` 0 调用静态拦截）、固定 11/05 vs 浮动现行双时点演进与 Day-1 Carol + Day-2 Dave 跨日凑共振；
+   - **§3.5 / §3.6 / §4.1 / §4.2 / §5.1–5.2**：同步 C1–C6 验收总表、真实剩余边界、Stage 2 复用既有 `retriever` 接口、更新后 C2/C4 月度成本测算，以及二轮深度 Review 证伪/修复贡献与 `43/43` 核验声明。
+2. **[README.md](../../README.md) & [docs/spec/evo-harness.md](evo-harness.md)**：
+   - `README.md`：最小同步 `43` 项单测、`3,103` 行源码、补入 `evo-harness-refinement-r2.md` 与 `phase2-paging-r2` 索引链接；
+   - `docs/spec/evo-harness.md`：补入 `evo-harness-refinement-r2.md` 链接并最小更新 5 处已漂移契约（`logs/gaps.json` 回退重开字段、`awake.mjs` `retriever`/解耦补搜/真二轮澄清、`signals.mjs` 全链与聚类校验、`ci.mjs` `eval_as_of`/强制溯源/多角色隔离、`sleep.mjs` `revertCommitWithLedger`/统一 `caseDate` 标脏），绝不复制实验表。
 
 ### 5J.2 终审发布门禁（Checklist）
-- [ ] `npm test` 全部确定性单测 100% 通过（0 跳过）；
-- [ ] 全新工作区执行 `npm run harness -- demo` 无报错且产出可独立 `git log / git show / git branch` 核验的真实仓库；
-- [ ] 一次性内联 `node -e` 命令校验：报告全部相对链接指向 Git 已追踪文件、源码 `#L` 行号与 `src/` 行数精确匹配、全部关键指标与对应 `metrics.json` 逐项一致、零临时校验脚本残留；
+- [ ] `npm test` 全部 5 套件 **43/43** 确定性单测 100% 通过（0 跳过）；
+- [ ] 全新工作区执行 `npm run harness -- demo` 无报错且 `.runtime/demo` 产出可独立 `git log / git show / git branch` 核验的真实仓库；
+- [ ] 一次性内联 `node -e` 命令校验：报告全部相对链接指向 Git 已追踪文件、源码 `#L` 锚点与 `src/` 精确行数（3,103 行）逐项匹配、全部关键指标与对应 `metrics.json` / `e2e.json` 逐项一致、零临时校验脚本残留；
 - [ ] `git status` 干净，无 `.env` 或未跟踪产物污染。
 - **Commit 节点**：`Phase 5J: 同步二轮精调与 126 题全题型实证，完成赛题 5 终稿交付验收`
