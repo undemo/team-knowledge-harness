@@ -19,6 +19,7 @@ const TYPES_48 = ['basic', 'project_related', 'conflicting_info', 'info_not_foun
 const EXT_TYPES = ['intra_document_reasoning', 'constrained', 'completeness', 'semantic'];
 const GRID_CONFIGS = [
   { name: 'page_in_k5_m3', top_k: 5, preview_chars: 800, page_in_max_docs: 3 },
+  { name: 'page_in_k8_m2', top_k: 8, preview_chars: 800, page_in_max_docs: 2 },
   { name: 'page_in_k8_m3', top_k: 8, preview_chars: 800, page_in_max_docs: 3 },
   { name: 'page_in_k10_m3', top_k: 10, preview_chars: 800, page_in_max_docs: 3 },
 ];
@@ -40,7 +41,7 @@ function saveJson(file, value) {
 async function withRetry(fn, tries = 6) {
   for (let i = 0; ; i++) {
     try { return await fn(); } catch (e) {
-      if (i >= tries - 1 || !/429|rate|capacity|502|503|504|ECONNRESET|ETIMEDOUT|fetch failed/i.test(String(e.message))) throw e;
+      if (i >= tries - 1 || !/429|rate|capacity|502|503|504|ECONNRESET|ETIMEDOUT|fetch failed|timeout|aborted/i.test(String(e.message || e.name))) throw e;
       await new Promise((r) => setTimeout(r, 3000 * (i + 1)));
     }
   }
@@ -154,6 +155,7 @@ async function judgeAnswer(q, row, docsById, initialIds, model = DEEPSEEK_JUDGE)
 
   const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
     method: 'POST',
+    signal: AbortSignal.timeout(90_000),
     headers: {
       Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`,
       'Content-Type': 'application/json',

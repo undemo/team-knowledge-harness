@@ -70,15 +70,16 @@
 ### 5B.2 三组核心实验设计（`eval/phase2-paging-v2.mjs`）
 
 #### 实验 B1：原 48 题同题配对单变量帕累托寻优
-直接只读复用原 48 题（`docs/experiments/phase2-paging/sample.json`）及既有 `direct / snippet / fulltext(k=5) / page_in(k=5, m=2)` 分数作为固定锚点，锁定 `preview_chars = 800`，使用 Phase 5A 生产代码 `src/awake.mjs` 同题配对实跑 3 组递增配置：
+直接只读复用原 48 题（`docs/experiments/phase2-paging/sample.json`）及既有 `direct / snippet / fulltext(k=5) / page_in(k=5, m=2)` 分数作为固定锚点，锁定 `preview_chars = 800`，使用 Phase 5A 生产代码 `src/awake.mjs`（顺带修复实测第 53 题暴露的 `parseJson` 字符串裸换行崩溃）同题配对实跑 2×2 析因 + `k10_m3` 共 4 组配置：
 
-| 配置名 | `top_k` | `preview_chars` | `page_in_max_docs` | 单变量检验假说 |
+| 配置名 | `top_k` | `preview_chars` | `page_in_max_docs` | 实测结果（48 题） |
 | :--- | ---: | ---: | ---: | :--- |
-| `page_in_k5_m3` | 5 | 800 | 3 | 纯隔离 `m: 2 → 3`：保持首轮 Token 不变，检验解除 `project_related` 展开上限后的净收益 |
-| `page_in_k8_m3` | 8 | 800 | 3 | 隔离 `k: 5 → 8`（R@K +7.7 pp）：冲击准确率追平/反超 `fulltext(k=5)`（81.3%）且维持高 Token 省幅 |
-| `page_in_k10_m3` | 10 | 800 | 3 | 隔离 `k: 8 → 10`（全 OpenSearch Top-10，`project_related` R@10 升至 60.2%）：摸清宽召回与 Token 成本的帕累托前沿 |
+| `page_in_k5_m3` | 5 | 800 | 3 | 37/48（77.1%，grounded 94.4%，7,573 tok，`-28.5%`）— 单提 `m=3` 在 `k=5` 上 0 增益 |
+| `page_in_k8_m2` | 8 | 800 | 2 | 39/48（81.3%，grounded 97.2%，7,869 tok，`-25.7%`）— 追平 `fulltext` 且过 `-25%` 省幅，1 题 `GAP` 致 `grounded < 100%` |
+| `page_in_k8_m3` | 8 | 800 | 3 | **41/48（85.4%，grounded 100.0%，8,786 tok，`-17.1%`）**— 严格帕累托支配 `fulltext(k=5)`（+4.1 pp 且省 Token），`k=8 × m=3` 呈超加协同 |
+| `page_in_k10_m3` | 10 | 800 | 3 | 40/48（83.3%，grounded 100.0%，9,672 tok，`-8.7%`）— 第 9–10 名预览噪声带来边际递减 |
 
-- **Token 估算**：48 × 3 = 144 次问答 + 144 次评分，约 1.2M tokens（DeepSeek Flash 路由约 **\$0.10**）。
+- **实测结论与门禁落盘**：无单一配置同时满足“准确率 ≥+4.0 pp、省 Token ≥25% 且 `grounded === 100%`”，严格遵守证伪纪律保持 `DEFAULT_HARNESS.retrieval`（`k=5, preview=800, m=2`，`-38.8%` 省幅）不变（`promoted_to_default: false`），并选用帕累托最优前沿 `page_in_k8_m3` 完成 B2（96 题合并 **70.8% (68/96)** 追平 `fulltext` 且省 `-20.0%` Token；51.2 万库 `semantic` 单步 `rewrite_search` 触发率 8.3%、准确率 5/12 持平，证实纯词法改写无法突破语义召回上限）与 B3（`qwen/qwen3-235b-a22b-2507` 144 题盲评核心正确性一致率 **99.3% / Cohen's κ = 0.984**，排序与反超结论完全稳健）。
 
 #### 实验 B2：未测 4 大高价值题型扩展（+48 道零泄漏新题 → 总留出规模达 96 题，覆盖 8/10 题型）
 从 `docs/experiments/2026-11-30/artifacts/opensearch-bm25.jsonl` 中按等距确定性抽样（严守与此前 8 + 12 + 48 题零交集），每类抽 12 题共 **48 道新题**：
