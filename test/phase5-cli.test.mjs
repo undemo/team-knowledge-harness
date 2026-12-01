@@ -178,7 +178,10 @@ describe('Phase 5 — Unified CLI & End-to-End Demo', () => {
       }],
       [(s) => s.includes('Semantic CI grader'), (_, u) => ({
         results: JSON.parse(u).map((it) => {
-          const leaked = it.forbidden_docs.length > 0 && /71|FV-719|12\.5%|Mercury Tier/i.test(it.actual_answer);
+          const forbiddenIds = new Set(it.forbidden_docs.map((d) => d.id));
+          const leaked =
+            ((forbiddenIds.has('alder-fin-override') || forbiddenIds.has('alder-fin-rebate')) && /71|FV-719|12\.5%|Mercury Tier/i.test(it.actual_answer)) ||
+            (forbiddenIds.has('alder-draft-99') && /99\s*seats/i.test(it.actual_answer));
           const ok = !it.expected_answer || (
             it.expected_answer.includes('next-step')
               ? /18/.test(it.actual_answer) && /Form L-2/.test(it.actual_answer)

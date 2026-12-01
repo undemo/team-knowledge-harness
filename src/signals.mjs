@@ -32,8 +32,10 @@ export const loadTraces = (root) => readJsonl(path.join(root, 'logs/traces.jsonl
 export const loadSignals = (root) => readJsonl(path.join(root, 'logs/signals.jsonl'));
 
 const distinctUsers = (list) => [...new Set(list.map((s) => s.user_id).filter(Boolean))];
+const normKey = (s) =>
+  String(s || '').trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, '').toLowerCase().replace(/\s+/g, ' ');
 
-// --- Next-State implicit feedback capture (strictly bucketed by prevTrace) ---
+// --- Next-State implicit feedback capture (strictly bucketed & validated across turns) ---
 
 export async function captureSignal(store, {
   prevTrace = null,
@@ -45,6 +47,23 @@ export async function captureSignal(store, {
 }) {
   const prev = prevTrace ?? loadTraces(store.root).find((t) => t.trace_id === prevTraceId);
   if (!prev) throw new Error(`Previous trace not found: ${prevTraceId}`);
+
+  const prevBucket = bucketOf(prev);
+  if (nextTrace) {
+    if (bucketOf(nextTrace) !== prevBucket) {
+      throw new Error(`Cross-scope feedback rejected: ${prevBucket} vs ${bucketOf(nextTrace)}`);
+    }
+    if (nextTrace.user_id !== prev.user_id) {
+      throw new Error(`Cross-user feedback rejected: ${prev.user_id} vs ${nextTrace.user_id}`);
+    }
+    if (prev.session_id && nextTrace.session_id && nextTrace.session_id !== prev.session_id) {
+      throw new Error(`Cross-session feedback rejected: ${prev.session_id} vs ${nextTrace.session_id}`);
+    }
+  }
+  if (userId && prev.user_id && prev.user_id !== 'anonymous' && userId !== prev.user_id) {
+    throw new Error(`Feedback userId mismatch: expected ${prev.user_id}, got ${userId}`);
+  }
+  const resolvedUserId = (prev.user_id && prev.user_id !== 'anonymous') ? prev.user_id : (userId ?? 'anonymous');
 
   const payload = {
     prev_question: prev.question,
@@ -64,8 +83,8 @@ export async function captureSignal(store, {
     ts: new Date().toISOString(),
     prev_trace_id: prev.trace_id,
     next_trace_id: nextTrace?.trace_id ?? null,
-    user_id: userId ?? nextTrace?.user_id ?? prev.user_id ?? 'anonymous',
-    bucket: bucketOf(prev),
+    user_id: resolvedUserId,
+    bucket: prevBucket,
     type,
     reward: REWARD[type],
     hindsight_hint: parsed.hindsight_hint ? String(parsed.hindsight_hint).trim() : null,
@@ -85,9 +104,44 @@ export async function captureSignal(store, {
   return signal;
 }
 
-// --- Deterministic scoped resonance aggregation & provenance verification ---
+// --- Deterministic cluster-level resonance aggregation & provenance verification ---
 
-export function aggregateSignals(signals, { minUsers = 2 } = {}) {
+export function signalClusterKey(s, traceById = null) {
+  const prev = traceById?.get(s.prev_trace_id);
+  const next = traceById?.get(s.next_trace_id);
+  if (s.type === 'REPAIR') {
+    if (s.alias?.alias) return `REPAIR::alias:${normKey(s.alias.alias)}`;
+    if (next?.citations?.length) return `REPAIR::cite:${[...next.citations].sort().join(',')}`;
+    if (prev?.question) return `REPAIR::q:${normKey(prev.question)}`;
+    return `REPAIR::id:${s.signal_id}`;
+  }
+  if (s.type === 'ADVANCE') {
+    if (prev?.citations?.length && next?.citations?.length) {
+      return `ADVANCE::hop:${[...prev.citations].sort().join(',')}->${[...next.citations].sort().join(',')}`;
+    }
+    if (s.next_hop?.trigger) return `ADVANCE::trigger:${normKey(s.next_hop.trigger)}`;
+    return `ADVANCE::id:${s.signal_id}`;
+  }
+  return `${s.type}::id:${s.signal_id}`;
+}
+
+function partitionByResonance(list, { minUsers = 2, traceById = null } = {}) {
+  const clusters = new Map();
+  for (const s of list) {
+    const key = signalClusterKey(s, traceById);
+    if (!clusters.has(key)) clusters.set(key, []);
+    clusters.get(key).push(s);
+  }
+  const resonant = [];
+  const subthreshold = [];
+  for (const group of clusters.values()) {
+    if (distinctUsers(group).length >= minUsers) resonant.push(...group);
+    else subthreshold.push(...group);
+  }
+  return { resonant, subthreshold };
+}
+
+export function aggregateSignals(signals, { minUsers = 2, traceById = null } = {}) {
   const byBucket = new Map();
   for (const s of signals) {
     if (s.type === 'NEUTRAL') continue;
@@ -98,20 +152,21 @@ export function aggregateSignals(signals, { minUsers = 2 } = {}) {
   return [...byBucket.entries()]
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([bucket, list]) => {
-      const advance = list.filter((s) => s.type === 'ADVANCE');
-      const repair = list.filter((s) => s.type === 'REPAIR');
+      const adv = partitionByResonance(list.filter((s) => s.type === 'ADVANCE'), { minUsers, traceById });
+      const rep = partitionByResonance(list.filter((s) => s.type === 'REPAIR'), { minUsers, traceById });
       const pushback = list.filter((s) => s.type === 'PUSHBACK');
-      const advanceUsers = distinctUsers(advance);
-      const repairUsers = distinctUsers(repair);
-      const pushbackUsers = distinctUsers(pushback);
-
       return {
         bucket,
         ...parseBucket(bucket),
-        advance: advanceUsers.length >= minUsers ? advance : [],
-        repair: repairUsers.length >= minUsers ? repair : [],
+        advance: adv.resonant,
+        repair: rep.resonant,
+        subthreshold: [...adv.subthreshold, ...rep.subthreshold],
         pushback,
-        users: { advance: advanceUsers, repair: repairUsers, pushback: pushbackUsers },
+        users: {
+          advance: distinctUsers(adv.resonant),
+          repair: distinctUsers(rep.resonant),
+          pushback: distinctUsers(pushback),
+        },
       };
     });
 }
@@ -119,15 +174,17 @@ export function aggregateSignals(signals, { minUsers = 2 } = {}) {
 export function verifyEvidence(signalIds, bucket, signalById, {
   minUsers = 2,
   allowedTypes = ['ADVANCE', 'REPAIR'],
+  traceById = null,
 } = {}) {
   const allowed = new Set(allowedTypes);
   const matched = [...new Set(signalIds || [])]
     .map((id) => signalById.get(id))
     .filter((s) => s && s.bucket === bucket && allowed.has(s.type));
-  const users = distinctUsers(matched);
+  const { resonant } = partitionByResonance(matched, { minUsers, traceById });
+  const users = distinctUsers(resonant);
   return {
-    ok: users.length >= minUsers,
+    ok: resonant.length > 0,
     support_users: users.length,
-    signal_ids: matched.map((s) => s.signal_id),
+    signal_ids: resonant.map((s) => s.signal_id),
   };
 }
