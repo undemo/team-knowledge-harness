@@ -40,7 +40,7 @@ export function expandQuery(query, aliases = []) {
   return extras.length ? `${query} ${extras.join(' ')}` : query;
 }
 
-function queryTerms(query, aliases = []) {
+export function queryTerms(query, aliases = []) {
   const raw = [...new Set(tokenize(expandQuery(query, aliases)))];
   const filtered = raw.filter((t) => !STOPWORDS.has(t) && !ZH_PARTICLES.test(t));
   return filtered.length ? filtered : raw;
@@ -102,7 +102,7 @@ export function parseJson(text) {
   }
 }
 
-function extractPassage(body, terms, shownLen) {
+export function extractPassage(body, terms, shownLen) {
   if (!terms.length) return { text: body.slice(0, shownLen), focused: false };
   const termSet = new Set(terms);
   const hits = [];
