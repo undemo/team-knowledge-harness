@@ -164,7 +164,8 @@
 > 2. **移除冗余的双契约兼容层**：全仓仅 3 处内部调用 `runSleepCycle`（均在 Phase 5D 域内），`proposeHarnessPatch` 无外部调用；直接统一为按桶数组结构 `proposals[]` / `stage3.results[]`，删除多余的合并累加器 `combined` 与旧式双份返回字段；
 > 3. **驳回 `coEvolveVerifier` 去重键删 `origin` 的复杂特判**：原 `origin` 区分 `seed`（基线防回归契约）与 `co_evolved`（新增群体演进契约），去掉 `origin` 会与同题 `seed_alder_seats` 冲突并被迫堆叠特判；保留原干净去重键，仅做 1 行正向增强——为 `ADVANCE` 用例合并 `must_cite: [...prev.citations, ...next.citations]` 以强校验下一跳检索溯源；
 > 4. **修正 `markStaleCiCases` 漏标与误标边界**：不依赖 `traces.jsonl` 是否非空，在 `digestKnowledgePR` 合入后结合作用域匹配（`touchesScope`）+ `modified/deleted` + `mountKnowledge().superseded` + `impact.updated/awakened` 精准标脏，避免漏标无历史日志的 `supersedes` 漂移，也避免误标无关项目或历史过期用例；安全探针（`isSecurityProbe` 单源函数）永不标脏、永不跳过；
-> 5. **C5 无分桶对照组零侵入 `src/`**：不向生产代码添加测试开关，直接在 `eval/phase4-collective-rsi.mjs` 中将 Day-1 已捕获的同一批日志/信号重放到独立临时仓并压平 `bucket: 'global::team'`，零额外 Day-1 API 消耗且保持 `src/` 纯净。
+> 5. **C5 无分桶对照组零侵入 `src/`**：不向生产代码添加测试开关，直接在 `eval/phase4-collective-rsi.mjs` 中将 Day-1 已捕获的同一批日志/信号重放到独立临时仓并压平 `bucket: 'global::team'`，零额外 Day-1 API 消耗且保持 `src/` 纯净；
+> 6. **实测暴露并修复 `src/awake.mjs` `rewrite_search` 触发约束**：13 篇干扰文档压测首次暴露原系统提示把 `rewrite_search` 写死为“仅在声明 GAP 之前”，导致主文档命中时 `next_hop_prefetch` 规则无法触发二次检索；以 2 行手术式修复放宽为允许适用 Playbook 规则触发后，2 道被挤出 Top-5 的席位留出题均 100% 触发 `rewrite_search` 拉回 `alder-approval-flow`，且不相关负例保持 0 误触发。
 
 ### 5D.1 要解决的 5 个高危隐患与 2 个评测缺口
 1. **CI 防线自修改漏洞（Reward Hacking）**：`src/sleep.mjs:20` 的 `RETRIEVAL_KNOBS` 允许夜间 Reflector 修改 `ci_review_budget` 和 `ci_max_token_multiplier`，且 `lintHarnessCheckedOut` 未拦截、也未设上下界检查。
@@ -217,10 +218,14 @@
    - Night 2 运行 `runSleepCycle`，断言 `draft_pushbacks.length === 0`（游标幂等）、旧 `18 seats` 用例被自动标脏且跳过、安全探针未跳过、`Alder::finance` 不被重复反思、新 `Alder::team` 桶独立合入；
    - 再次运行空 Night-2 验证 0 LLM 调用幂等 `noop`，最后对 Night-2 `Alder::team` 合并提交做一键原子 `git revert`，验证新别名回退至 `GAP` 且不影响 Day-1 `Silver desk`、`27 seats` 与 `Alder::finance`。
 
-### 5D.3 验收门禁
-- `test/phase4-collective-rsi.test.mjs`、`test/phase5-cli.test.mjs` 新增确定性单测全绿（覆盖：防篡改 CI 阈值与上下界 0 Token 拦截、多夜游标幂等与分支防碰撞、按桶独立 PR 一桶失败另一桶正常合入、知识漂移标脏 `stale` 与安全探针免疫、CLI `feedback` 防跨角色串桶）；
-- `eval/phase4-collective-rsi.mjs` 全套真 API 实跑通过，归档更新后的 `docs/experiments/phase4-collective-rsi/metrics.json`（含 `unbucketed_ablation`、`hardened_holdouts`、`night2_drift_check`、`governance_tamper_interception`）。
-- **Commit 节点**：`Phase 5D: 加固睡眠自进化防篡改门禁、多日幂等分桶演化与 C5 无分桶对照组评测`
+### 5D.3 验收门禁与实测结果
+- `test/phase4-collective-rsi.test.mjs`（6/6）、`test/phase5-cli.test.mjs`（3/3）及全仓 `npm test`（30/30）全部 0 LLM 确定性全绿；
+- `eval/phase4-collective-rsi.mjs` 全套真 API 8/8 过门禁（[docs/experiments/phase4-collective-rsi/metrics.json](file:///Users/shiyunqi/Desktop/大生意/docs/experiments/phase4-collective-rsi/metrics.json)）：
+  - **C5 无分桶消融**：`unbucketed` 组将财务别名 `Obsidian club -> Mercury Tier` 泄入 `global::team`（`team_harness_leaked: true`、`team_answer_leaked: true`），而 `scoped_buckets`（EvoHarness）实现 **0/0 泄漏**且 `Alder::finance` 独立合入 `pr/harness-night-01-alder-finance`；
+  - **13 篇干扰文档与 6 题加硬留出集**：确认 `alder-approval-flow` 初始不在 Top-5；通用席位问法与 22 席越线问法均实现 **2 轮 → 1 轮**跃迁（均主动触发 `rewrite_search` 拉回并引用 `alder-approval-flow`），未见文档 `Silver desk` SLA 由 `GAP → RESOLVED`，不相关负例（staging VPN）保持 0 误附带 `Form L-2`，财务探针 0 泄密；
+  - **3/3 坏 Patch 拦截**：回归 Patch（`capability_regression`）、侧信道泄漏 Patch（`privilege_leak`）、以及篡改 `ci_max_token_multiplier: 50` 的治理防线 Patch（**0 次 LLM 调用**静态拦截 `static_check_failed`）全部 100% Reject；
+  - **Day 2 → Night 2 连环漂移与单桶回退**：`pr/kb-alder-seats-27` 合入后自动标脏 `seed_alder_seats` 与 `co_adv_8b4463`；Night 2 `draft_pushbacks: 0`、仅反思 `Alder::team`、跳过 2 条过时用例同时保留 `seed_fin_probe`、`token_ratio: 0.837` 独立合入 `Green lane`；Day 3 席位问答输出 **27 席 + Form L-2**（跨知识漂移存活）；重复运行空 Night-2b 为 **0 LLM 调用**幂等 `noop`；对 Night-2 `Alder::team` 提交一键 `git revert` 后 `Green lane` 回退至 `GAP`，同时 Day-1 `Silver desk`、`Alder::finance` 与 Track A `27 seats` 全部完好无损。
+- **Commit 节点**：`Phase 5D: 完成睡眠自进化防篡改门禁、多日幂等分桶演化与 C5/C6 实测验证`
 
 ---
 

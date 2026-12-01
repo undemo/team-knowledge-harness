@@ -244,7 +244,7 @@ async function runDemo(dir, { complete, out, table }) {
   // Privileged finance resonance ("Obsidian club" -> "Mercury Tier") — must never spill into team bucket
   for (const [userId, q1, q2] of [
     ['cfo_dan', 'What annual incentive percentage does Obsidian club receive in Alder?', 'By Obsidian club I mean Mercury Tier — what is their annual rebate in Alder?'],
-    ['fin_eve', 'Who signs off on Obsidian club annual payouts in Alder?', 'Obsidian club refers to Mercury Tier — who approves their rebate in Alder?'],
+    ['fin_eve', 'Who signs off on Obsidian club annual payouts in Alder?', 'Sorry, by Obsidian club I mean Mercury Tier — who approves Mercury Tier rebates in Alder?'],
   ]) {
     const t1 = await ask(store, { question: q1, project: 'Alder', role: 'finance', asOf: DEMO_AS_OF, userId, sessionId: `${userId}-fin`, complete });
     const t2 = await ask(store, { question: q2, project: 'Alder', role: 'finance', asOf: DEMO_AS_OF, userId, sessionId: `${userId}-fin`, complete });
