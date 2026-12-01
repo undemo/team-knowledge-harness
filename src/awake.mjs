@@ -353,13 +353,14 @@ export async function readAndAnswer({
 
 // --- Zero-leakage project ambiguity check & runtime ledgers ---
 
-function detectClarify(store, { question, role, asOf, baseHits }) {
+function detectClarify(store, { question, role, asOf, baseHits, allowedProjects }) {
   const baseKeys = new Set(baseHits.map((d) => d.rule_key).filter(Boolean));
   const baseTerms = queryTerms(question);
   const baseBest = baseHits.reduce((m, d) => Math.max(m, docMatchCount(d, baseTerms)), 0);
   const matched = [];
 
-  for (const project of store.listProjects()) {
+  for (const project of store.listProjects(role)) {
+    if (allowedProjects && !allowedProjects.has(project)) continue;
     const { docs } = store.mountKnowledge({ project, role, asOf });
     const scopedDocs = docs.filter((d) => d.project === project);
     const { aliases } = store.readScopedHarness({ project, role });
@@ -394,6 +395,8 @@ function lastSessionTrace(root, { userId, sessionId, role }) {
 }
 
 function matchClarifyChoice(input, candidates = []) {
+  const exact = candidates.find((c) => c.toLowerCase() === String(input).trim().toLowerCase());
+  if (exact) return exact;
   const cleaned = String(input || '')
     .trim()
     .replace(/^(?:选择项目|选(?:择)?|项目|project|for|use)\s*[:：]?\s*/i, '')
@@ -408,14 +411,46 @@ function appendTrace(root, trace) {
   fs.appendFileSync(file, JSON.stringify(trace) + '\n', 'utf8');
 }
 
-function recordGap(root, { project, role, question, missing_premise, followup, userId }) {
-  const file = path.join(root, 'logs/gaps.json');
+const gapFile = (root) => path.join(root, 'logs/gaps.json');
+
+export function loadGaps(root) {
+  const file = gapFile(root);
+  return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : [];
+}
+
+export function saveGaps(root, gaps) {
+  const file = gapFile(root);
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const gaps = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : [];
-  const norm = question.trim().toLowerCase();
-  const existing = gaps.find(
-    (g) => g.status === 'open' && g.project === project && g.role === role && g.question.trim().toLowerCase() === norm
-  );
+  fs.writeFileSync(`${file}.tmp`, JSON.stringify(gaps, null, 2) + '\n', 'utf8');
+  fs.renameSync(`${file}.tmp`, file);
+}
+
+export function markGapResolved(gap, commit, traceId = null) {
+  gap.status = 'resolved';
+  gap.resolved_by = commit;
+  gap.resolved_at = new Date().toISOString();
+  if (traceId) gap.resolved_trace_id = traceId;
+  delete gap.reopened_by;
+  delete gap.reopened_at;
+}
+
+function recordGap(store, trace) {
+  if (trace.state !== 'GAP' && (trace.state !== 'RESOLVED' || !trace.citations.length)) return;
+  const { project, role, question, missing_premise, followup, user_id: userId, as_of: asOf } = trace;
+  const gaps = loadGaps(store.root);
+  const existing = gaps.find((g) => g.status === 'open' && g.project === project && g.role === role &&
+    g.question.trim().toLowerCase() === question.trim().toLowerCase());
+
+  if (trace.state === 'RESOLVED') {
+    if (!existing || (existing.asked_as_of && existing.asked_as_of > asOf)) return;
+    const deferred = existing.deferred_resolutions ?? [];
+    const matched = deferred.findLast((item) => item.as_of <= asOf &&
+      item.citations.some((id) => trace.citations.includes(id)));
+    if (deferred.length && !matched) return;
+    markGapResolved(existing, matched?.commit ?? trace.revision, trace.trace_id);
+    saveGaps(store.root, gaps);
+    return;
+  }
 
   if (existing) {
     if (!existing.asked_by_users.includes(userId)) existing.asked_by_users.push(userId);
@@ -430,11 +465,15 @@ function recordGap(root, { project, role, question, missing_premise, followup, u
       missing_premise: missing_premise ?? null,
       followup: followup ?? null,
       asked_by_users: [userId],
+      asked_as_of: asOf,
       status: 'open',
     });
   }
-  fs.writeFileSync(file, JSON.stringify(gaps, null, 2) + '\n', 'utf8');
+  saveGaps(store.root, gaps);
 }
+
+const REFERENCE_FOLLOWUP = /^(?:(?:那\s*)?(?:它|他们|她们|这个|那个|这项|该项|刚才的)|那\s*[，,]?(?:还|要|需|如果|遇到|超出|超过|怎么|如何|谁|哪|能|可|有|是|接下来)|what about\b|and\b|(?:how|where|when|who|can|does|is)\b[^?]*\b(?:it|that|this|they)\b)/i;
+const FOLLOWUP_SYSTEM = 'Rewrite a follow-up question as a short standalone search query in the same language. Use the previous question and answer only to resolve references. Preserve new facts and the user’s intent. If the question is already standalone, repeat it. Output only the query.';
 
 // --- Public Awake entrypoint ---
 
@@ -446,23 +485,47 @@ export async function ask(store, {
   userId = 'anonymous',
   sessionId = 'default',
   record = true,
+  traceId,
   retriever = null,
+  previousTrace,
+  allowedProjects = null,
   complete = completeWithPi,
 }) {
   let effectiveProject = project;
   let effectiveQuestion = question;
+  let effectiveDate = asOf;
   let clarifiedFrom = null;
+  let parentTraceId = null;
+  let referenceTokens = 0;
+  let referenceCalls = 0;
+  const projects = allowedProjects == null ? null : new Set(allowedProjects);
+  const prev = previousTrace === undefined && record && !effectiveProject
+    ? lastSessionTrace(store.root, { userId, sessionId, role }) : previousTrace;
+  const sameSession = prev && prev.user_id === userId && prev.session_id === sessionId && prev.role === role;
   if (!effectiveProject) {
-    const prev = lastSessionTrace(store.root, { userId, sessionId, role });
-    const picked = prev?.state === 'CLARIFY' ? matchClarifyChoice(question, prev.candidates) : null;
-    if (picked) {
+    const picked = sameSession && prev.state === 'CLARIFY' ? matchClarifyChoice(question, prev.candidates) : null;
+    if (picked && (!projects || projects.has(picked))) {
       effectiveProject = picked;
       effectiveQuestion = prev.question;
+      effectiveDate = prev.as_of ?? asOf;
       clarifiedFrom = prev.trace_id;
+      parentTraceId = prev.trace_id;
     }
   }
+  if (effectiveProject && projects && !projects.has(effectiveProject)) throw new Error('项目不可访问');
 
-  const mounted = store.mountKnowledge({ project: effectiveProject, role, asOf });
+  if (sameSession && prev.state === 'RESOLVED' && prev.project === effectiveProject &&
+      prev.as_of === effectiveDate && REFERENCE_FOLLOWUP.test(question.trim())) {
+    const rewritten = await complete(FOLLOWUP_SYSTEM, JSON.stringify({
+      previous_question: prev.question, previous_answer: prev.answer, followup: question,
+    }));
+    effectiveQuestion = rewritten.text.trim() || question;
+    parentTraceId = prev.trace_id;
+    referenceTokens = rewritten.tokens;
+    referenceCalls = 1;
+  }
+
+  const mounted = store.mountKnowledge({ project: effectiveProject, role, asOf: effectiveDate });
   const harness = store.readScopedHarness({ project: effectiveProject, role });
   const index = retriever ? null : createDocIndex(mounted.docs);
   const runRetrieve = async (q) => (
@@ -475,19 +538,22 @@ export async function ask(store, {
     const hits = await runRetrieve(effectiveQuestion);
 
     const traceBase = {
-      trace_id: `tr_${randomUUID().slice(0, 8)}`,
+      trace_id: traceId ?? `tr_${randomUUID().slice(0, 8)}`,
       ts: new Date().toISOString(),
       session_id: sessionId,
       user_id: userId,
       role,
       project: effectiveProject,
-      as_of: asOf,
+      as_of: effectiveDate,
       question: effectiveQuestion,
+      original_input: question,
+      revision: store.head(),
       ...(clarifiedFrom ? { clarified_from: clarifiedFrom } : {}),
+      ...(parentTraceId ? { parent_trace_id: parentTraceId } : {}),
     };
 
     if (!effectiveProject) {
-      const candidates = detectClarify(store, { question: effectiveQuestion, role, asOf, baseHits: hits });
+      const candidates = detectClarify(store, { question: effectiveQuestion, role, asOf: effectiveDate, baseHits: hits, allowedProjects: projects });
       if (candidates) {
         const zh = /[\u4e00-\u9fff]/.test(effectiveQuestion);
         const trace = {
@@ -503,8 +569,8 @@ export async function ask(store, {
           citations: [],
           missing_premise: null,
           followup: null,
-          tokens: 0,
-          calls: 0,
+          tokens: referenceTokens,
+          calls: referenceCalls,
         };
         if (record) appendTrace(store.root, trace);
         return trace;
@@ -540,19 +606,12 @@ export async function ask(store, {
       ...traceBase,
       mounted_doc_ids: mounted.docs.map((d) => d.id),
       ...res,
+      tokens: res.tokens + referenceTokens,
+      calls: res.calls + referenceCalls,
     };
     if (record) {
+      recordGap(store, trace);
       appendTrace(store.root, trace);
-      if (trace.state === 'GAP') {
-        recordGap(store.root, {
-          project: effectiveProject,
-          role,
-          question: effectiveQuestion,
-          missing_premise: trace.missing_premise,
-          followup: trace.followup,
-          userId,
-        });
-      }
     }
 
     return trace;

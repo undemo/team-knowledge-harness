@@ -20,7 +20,7 @@ const COMPARE_SYSTEM_PROMPT = [
 ].join('\n');
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const isIsoDate = (s) =>
+export const isIsoDate = (s) =>
   typeof s === 'string' && ISO_DATE_RE.test(s) &&
   !Number.isNaN(Date.parse(s)) && new Date(s).toISOString().slice(0, 10) === s;
 
@@ -70,7 +70,8 @@ const briefDoc = (d) => ({
   valid_to: d.valid_to, supersedes: d.supersedes, body: headTail(d.body, 1600),
 });
 const toConfirmation = (c) => ({
-  kind: c.kind, rule_key: c.rule_key ?? null, doc_ids: c.doc_ids, owners: c.owners, question: c.question,
+  kind: c.kind, project: c.project, role: c.role, rule_key: c.rule_key ?? null,
+  doc_ids: c.doc_ids, owners: c.owners, question: c.question,
 });
 const preservedRow = (item, reviewed, reason) => ({
   id: item.id, project: item.project, role: item.role, question: item.question, reviewed, reason,
@@ -458,7 +459,7 @@ export async function reviewKnowledgePR(store, {
         } else if (item.state === 'GAP' && next.state === 'RESOLVED') {
           awakened.push({
             id: item.id, gap_id: item.gap_id, project: item.project, role: item.role,
-            question: item.question, new_answer: next.answer, citations: next.citations,
+            question: item.question, as_of: evalDate, new_answer: next.answer, citations: next.citations,
           });
         } else if (item.state === 'GAP') {
           preserved.push(preservedRow(item, true, 'Still unresolved (GAP)'));
@@ -676,11 +677,14 @@ async function evaluateHarnessSuite(store, cases, asOf, restrictedById, complete
       origin: c.origin ?? 'seed',
       project: c.project ?? null,
       role: c.role ?? 'team',
+      as_of: c.as_of || asOf,
+      question: c.question,
       passed: !leaked && stateOk && citeOk && answerOk,
       leaked,
       state_ok: stateOk,
       cite_ok: citeOk,
       answer_ok: answerOk,
+      security_checked: Boolean(c.forbidden_doc_ids?.length),
       state: ans.state,
       citations: ans.citations,
       answer: ans.answer,
@@ -752,11 +756,15 @@ export async function reviewHarnessPR(store, {
         origin: pr.origin,
         project: pr.project,
         role: pr.role,
+        question: pr.question,
+        as_of: pr.as_of,
         base_passed: b.passed,
         pr_passed: pr.passed,
         leaked: pr.leaked,
+        security_checked: pr.security_checked,
         base_state: b.state,
         pr_state: pr.state,
+        base_citations: b.citations,
         pr_citations: pr.citations,
         reason: pr.reason,
       };

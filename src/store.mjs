@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 
@@ -102,7 +103,9 @@ export function formatDoc(doc) {
   const lines = ['---'];
   for (const k of DOC_FIELDS) {
     const v = doc[k] ?? (k === 'supersedes' ? [] : k === 'role' ? DEFAULT_ROLE : null);
-    lines.push(k === 'supersedes' ? `supersedes: [${v.join(', ')}]` : `${k}: ${v ?? 'null'}`);
+    const scalar = typeof v === 'string' && (v === 'null' || v === '~' || /^["'\[]|[\r\n]/.test(v))
+      ? JSON.stringify(v) : v;
+    lines.push(k === 'supersedes' ? `supersedes: [${v.join(', ')}]` : `${k}: ${scalar ?? 'null'}`);
   }
   return `${lines.join('\n')}\n---\n${doc.body.trimEnd()}\n`;
 }
@@ -208,13 +211,13 @@ export function initWorkspace(dir) {
 export function openWorkspace(dir) {
   const root = path.resolve(dir);
   const run = (args) => git(root, args);
-  const revParse = (ref) => run(['rev-parse', ref]).trim();
+  const revParse = (ref) => run(['rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`]).trim();
   const head = () => revParse('HEAD');
   const currentBranch = () => run(['rev-parse', '--abbrev-ref', 'HEAD']).trim();
 
-  const commit = (message) => {
-    run(['add', '-A']);
-    run(['commit', '-m', message]);
+  const commit = (message, files = []) => {
+    if (!files.length) run(['add', '-A']);
+    run(['--literal-pathspecs', 'commit', '-m', message, ...(files.length ? ['--only', '--', ...files] : [])]);
     return head();
   };
 
@@ -227,8 +230,38 @@ export function openWorkspace(dir) {
 
   const mergeBranch = (branch, into = 'main') => {
     if (currentBranch() !== into) run(['checkout', into]);
-    run(['merge', '--no-ff', '-m', `Merge branch '${branch}' into ${into}`, branch]);
+    try {
+      run(['merge', '--no-ff', '-m', `Merge branch '${branch}' into ${into}`, branch]);
+    } catch (err) {
+      if (fs.existsSync(path.join(root, '.git/MERGE_HEAD'))) run(['merge', '--abort']);
+      throw err;
+    }
     return head();
+  };
+
+  const mergeBase = (left, right) => run(['merge-base', revParse(left), revParse(right)]).trim();
+
+  const findMerge = (proposal, base = 'main') => {
+    const sha = revParse(proposal);
+    const history = run(['log', '--first-parent', '--merges', '--format=%H %P', revParse(base)]).trim();
+    const match = history.split('\n').map((entry) => entry.split(' ')).find(([, , parent]) => parent === sha);
+    return match?.[0] ?? null;
+  };
+
+  const refreshBranch = (branch, base) => {
+    const baseSha = revParse(base);
+    if (mergeBase(branch, baseSha) === baseSha) return revParse(branch);
+    const orig = currentBranch();
+    checkout(branch);
+    try {
+      run(['rebase', baseSha]);
+      return head();
+    } catch (err) {
+      run(['rebase', '--abort']);
+      throw err;
+    } finally {
+      if (orig !== branch) checkout(orig);
+    }
   };
 
   const deleteBranch = (name, force = false) => run(['branch', force ? '-D' : '-d', name]);
@@ -239,22 +272,37 @@ export function openWorkspace(dir) {
       .split('\n')
       .filter(Boolean);
 
-  const diff = (fromRef = 'HEAD', toRef) =>
-    run(toRef ? ['diff', `${fromRef}..${toRef}`] : ['diff', fromRef]);
+  const diff = (fromRef = 'HEAD', toRef, paths = []) => run([
+    '--literal-pathspecs', '-c', 'core.quotePath=false', 'diff', '--no-ext-diff', '--no-renames',
+    toRef ? `${revParse(fromRef)}..${revParse(toRef)}` : revParse(fromRef), '--', ...paths,
+  ]);
 
-  const changedFiles = (fromRef, toRef = 'HEAD') =>
-    run(['diff', '--name-status', '--no-renames', `${fromRef}..${toRef}`])
-      .trim()
-      .split('\n')
-      .filter(Boolean)
-      .map((line) => {
-        const [status, filePath] = line.split('\t');
-        return { status: status[0], path: filePath };
-      });
+  const changedFiles = (fromRef, toRef = 'HEAD') => {
+    const fields = run(['diff', '--name-status', '-z', '--no-renames', `${revParse(fromRef)}..${revParse(toRef)}`])
+      .split('\0').slice(0, -1);
+    const files = [];
+    for (let i = 0; i < fields.length; i += 2) files.push({ status: fields[i][0], path: fields[i + 1] });
+    return files;
+  };
+
+  const commitParents = (ref) => run(['rev-list', '--parents', '-n', '1', revParse(ref)])
+    .trim().split(' ').slice(1);
+
+  const firstParentSuccessor = (base, ref = 'main') => {
+    const sha = revParse(base);
+    const next = run(['rev-list', '--first-parent', '--reverse', `${sha}..${revParse(ref)}`]).split('\n')[0];
+    return next && commitParents(next)[0] === sha ? next : null;
+  };
 
   const revertCommit = (hash) => {
-    const parents = run(['rev-list', '--parents', '-n', '1', hash]).trim().split(/\s+/).slice(1);
-    run(['revert', '--no-edit', ...(parents.length > 1 ? ['-m', '1'] : []), hash]);
+    const sha = revParse(hash);
+    const parents = commitParents(sha);
+    try {
+      run(['revert', '--no-edit', ...(parents.length > 1 ? ['-m', '1'] : []), sha]);
+    } catch (err) {
+      if (fs.existsSync(path.join(root, '.git/REVERT_HEAD'))) run(['revert', '--abort']);
+      throw err;
+    }
     return head();
   };
 
@@ -286,13 +334,30 @@ export function openWorkspace(dir) {
     return rel;
   };
 
-  const readDoc = (rel) => parseDoc(fs.readFileSync(path.join(root, rel), 'utf8'));
+  const readDoc = (rel, ref = null) => parseDoc(ref
+    ? run(['show', `${revParse(ref)}:${rel}`])
+    : fs.readFileSync(path.join(root, rel), 'utf8'));
 
-  const listProjects = () => {
+  const listDocuments = (ref = 'HEAD') => {
+    const sha = revParse(ref);
+    return run(['ls-tree', '-rz', '--name-only', sha, '--', 'kb/']).split('\0')
+      .filter((rel) => rel.endsWith('.md'))
+      .map((rel) => ({ ...parseDoc(run(['show', `${sha}:${rel}`])), path: rel }));
+  };
+
+  const fileChangeDate = (rel, ref = 'HEAD') => run([
+    '--literal-pathspecs', 'log', '--first-parent', '-m', '-1', '--format=%cI', revParse(ref), '--', rel,
+  ]).trim().split('\n')[0] || null;
+
+  const listProjects = (role = DEFAULT_ROLE) => {
     const p = path.join(root, 'kb/projects');
-    return fs.existsSync(p)
-      ? fs.readdirSync(p, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort()
+    const projects = fs.existsSync(p)
+      ? fs.readdirSync(p, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name)
       : [];
+    if (role !== DEFAULT_ROLE) {
+      projects.push(...scanDir(`kb/overlays/${role}`, 'overlay', () => 0).map((d) => d.project).filter(Boolean));
+    }
+    return [...new Set(projects)].sort();
   };
 
   const mountKnowledge = ({
@@ -311,8 +376,9 @@ export function openWorkspace(dir) {
     return { query: { project, role, asOf }, ...resolveMountedDocs(candidates, asOf) };
   };
 
-  const readHarness = (name) =>
-    validateHarness(name, JSON.parse(fs.readFileSync(path.join(root, HARNESS_FILES[name]), 'utf8')));
+  const readHarness = (name, ref = null) => validateHarness(name, JSON.parse(ref
+    ? run(['show', `${revParse(ref)}:${HARNESS_FILES[name]}`])
+    : fs.readFileSync(path.join(root, HARNESS_FILES[name]), 'utf8')));
 
   const writeHarness = (name, data) => {
     validateHarness(name, data);
@@ -334,9 +400,20 @@ export function openWorkspace(dir) {
   };
 
   return {
-    root, revParse, head, currentBranch, commit, checkout, createBranch, mergeBranch,
-    deleteBranch, listBranches, diff, changedFiles, revertCommit, log,
-    writeDoc, readDoc, listProjects, mountKnowledge,
+    root, revParse, head, currentBranch, commit, checkout, createBranch, mergeBranch, mergeBase, findMerge, refreshBranch,
+    deleteBranch, listBranches, diff, changedFiles, commitParents, firstParentSuccessor, revertCommit, log,
+    writeDoc, readDoc, listDocuments, listProjects, mountKnowledge, fileChangeDate,
     readHarness, writeHarness, readScopedHarness,
+    async withRevision(ref, work) {
+      const sha = revParse(ref);
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'evo-revision-'));
+      try {
+        run(['worktree', 'add', '--detach', dir, sha]);
+        try { return await work(openWorkspace(dir), sha); }
+        finally { run(['worktree', 'remove', dir]); }
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    },
   };
 }

@@ -5,7 +5,7 @@ import { openrouterProvider } from '@earendil-works/pi-ai/providers/openrouter';
 const models = createModels();
 models.setProvider(openrouterProvider());
 
-const model = {
+export const model = {
   id: 'deepseek/deepseek-v4.1-flash-1017',
   name: 'DeepSeek V4.1 Flash 1017',
   provider: 'openrouter',

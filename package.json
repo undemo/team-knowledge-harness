@@ -5,12 +5,25 @@
     "node": ">=22.19.0"
   },
   "scripts": {
+    "dev": "node --env-file-if-exists=.env web/server.mjs --dev",
+    "build": "vite build",
+    "start": "node --env-file-if-exists=.env web/server.mjs",
     "agent": "node --env-file-if-exists=.env agent/cli.mjs",
     "harness": "node --env-file-if-exists=.env src/cli.mjs",
     "test": "node --test"
   },
   "dependencies": {
     "@earendil-works/pi-agent-core": "1.7.0",
-    "@earendil-works/pi-ai": "1.7.0"
+    "@earendil-works/pi-ai": "1.7.0",
+    "@radix-ui/react-dialog": "^1.3.1",
+    "lucide-react": "^1.85.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^6.3.0",
+    "vite": "^8.4.0"
   }
 }
