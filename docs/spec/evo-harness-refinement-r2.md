@@ -196,49 +196,54 @@
 
 ## Phase 5I：126 题 10/10 全题型评测、可控消融与双裁判校准（C2）
 
-> **领域边界**：新增独立脚本 `eval/phase2-paging-r2.mjs`、缓存目录 `results/phase2-paging-r2/` 与归档目录 `docs/experiments/phase2-paging-r2/`；**严禁篡改** `results/phase2-paging/`、`results/phase2-paging-v2/` 及 `docs/experiments/phase2-paging*` 旧归档（只读复用已有生成与 DeepSeek 评分以省成本）。仅当候选默认配置跨“48 题选参集 + 78 题未见检验集”双双过硬门禁时，才同步更新 `src/store.mjs`。
+> **领域边界**：新增独立脚本 `eval/phase2-paging-r2.mjs`、缓存目录 `results/phase2-paging-r2/` 与归档目录 `docs/experiments/phase2-paging-r2/`；仅对 `src/awake.mjs` 中既有 `queryTerms` / `extractPassage` 补充 2 处 `export`（0 运行时逻辑变更，供裁判精准复现 `query_passage` 预览）；**严禁篡改** `results/phase2-paging/`、`results/phase2-paging-v2/` 及 `docs/experiments/phase2-paging*` 旧归档（只读复用已有生成与 DeepSeek 评分以省成本）。仅当候选默认配置跨“48 题选参集 + 78 题未见检验集”双双过硬门禁时，才同步更新 `src/store.mjs`。
+> **审核精简记录**：
+> 1. **合并 R3a / R3b 共享 `head` 锚点，消除重复 96 题重跑与 Prompt 混杂**：以 `k8_m3_compact`（`k=8, m=3, preview=800, head, compact_pass2=true`）作为 Phase 5H 引擎的统一 `head` 锚点覆盖全 126 题；R3b 直接以 `k8_m3_compact` vs `k8_m3_qp_compact`（仅切换 `preview_mode: 'head' -> 'query_passage'`）做纯单变量消融，既省去 96 题重复 `head` 运行、隔离新 Prompt 混杂，又使胜出配置天然携带 `compact_pass2` 可直接参评 `-25%` 成本晋升门禁；
+> 2. **修复 `query_passage` 裁判截断盲区（单源零复制）**：直接从 `src/awake.mjs` 导出既有 `queryTerms` 与 `extractPassage`，使 `judgeAnswer` 在 `preview_mode === 'query_passage'` 且候选未展开该长文时向裁判呈递与模型完全一致的命中段预览，杜绝因仍截文首造成 `grounded` 假阴性；
+> 3. **单源 `openCorpusSearch` 升级 `stop_idf10` + `LIMIT ?` 并消除重复连接与合成改写**：实测 `data/search.sqlite` 证实停用词过滤 + Top-10 稀有 IDF 词（`stop_idf10`）较原 `raw_idf6` 将 84 题 Hit@10 从 `63.1%` 提至 `79.8%`（`semantic` 12 题 R@10 `3/12 → 6/12`）且更省时；单个参数化只读连接服务 R3c 离线诊断、R3c `semantic` 补搜、R3c 30 题 `ask()` 端到端与 R3d 拆分探针；R3c 离线改写 R@10 直接评测 `page_in_rewrite_v2` 在线真实输出的 `rewrite_query`（零多余合成 LLM 调用）；R3c 30 题本地 SQLite 轨道从既有 96 题按 5 类各抽 6 题、以默认 `k=5, m=2` 走生产 `ask(store, { retriever })`，与 OpenSearch 同题同配 `k5_m2` 纯单变量配对；
+> 4. **统一 `evalMode` 与无迁移缓存兼容**：以单一 `evalMode()` 驱动 R1/R2/R3，裁判 `initIds` 统一取 `row.retrieved_doc_ids.slice(0, row.top_k ?? 5)`（解耦 `priorById`，透明兼容 OpenSearch 与本地 SQLite），旧缓存 `conflict` 与新 Schema `conflict_handled` 一行兼容（`verdict.conflict_handled ?? verdict.conflict`），R3d 直接复用 `completeWithPi` + `parseJson` 零手写请求封装；R4 仅在某候选通过前 3 项硬门禁且尚未由 Qwen 评过 `sample48` 时按需补评 `sample48`（48 条）。
 
 ### 5I.1 五组严格设计的实验
 
 #### 实验 R1：补齐默认配置 `k5_m2` 在新增 48 题的缺失基线
-- 在 `docs/experiments/phase2-paging-v2/sample-ext48.json`（48 题）上补跑生产默认 `page_in(k=5, preview=800, m=2)`，与既有 `snippet`、`fulltext(k=5)`、`page_in_k8_m3` 组成完整的 **96 题四方同题配对表**，彻底补上“线上默认配置在 ext48 表现未知”的最大评测缺口。
+- 在 `docs/experiments/phase2-paging-v2/sample-ext48.json`（48 题）上补跑生产默认 `page_in_k5_m2`（`k=5, preview=800, m=2`），与只读复用的 `snippet`、`fulltext(k=5)`、`page_in_k8_m3` 组成完整的 **96 题四方同题配对表**，补齐线上默认配置在 `ext48` 的缺失基线。
 
 #### 实验 R2：补齐缺失的 2/10 题型（+30 题 → 126 题 10/10 全题型覆盖）
-- 从 `opensearch-bm25.jsonl` 取出全部剩余两类题型（与前 8+12+96 题零交集）：
-  - **`miscellaneous`（全部 20 题**，OpenSearch R@10 = 90.0%）；
-  - **`high_level`（全部 10 题**，`expected_doc_ids = 0`，但有完整 `gold_answer` 与 `answer_facts`）；
-- 同口径对比 4 组：`snippet(k=5)`、`fulltext(k=5)`、默认 `page_in(k=5, m=2)`、`page_in_k8_m3`（`high_level` 评 `overall_correct`、`complete_pct`、`grounded_pct`，文档 Recall 记 `n/a`）；
-- **统一双口径指标**：全部 126 题除原有 `overall_correct`、`complete_pct`、`grounded_pct` 外，新增 **`resolved_and_grounded_rate`**（有答案题必须 `state !== 'GAP'` 且 `grounded === 1`，彻底杜绝 `qst_0436` 式返回 `GAP` 却靠部分猜测拿分的水分）。
+- 从 `opensearch-bm25.jsonl` 取出全部剩余两类题型（与前 8+12+96 题零交集，按 `question_id` 排序归档为 `sample-extra30.json`）：
+  - **`miscellaneous`（全部 20 题**，`qst_0451–qst_0470`，OpenSearch R@10 = 90.0%）；
+  - **`high_level`（全部 10 题**，`qst_0471–qst_0480`，`expected_doc_ids = 0`，有完整 `gold_answer` 与 `answer_facts`）；
+- 同口径对比 4 组：`snippet(k=5)`、`fulltext(k=5)`、默认 `page_in_k5_m2`、`page_in_k8_m3`（`high_level` 评 `overall_correct`、`complete_pct`、`grounded_pct`、`resolved_and_grounded_rate`，文档 Recall 记 `n/a`）；
+- **统一双口径指标**：全部 126 题除原有 `overall_correct`、`complete_pct`、`grounded_pct` 外，统一按单行公式输出 **`resolved_and_grounded_rate`**（`info_not_found` 取 `correct`，有答案题必须 `correct && state !== 'GAP' && grounded`），彻底杜绝 `qst_0436` 式返回 `GAP` 却靠部分猜测拿分的水分。
 
 #### 实验 R3：4 组单变量精调消融（严格区分选参集 48 题 vs 独立检验集 78 题防过拟合）
-1. **R3a（Pass-2 压缩 + `preview_chars` 寻优）**：
-   - 先在 48 题主集上测 3 组：`k8_m3_compact`（`preview=800, compact_pass2=true`）、`k8_m3_p600_compact`（`preview=600, compact_pass2=true`）、`k8_m2_compact`（`preview=800, compact_pass2=true`），检验是否能同时达成“准确率 ≥ 85.4%、`grounded = 100%`、较 `fulltext` 省 Token ≥ 25%”；
-   - 若某配置在 48 题达标，**立即在未见 78 题（ext48 + 30）上做无调参盲测验证**，防止对首批 48 题过拟合！
-2. **R3b（Head 预览 vs Query-Focused 命中段预览 — 检验 Astra 核心提分假设）**：
-   - 固定相同 Top-8 候选、`m=3`、`preview_chars=800` 与新 Prompt，在 `ext48`（含 `qst_0290`、`qst_0381` 等 7 道“gold 已入 Top-8 却漏展开”的错题）与 48 题主集上单变量对比 `head` vs `query_passage`，专门汇报：**救回多少道漏展开错题 + `conflicting_info` 是否 0 退化**；若无净正收益或伤害冲突题，依证伪纪律果断舍弃。
+1. **R3a（Pass-2 压缩 + `preview_chars` / `m` 寻优）**：
+   - 在 `sample48` 上测 3 组：`k8_m3_compact`（`k=8, m=3, preview=800, head, compact_pass2=true`）、`k8_m3_p600_compact`（`preview=600, compact_pass2=true`）、`k8_m2_compact`（`m=2, compact_pass2=true`）；
+   - `k8_m3_compact` 无条件推进至未见 78 题（`ext48 + extra30`）做盲测并兼任 R3b 的 Phase 5H `head` 锚点；若 `k8_m3_p600_compact` 或 `k8_m2_compact` 在 `sample48` 过 Gate 1（`> 77.1%` 且 `grounded = 100%`）且准确率不低于 `k8_m3_compact`（同分时 Token 更低），同步推进至未见 78 题盲测验证。
+2. **R3b（Head 预览 vs Query-Focused 命中段预览 — 检验核心提分假设）**：
+   - 固定相同 Top-8 候选、`m=3`、`preview_chars=800`、`compact_pass2=true` 与同一 Phase 5H 引擎，在 `ext48`（含 7 道“gold 已入 Top-8 却漏展开”的错题：`qst_0381/0408/0432/0434/0449/0176/0290`）与 `sample48`（96 题）上纯单变量对比 `k8_m3_compact`（`head`）vs `k8_m3_qp_compact`（`query_passage`），专门汇报：**救回多少道漏展开错题 + `conflicting_info` 是否 0 退化**；若 `ext48` 净正收益且 `conflicting_info` 0 退化，则补跑 `extra30` 凑齐 126 题参评 5I.2 门禁，否则依证伪纪律果断舍弃。
 3. **R3c（解耦 `page_in`/`rewrite_search` 后的 `semantic` 12 题 + 本地 SQLite 端到端 `ask()` 轨道）**：
-   - 先做 **0 LLM 离线召回诊断**（对比原查询 SQLite FTS5 vs 停用词过滤+IDF 改进版 vs LLM 改写查询的 R@10）；
-   - 再在 12 道 `semantic` 题上实跑解耦后的 `page_in_rewrite_v2`，观察 `rewrite_rate_pct` 是否从 8.3% 实质提升以及准确率净变化；
-   - 另在 30 题分层子集（覆盖基础/项目/冲突/语义/长文推理）上实跑 **本地 51.2 万库 `data/search.sqlite` 接入 `ask(..., { retriever })` 的端到端成绩**，与 OpenSearch 候选轨道并列归档，坦诚揭示全库本地词法检索 vs 企业 OpenSearch 的真实差距。
-4. **R3d（`completeness` 12 题多文档 0-Token 离线拆分召回探针）**：
-   - 对 12 道 `completeness` 题（共 75 篇 gold docs），测试“单次 LLM 将汇总题拆为 2–3 个子查询分别检索 `data/search.sqlite` 去重合并 Top-10”的文档召回率变化（仅测召回、不盲目烧生成 Token）；仅当文档召回显著跃升（≥ +15 pp）才列入后续在线特性，否则诚实归档。
+   - **离线召回诊断**（`semantic` 12 题）：同口径对比 SQLite FTS5 `raw_idf6` vs 停用词过滤+Top-10 IDF（`stop_idf10`）vs `page_in_rewrite_v2` 真实在线产出的 `rewrite_query`（合并首轮候选 Top-10）vs OpenSearch R@10；
+   - **在线解耦补搜消融**：在 12 道 `semantic` 题上，基于 `k8_m3_compact` 单变量叠加解耦 `searchMore`（`stop_idf10` SQLite FTS5）跑 `page_in_rewrite_v2`，直接对比旧 `page_in_rewrite`（8.3% 改写率）与无改写 `k8_m3_compact`，量化 `rewrite_rate_pct` 与准确率净变化；
+   - **本地 51.2 万库 `ask(..., { retriever })` 端到端轨道**：从既有 96 题按 `basic` / `project_related` / `conflicting_info` / `semantic` / `intra_document_reasoning` 5 类各等距抽 6 题（共 30 题），在 `.runtime/phase2-paging-r2-ws` 临时空仓上直接调用生产 `ask(store, { project: 'Bench', role: 'team', asOf: '2026-11-05', record: false, retriever })`（默认 `k=5, m=2` + `stop_idf10` SQLite FTS5），与同题 OpenSearch 轨道 `page_in_k5_m2` 及 `fulltext(k=5)` 并列归档，坦诚量化全库本地词法检索 vs 企业 OpenSearch 的真实差距。
+4. **R3d（`completeness` 12 题多文档 0-生成-Token 离线拆分召回探针）**：
+   - 对 12 道 `completeness` 题（共 75 篇 gold docs），复用 `completeWithPi` + `parseJson` 单次将汇总题拆为 2–3 个子查询，分别检索 `data/search.sqlite`（`stop_idf10`）并轮询去重合并 Top-10，对比单查询 SQLite `raw_idf6` / `stop_idf10` 与 OpenSearch R@10 的文档级召回率（`/75`）；仅当相对 `stop_idf10` 净跃升 **≥ +15 pp** 才记 `recommends_online_feature: true`，否则诚实归档。
 
 #### 实验 R4：异构双裁判（Qwen3-235B）Schema 校准与扩集复核
-- 将 `JUDGE_POLICY` 与 `json_schema` 中的裸字段 `conflict` 重命名为 **`conflict_handled`**（并在描述中明确：`true if candidate accurately distinguishes contrasting/superseded positions and states either the authoritative resolution or genuine uncertainty; NOT whether an unresolved conflict remains`）；
-- 先重评原 48 题中的 `conflicting_info`（36 条，成本 < \$0.02），验证 `conflict_strict` 一致率与 Cohen's κ 的真实水平；
-- 再对 `ext48` 中的 `fulltext`、默认 `k5_m2` 与 R3 胜出配置（144 条）补跑 Qwen3-235B 异构盲评，使双裁判交叉验证覆盖 **96 题（288 条回答）**，消除“只验证选参集 48 题”的质疑。
+- 将 `JUDGE_POLICY` 与 `json_schema` 中的裸字段 `conflict` 重命名为 **`conflict_handled`**（明确定义：`true if candidate accurately distinguishes contrasting/superseded positions and states either the authoritative resolution or genuine uncertainty; NOT whether an unresolved conflict remains`）；全部 Phase 5I 新 DeepSeek 评分与 Qwen3-235B 评分统一采用此 Schema；
+- 先重评 `sample48` 中的 `conflicting_info`（36 条：`snippet` / `fulltext` / `page_in_k8_m3`），直接对比校准前（`52.8% / κ=0.168`）与校准后 `conflict_strict` 一致率与 Cohen's κ；
+- 再对 `ext48` 中的 `fulltext`、默认 `page_in_k5_m2` 与 R3 最佳 126-Q 候选配置（144 条）补跑 Qwen3-235B 异构盲评，与 `sample48`（108 条非冲突复用 + 36 条校准）共同构成 **96 题（288 条回答）** 异构双裁判验证；若某候选通过 5I.2 前 3 项门禁且尚未在 `sample48` 经 Qwen 复评，再按需补评其 `sample48`（48 条）确认跨集稳健。
 
 ### 5I.2 严苛默认参数晋升门禁（防过拟合）
-只有当某个新配置（如 `k8_m3_compact` 或 `query_passage`）**同时满足以下全部 4 条**，才允许更新 `src/store.mjs` 的 `DEFAULT_HARNESS.retrieval`：
-1. **首批 48 题**：准确率高于旧默认 `k5_m2`（77.1%）且 `grounded_pct === 100.0%`；
-2. **独立未见 78 题（ext48 + 30）**：准确率 **≥** `k5_m2` 且 **≥** 旧 `k8_m3`，且 `resolved_and_grounded_rate` 不退化；
-3. **126 题整体成本**：平均 Token 较 `fulltext(k=5)` 压低 **≥ 25.0%**；
-4. **异构裁判稳健**：Qwen3-235B 口径下相对排名与净胜趋势一致。
+只有当某个 126 题完整候选配置**同时满足以下全部 4 条**，才允许更新 `src/store.mjs` 的 `DEFAULT_HARNESS.retrieval`：
+1. **首批 48 题**：`correct_rate > 77.1%`（旧默认 `k5_m2`）且 `grounded_pct === 100.0%`；
+2. **独立未见 78 题（ext48 + extra30）**：`correct_rate` 与 `resolved_and_grounded_rate` 均 **≥** `page_in_k5_m2` 且 **≥** 旧 `page_in_k8_m3`；
+3. **126 题整体成本**：平均 Token 较 `fulltext(k=5)` 压低 **≥ 25.0%**（`vs_fulltext_pct <= -25.0`）；
+4. **异构裁判稳健**：Qwen3-235B 在 `ext48`（及按需 `sample48`）口径下 `correct_rate` 与 `resolved_and_grounded_rate` 均 **≥** `page_in_k5_m2` 且与 DeepSeek 相对趋势一致。
 > 若无单一配置同时通过 4 项门禁，则严格保留生产默认 `k=5, preview_chars=800, m=2`（`promoted_to_default: false`），将未过门禁的策略如实归档为实验发现或回退。
 
 ### 5I.3 归档产物与 Commit
 - 归档文件（3 文件极简同构）：`docs/experiments/phase2-paging-r2/` 下输出 `sample-extra30.json`、`metrics.json`、`scores.json`。
-- **预计单次复跑成本**：复用旧缓存后约 **\$0.6 – \$1.2**。
+- **预计单次复跑成本**：复用旧缓存后约 **\$0.4 – \$0.8**。
 - **Commit 节点**：`Phase 5I: 完成 126 题 10/10 全题型评测、Pass-2 压缩与命中段预览消融及双裁判校准`
 
 ---
