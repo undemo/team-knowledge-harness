@@ -18,6 +18,7 @@ export const HARNESS_FILES = {
 export const DEFAULT_HARNESS = {
   retrieval: {
     snippet_chars: 2400,
+    preview_chars: 1200,
     top_k: 5,
     page_in_max_docs: 2,
     page_in_triggers: [
@@ -43,6 +44,7 @@ export const DEFAULT_HARNESS = {
 const HARNESS_CHECKS = {
   retrieval: (d) =>
     Number.isInteger(d?.snippet_chars) &&
+    (d?.preview_chars === undefined || Number.isInteger(d.preview_chars)) &&
     Number.isInteger(d?.top_k) &&
     Number.isInteger(d?.page_in_max_docs) &&
     Array.isArray(d?.page_in_triggers),

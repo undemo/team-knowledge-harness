@@ -103,10 +103,11 @@ describe('Phase 2 — Awake Engine (FTS5, Progressive Page-In, Four-State Routin
     assert.deepEqual(r.citations, ['base-vpn']);
   });
 
-  it('scouts truncated docs with compact previews and expands at most page_in_max_docs in Pass 2', async () => {
-    const longA = 'Intro about launch approval pending. ' + 'x'.repeat(2400) + ' FINAL_DECISION_A: 27 seats.';
-    const longB = 'Intro about billing exception. ' + 'y'.repeat(2400) + ' FINAL_DECISION_B: Net-30.';
-    const longC = 'Unneeded long doc. ' + 'z'.repeat(2400) + ' TAIL_C.';
+  it('scouts truncated docs with head+tail previews, scans hidden-only risks, and expands at most page_in_max_docs', async () => {
+    const pad = (ch) => ch.repeat(1300);
+    const longA = `Intro about launch policy. ${pad('x')} MID_APPROVAL_DECISION_A: 27 seats (approval required). ${pad('x')} TAIL_FOOTER_A.`;
+    const longB = `Intro about billing exception. ${pad('y')} MID_DECISION_B: Net-30. ${pad('y')} TAIL_FOOTER_B exception note.`;
+    const longC = `Unneeded long doc. ${pad('z')} MID_HIDDEN_C. ${pad('z')} TAIL_FOOTER_C.`;
     const docs = [
       doc({ id: 'doc-a', body: longA }),
       doc({ id: 'doc-b', body: longB }),
@@ -119,9 +120,9 @@ describe('Phase 2 — Awake Engine (FTS5, Progressive Page-In, Four-State Routin
     ]);
 
     const res = await readAndAnswer({
-      question: 'What are the final launch and billing decisions?',
+      question: 'What are the launch and billing decisions?',
       docs,
-      retrieval: { snippet_chars: 2400, top_k: 5, page_in_max_docs: 2, page_in_triggers: ['approval', 'exception'] },
+      retrieval: { snippet_chars: 2400, preview_chars: 1200, top_k: 5, page_in_max_docs: 2, page_in_triggers: ['approval', 'exception'] },
       complete: llm.complete,
     });
 
@@ -129,11 +130,128 @@ describe('Phase 2 — Awake Engine (FTS5, Progressive Page-In, Four-State Routin
     assert.equal(res.calls, 2);
     assert.equal(res.tokens, 240);
     assert.deepEqual(res.page_in_doc_ids, ['doc-a', 'doc-b']);
-    assert.match(llm.calls[0].userPrompt, /truncated: 800\/.*risk: approval/);
-    assert.doesNotMatch(llm.calls[0].userPrompt, /FINAL_DECISION_A/);
-    assert.match(llm.calls[1].userPrompt, /FINAL_DECISION_A/);
-    assert.match(llm.calls[1].userPrompt, /FINAL_DECISION_B/);
-    assert.doesNotMatch(llm.calls[1].userPrompt, /TAIL_C/);
+
+    const p1 = llm.calls[0].userPrompt;
+    assert.match(p1, /\[doc-a\][^\n]*truncated: 1200\/\d+ chars \| hidden_risk: approval/);
+    assert.match(p1, /\.\.\.\[omitted \d+ chars\]\.\.\./);
+    assert.match(p1, /TAIL_FOOTER_A/);
+    // doc-b only mentions "exception" in visible head/tail, so hidden_risk must not false-alarm
+    assert.match(p1, /\[doc-b\][^\n]*truncated: 1200\/\d+ chars\)/);
+    assert.doesNotMatch(p1, /MID_APPROVAL_DECISION_A/);
+    assert.doesNotMatch(p1, /MID_DECISION_B/);
+
+    const p2 = llm.calls[1].userPrompt;
+    assert.match(p2, /MID_APPROVAL_DECISION_A/);
+    assert.match(p2, /MID_DECISION_B/);
+    assert.doesNotMatch(p2, /MID_HIDDEN_C/);
+  });
+
+  it('avoids false CLARIFY on English/Chinese shared words while preserving real cross-project CLARIFY', async () => {
+    store.writeDoc(doc({
+      id: 'base-vpn',
+      body: 'Company base policy: all engineers must connect via corporate SSO VPN. 公司基础规范：所有员工与工程师必须连接 SSO VPN 访问测试环境。',
+    }));
+    store.writeDoc(doc({
+      id: 'alder-policy',
+      project: 'Alder',
+      body: 'Alder engineers follow weekly sprint demos. Alder 项目员工的差旅补贴政策，合作上线审批席位上限为 27 席。Alder 工程师每周五提交日志。',
+    }));
+    store.writeDoc(doc({
+      id: 'birch-policy',
+      project: 'Birch',
+      body: 'Birch engineers follow biweekly demos. Birch 项目员工的报销规范，合作上线审批席位上限为 42 席。Birch 工程师每周一同步进度。',
+    }));
+    store.commit('Seed bilingual multi-project corpus');
+
+    const askDirect = (question) => {
+      const llm = mockComplete([{ action: 'answer', state: 'RESOLVED', answer: 'Connect via SSO VPN [base-vpn].', citations: ['base-vpn'] }]);
+      return ask(store, { question, project: null, role: 'team', asOf: '2026-11-02', complete: llm.complete });
+    };
+
+    for (const q of [
+      'How do engineers connect to the corporate VPN?',
+      '公司的员工怎么连 VPN？',
+      '员工的 VPN 怎么连？',
+      '工程师怎么连接公司 VPN？',
+    ]) {
+      const res = await askDirect(q);
+      assert.equal(res.state, 'RESOLVED', `Expected RESOLVED (not CLARIFY) for "${q}"`);
+      assert.deepEqual(res.citations, ['base-vpn']);
+    }
+
+    const llm = mockComplete([]);
+    const clarified = await ask(store, {
+      question: '合作上线审批席位上限是多少？',
+      project: null,
+      role: 'team',
+      asOf: '2026-11-02',
+      complete: llm.complete,
+    });
+    assert.equal(clarified.state, 'CLARIFY');
+    assert.deepEqual(clarified.candidates, ['Alder', 'Birch']);
+    assert.equal(clarified.calls, 0);
+  });
+
+  it('renders newly added rewrite_search long docs at snippet_chars in Pass 2', async () => {
+    const longRewritten = `${'a'.repeat(1300)} REWRITTEN_MID_POLICY: $75 YubiKey cap. ${'b'.repeat(2160)}`;
+    const llm = mockComplete([
+      { action: 'rewrite_search', query: 'YubiKey stipend policy' },
+      { action: 'answer', state: 'RESOLVED', answer: 'Cap is $75 [doc-rewritten].', citations: ['doc-rewritten'] },
+    ]);
+
+    const res = await readAndAnswer({
+      question: 'What is the YubiKey cap?',
+      docs: [doc({ id: 'doc-initial', body: 'Unrelated staging VPN note.' })],
+      retrieval: { snippet_chars: 2400, preview_chars: 1200, top_k: 5, page_in_max_docs: 2, page_in_triggers: [] },
+      searchMore: () => [doc({ id: 'doc-rewritten', body: longRewritten })],
+      complete: llm.complete,
+    });
+
+    assert.equal(res.state, 'RESOLVED');
+    assert.equal(res.calls, 2);
+    assert.match(llm.calls[1].userPrompt, /\[doc-rewritten\][^\n]*truncated: 2400\/3500 chars/);
+    assert.match(llm.calls[1].userPrompt, /REWRITTEN_MID_POLICY: \$75 YubiKey cap/);
+  });
+
+  it('normalizes unique 1-edit typos on long hash IDs while rejecting ambiguous or short IDs', async () => {
+    const hashA = 'dsid_005f7a937cad4b3cbb30d9d93199e22a';
+    const typoA = 'dsid_005f7a937cad4b3cbb30d9d93199e22';
+    const longBody = `${'x'.repeat(1100)} BUDDY_TIME: 1 hour/day. ${'x'.repeat(1500)}`;
+
+    const llm1 = mockComplete([
+      { action: 'page_in', doc_ids: [typoA] },
+      { action: 'answer', state: 'RESOLVED', answer: `Buddy spends 1 hour/day [${typoA}].`, citations: [typoA] },
+    ]);
+    const fixed = await readAndAnswer({
+      question: 'How much time does a buddy spend?',
+      docs: [doc({ id: hashA, body: longBody }), doc({ id: 'dsid_9b6b316938d44b74ab478c45be94f661', body: 'Other.' })],
+      complete: llm1.complete,
+    });
+    assert.deepEqual(fixed.page_in_doc_ids, [hashA]);
+    assert.deepEqual(fixed.citations, [hashA]);
+    assert.match(fixed.answer, new RegExp(`\\[${hashA}\\]`));
+
+    // Ambiguous 1-edit match across two similar long IDs must not guess
+    const llm2 = mockComplete([
+      { action: 'answer', state: 'RESOLVED', answer: 'Value is 10 [dsid_aaaa1111bbbb2222].', citations: ['dsid_aaaa1111bbbb2222'] },
+    ]);
+    const ambiguous = await readAndAnswer({
+      question: 'What is the value?',
+      docs: [doc({ id: 'dsid_aaaa1111bbbb2222a', body: 'A.' }), doc({ id: 'dsid_aaaa1111bbbb2222b', body: 'B.' })],
+      complete: llm2.complete,
+    });
+    assert.deepEqual(ambiguous.citations, []);
+
+    // Short ID (< 12 chars) with 1-char typo must not guess
+    const llm3 = mockComplete([
+      { action: 'answer', state: 'RESOLVED', answer: 'Limit is 27 [alder-v].', citations: ['alder-v'] },
+    ]);
+    const shortTypo = await readAndAnswer({
+      question: 'What is the limit?',
+      docs: [doc({ id: 'alder-v2', body: '27 seats.' })],
+      complete: llm3.complete,
+    });
+    assert.deepEqual(shortTypo.citations, []);
   });
 
   it('rewrites query once on missing evidence, then records deduplicated GAP and traces', async () => {
