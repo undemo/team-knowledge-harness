@@ -2,7 +2,7 @@
 
 > **定位**：面向知识密集型、多项目并行团队的 **双轨 Git + 群体隐式反馈 + 夜间睡眠自进化（Sleep-Time RSI）+ 语义 CI/CD** 知识问答 Agent Harness。
 > **设计原则**：极简、可复用、零冗余、**每个组件都绑定可证伪的消融验收门禁**——任何无法在实测中证明净收益的组件都必须裁剪或诚实报告负结果。
-> **节奏解耦**：Phase 1–5 面向 **12 月 6 日赛题 5 交付**（纯本地 Node + Git + 内置 SQLite + DeepSeek API，零新增重依赖；后续精调加固、证伪回退与扩展评测见 [evo-harness-refinement.md](evo-harness-refinement.md)）；Phase 6–8 面向 **赛后双卡 RTX 5090 论文冲刺**（无缝复用同一套数据契约与评测协议）。
+> **节奏解耦**：Phase 1–5 面向 **12 月 6 日赛题 5 交付**（纯本地 Node + Git + 内置 SQLite + DeepSeek API，零新增重依赖；后续两轮精调加固、缺陷闭环与 126 题全题型评测见 [evo-harness-refinement.md](evo-harness-refinement.md) 与 [evo-harness-refinement-r2.md](evo-harness-refinement-r2.md)）；Phase 6–8 面向 **赛后双卡 RTX 5090 论文冲刺**（无缝复用同一套数据契约与评测协议）。
 
 ---
 
@@ -72,11 +72,11 @@ flowchart LR
 
 ```text
 src/
-├── store.mjs       # 双轨 Git 仓库管理、Overlay 挂载视图、Snapshot / Branch / Merge / Revert
-├── awake.mjs       # 日间服务：别名扩展检索、按需 Page-In 全文、四态路由、黑匣子与缺口池
-├── signals.mjs     # Next-State 隐式信号分类器、权限分桶聚合与群体共振检测
-├── ci.mjs          # 统一 Semantic CI：冲突静态检查、爆炸半径靶向回归、防遗忘与防越权门禁
-├── sleep.mjs       # 夜间三阶段调度：Knowledge PR -> Verifier 协同进化 -> Harness PR (ACE)
+├── store.mjs       # 双轨 Git 仓库管理（含 revParse/--no-renames）、层级 supersedes Overlay 挂载与分桶读写
+├── awake.mjs       # 日间服务：作用域 FTS5 + 热插拔 retriever、解耦 Page-In/补搜、四态与真二轮澄清、黑匣子与缺口池
+├── signals.mjs     # 全链同域/同人/同会话校验、Next-State 分类与单源话题聚类共振聚合
+├── ci.mjs          # 统一 Semantic CI：非 kb/ 与未来生效 eval_as_of 知识回归；强制溯源、多角色隔离与防越权门禁
+├── sleep.mjs       # 夜间三阶段调度：Knowledge PR/统一 caseDate 标脏/回退账本同步 -> Verifier 共进化 -> 按桶 Harness PR
 └── cli.mjs         # 极简统一命令行入口（init / ingest / ask / feedback / sleep / revert / demo）
 ```
 
@@ -158,14 +158,14 @@ owner: ops-lead
    }
    ```
 4. `harness/ci-suite.json` — 随日间纠错协同生长的自动化回归与安全测试集：
-   - `cases[]`：含 `id, project, role, as_of, question, expected_state, expected_answer, must_cite, forbidden_doc_ids, origin (seed | co_evolved)` 及知识漂移标脏可选字段 `stale, stale_by`（安全探针永不标脏、永不跳过）。
+   - `cases[]`：含 `id, project, role, as_of, question, expected_state, expected_answer, must_cite, forbidden_doc_ids, origin (seed | co_evolved)` 及知识漂移标脏可选字段 `stale, stale_by`（按统一评估日 `caseDate = c.as_of || asOf` 守护固定历史 `as_of` 用例，安全探针永不标脏、永不跳过，回退时同步恢复）。
 
 #### 运行账本：`logs/`（追加记录，不污染源码）
 
-- `logs/traces.jsonl`：每次问答完整轨迹（`trace_id, session_id, user_id, role, project, as_of, question, mounted_doc_ids, retrieved_doc_ids, page_in_doc_ids, state, answer, citations, tokens, calls`）。
+- `logs/traces.jsonl`：每次问答完整轨迹（`trace_id, session_id, user_id, role, project, as_of, question, mounted_doc_ids, retrieved_doc_ids, page_in_doc_ids, state, answer, citations, tokens, calls`，二轮澄清续接附加 `clarified_from`）。
 - `logs/signals.jsonl`：每条 Next-State 隐式反馈（`signal_id, prev_trace_id, next_trace_id, user_id, bucket, type: ADVANCE|REPAIR|PUSHBACK|NEUTRAL, reward, hindsight_hint, alias, next_hop, claimed_fact`；注：纯缺失证据重复追问已由 `logs/gaps.json` 的 `asked_by_users` 覆盖，不再冗余维护 `GAP_ECHO`）。
-- `logs/gaps.json`：仅记录 `state === "GAP"` 的未决问题及其缺失前提（`gap_id, project, role, question, missing_premise, asked_by_users[], status: open|resolved`）。
-- `logs/sleep-state.json`：夜间幂等消费游标（`processed_signal_ids[], last_run_at`），防止跨夜重复起草或反思旧信号。
+- `logs/gaps.json`：仅记录 `state === "GAP"` 的未决问题及其缺失前提（`gap_id, project, role, question, missing_premise, asked_by_users[], status: open|resolved`；`revertCommitWithLedger` 回退已合入 Knowledge PR 时同步恢复 `open` 并记录 `reopened_by / reopened_at`）。
+- `logs/sleep-state.json`：夜间共振消费游标（`processed_signal_ids[], last_run_at`），仅吞已达 `minUsers` 共振并消费的信号，未达阈值单人信号保留以支持跨日凑共振与幂等重跑。
 - `logs/rejected-prs.jsonl`：被 Semantic CI 门禁拦截的 Harness PR 审计记录（含分支、拒绝原因与复测摘要）。
 
 ---

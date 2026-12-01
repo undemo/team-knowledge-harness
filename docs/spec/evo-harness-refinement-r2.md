@@ -269,8 +269,8 @@
    - `docs/spec/evo-harness.md`：补入 `evo-harness-refinement-r2.md` 链接并最小更新 5 处已漂移契约（`logs/gaps.json` 回退重开字段、`awake.mjs` `retriever`/解耦补搜/真二轮澄清、`signals.mjs` 全链与聚类校验、`ci.mjs` `eval_as_of`/强制溯源/多角色隔离、`sleep.mjs` `revertCommitWithLedger`/统一 `caseDate` 标脏），绝不复制实验表。
 
 ### 5J.2 终审发布门禁（Checklist）
-- [ ] `npm test` 全部 5 套件 **43/43** 确定性单测 100% 通过（0 跳过）；
-- [ ] 全新工作区执行 `npm run harness -- demo` 无报错且 `.runtime/demo` 产出可独立 `git log / git show / git branch` 核验的真实仓库；
-- [ ] 一次性内联 `node -e` 命令校验：报告全部相对链接指向 Git 已追踪文件、源码 `#L` 锚点与 `src/` 精确行数（3,103 行）逐项匹配、全部关键指标与对应 `metrics.json` / `e2e.json` 逐项一致、零临时校验脚本残留；
-- [ ] `git status` 干净，无 `.env` 或未跟踪产物污染。
+- [x] `npm test` 全部 5 套件 **43/43** 确定性单测 100% 通过（0 跳过）；
+- [x] 全新工作区执行 `npm run harness -- demo` 无报错且 `.runtime/demo` 产出可独立 `git log / git show / git branch` 核验的真实仓库；
+- [x] 一次性内联 `node -e` 命令校验：报告全部相对链接指向 Git 已追踪文件、源码 `#L` 锚点与 `src/` 精确行数（3,103 行）逐项匹配、全部关键指标与对应 `metrics.json` / `e2e.json` 逐项一致、零临时校验脚本残留；
+- [x] `git status` 干净，无 `.env` 或未跟踪产物污染。
 - **Commit 节点**：`Phase 5J: 同步二轮精调与 126 题全题型实证，完成赛题 5 终稿交付验收`
