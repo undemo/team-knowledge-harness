@@ -224,4 +224,158 @@ describe('Phase 3 — Semantic CI & Stage 1 Knowledge Digestion', () => {
     assert.equal(blocked.report.conflicts[0].kind, 'semantic');
     assert.deepEqual(blocked.report.owner_confirmations[0].owners.sort(), ['finance-ops', 'ops-a']);
   });
+
+  it('rejects invalid ISO dates, reversed valid windows, and mixed broken frontmatter with 0 LLM calls', async () => {
+    const cases = [
+      ['bad-slash', { id: 'd-slash', valid_from: '2026/11/01' }, /valid_from/i],
+      ['bad-cal', { id: 'd-cal', valid_from: '2026-02-30' }, /valid_from/i],
+      ['bad-to', { id: 'd-to', valid_from: '2026-11-01', valid_to: '2026-13-01' }, /valid_to/i],
+      ['reversed', { id: 'd-rev', valid_from: '2026-11-10', valid_to: '2026-11-05' }, /valid window/i],
+    ];
+    const noCall = mockRouter([]);
+
+    for (const [id, overrides, pattern] of cases) {
+      const pr = createKnowledgePR(store, { id, docs: doc(overrides) });
+      const out = await digestKnowledgePR(store, { branch: pr.branch, asOf: '2026-11-05', complete: noCall.complete });
+      assert.equal(out.status, 'blocked');
+      assert.equal(out.report.calls, 0);
+      assert.match(out.report.lint.errors[0].message, pattern);
+    }
+    assert.equal(noCall.calls.length, 0);
+
+    // Same-day valid window passes static lint cleanly
+    const sameDay = createKnowledgePR(store, { id: 'same-day', docs: doc({ id: 'd-ok', valid_from: '2026-11-05', valid_to: '2026-11-05' }) });
+    assert.equal(lintKnowledgePR(store, { branch: sameDay.branch, asOf: '2026-11-05' }).errors.length, 0);
+
+    // Mixed valid approved doc + malformed frontmatter file returns errors without crashing mountKnowledge
+    store.createBranch('pr/kb-mixed-broken');
+    store.writeDoc(doc({ id: 'd-valid', project: 'Alder', valid_from: '2026-11-02' }));
+    fs.writeFileSync(path.join(tmpDir, 'kb/projects/Alder/broken.md'), 'No frontmatter\n', 'utf8');
+    store.commit('Mixed valid and broken docs');
+    store.checkout('main');
+    const mixed = lintKnowledgePR(store, { branch: 'pr/kb-mixed-broken', asOf: '2026-11-05' });
+    assert.equal(mixed.errors.length, 1);
+    assert.match(mixed.errors[0].message, /frontmatter/i);
+  });
+
+  it('stratifies prefilter pool so cited overflow never starves non-cited BM25 hits or open GAPs', async () => {
+    const handbookLines = Array.from({ length: 10 }, (_, i) => `Section ${i + 1}: routine topic${i + 1} policy baseline.`);
+    handbookLines.push('Section 11: Severity-2 escalation SLA is 45 minutes.');
+    store.writeDoc(doc({ id: 'alder-handbook', project: 'Alder', body: handbookLines.join('\n') }));
+    store.writeDoc(doc({ id: 'alder-coop', project: 'Alder', body: 'Regional cooperatives use Net-30 billing.' }));
+    store.commit('Seed handbook and coop policy');
+
+    // Record 16 historical Q&As in Alder::team (> poolLimit=12):
+    // 10 citing alder-handbook (only the LAST one asks about escalation SLA!), 3 non-cited coop Q&As, 3 open GAPs
+    const seed = mockRouter([
+      [(_, u) => u.includes('GAP_Q'), { action: 'answer', state: 'GAP', answer: 'No policy found.', citations: [], missing_premise: 'missing policy', followup: 'Ask ops' }],
+      [(_, u) => u.includes('COOP_Q'), { action: 'answer', state: 'RESOLVED', answer: 'Net-30 billing applies [alder-coop].', citations: ['alder-coop'] }],
+      [() => true, { action: 'answer', state: 'RESOLVED', answer: 'Per handbook baseline [alder-handbook].', citations: ['alder-handbook'] }],
+    ]);
+
+    const citedIds = [];
+    for (let i = 1; i <= 9; i++) {
+      const t = await ask(store, { question: `What is routine topic${i} policy?`, project: 'Alder', asOf: '2026-11-01', complete: seed.complete });
+      citedIds.push(t.trace_id);
+    }
+    const tTailCited = await ask(store, { question: 'What is the Severity-2 escalation SLA?', project: 'Alder', asOf: '2026-11-01', complete: seed.complete });
+    citedIds.push(tTailCited.trace_id);
+
+    const nonCitedIds = [];
+    for (const label of ['cooperatives billing', 'cooperatives invoice', 'cooperatives settlement']) {
+      const t = await ask(store, { question: `COOP_Q: What are Alder regional ${label} terms?`, project: 'Alder', asOf: '2026-11-01', complete: seed.complete });
+      nonCitedIds.push(t.trace_id);
+    }
+
+    const gapIds = [];
+    for (const q of [
+      'GAP_Q: What is the office parking subsidy?',
+      'GAP_Q: What is the gym membership allowance?',
+      'GAP_Q: What is the YubiKey hardware key stipend?',
+    ]) {
+      const t = await ask(store, { question: q, project: 'Alder', asOf: '2026-11-01', complete: seed.complete });
+      gapIds.push(t.trace_id);
+    }
+    const yubikeyGapId = gapIds[2];
+
+    // PR modifies only Section 11 of alder-handbook + adds unlinked coop addendum + adds YubiKey stipend
+    const updatedLines = [...handbookLines.slice(0, -1), 'Section 11: Severity-2 escalation SLA is 15 minutes.'];
+    const pr = createKnowledgePR(store, {
+      id: 'stratified-overflow',
+      docs: [
+        doc({ id: 'alder-handbook', project: 'Alder', valid_from: '2026-11-01', body: updatedLines.join('\n') }),
+        doc({ id: 'alder-coop-addendum', project: 'Alder', valid_from: '2026-11-02', body: 'Regional cooperatives may opt into expedited Net-14 settlement.' }),
+        doc({ id: 'alder-hw-stipend', project: 'Alder', valid_from: '2026-11-02', body: 'YubiKey hardware security key stipend is $75.' }),
+      ],
+    });
+
+    let seenCandidates = [];
+    const ciLlm = mockRouter([
+      [(s) => s.includes('impact ranker'), (_, u) => {
+        seenCandidates = JSON.parse(u).candidates;
+        return { ranked: seenCandidates.map((c) => ({ id: c.id, likely_changed: false, reason: 'ok' })) };
+      }],
+    ]);
+
+    await reviewKnowledgePR(store, { branch: pr.branch, asOf: '2026-11-05', complete: ciLlm.complete });
+    const ids = seenCandidates.map((c) => c.id);
+
+    assert.equal(ids.length, 12, 'Expected poolLimit = max(12, budget*3)');
+    assert.ok(ids.includes(tTailCited.trace_id), 'Diff-focused BM25 must rank the relevant cited item inside Slot 1');
+    for (const id of nonCitedIds) assert.ok(ids.includes(id), `Non-cited BM25 hit ${id} must not be starved`);
+    for (const id of gapIds) assert.ok(ids.includes(id), `Open GAP ${id} must not be starved`);
+    assert.equal(ids.filter((id) => citedIds.includes(id)).length, 6, 'Slot 1 must cap cited items at ceil(12 * 0.45) = 6');
+    assert.ok(ids.indexOf(yubikeyGapId) < ids.indexOf(gapIds[0]), 'Matching GAP should rank before unrelated GAPs');
+  });
+
+  it('preserves tail edits >3000 chars in compact diffSnippet and added/cited headTail summaries', async () => {
+    const filler = Array.from({ length: 45 }, (_, i) => `Paragraph ${i + 1}: ${'standard operational guidance '.repeat(3)}`).join('\n');
+    const longBefore = `${filler}\nSection 46: Legacy escalation window is 45 minutes.\nEnd of handbook.`;
+    const longAfter = `${filler}\nSection 46: Updated escalation window is 15 minutes.\nEnd of handbook.`;
+    assert.ok(longBefore.length > 3500);
+
+    store.writeDoc(doc({ id: 'alder-long', project: 'Alder', body: longBefore }));
+    store.commit('Seed long handbook');
+
+    const seed = mockRouter([
+      [() => true, { action: 'answer', state: 'RESOLVED', answer: 'Escalation window is 45 minutes [alder-long].', citations: ['alder-long'] }],
+    ]);
+    await ask(store, { question: 'What is the escalation window?', project: 'Alder', asOf: '2026-11-01', complete: seed.complete });
+
+    const longAdded = `Intro header.\n${'boilerplate '.repeat(220)}\nTail exception: emergency cap is $999.`;
+    assert.ok(longAdded.length > 2500);
+
+    const pr = createKnowledgePR(store, {
+      id: 'long-tail-diff',
+      docs: [
+        doc({ id: 'alder-long', project: 'Alder', valid_from: '2026-11-01', body: longAfter }),
+        doc({ id: 'alder-long-add', project: 'Alder', valid_from: '2026-11-02', body: longAdded }),
+      ],
+    });
+
+    let capturedPayload = null;
+    const ciLlm = mockRouter([
+      [(s) => s.includes('impact ranker'), (_, u) => {
+        capturedPayload = JSON.parse(u);
+        return { ranked: capturedPayload.candidates.map((c) => ({ id: c.id, likely_changed: false, reason: 'ok' })) };
+      }],
+    ]);
+
+    await reviewKnowledgePR(store, { branch: pr.branch, asOf: '2026-11-05', complete: ciLlm.complete });
+
+    const mod = capturedPayload.delta.modified[0];
+    assert.match(mod.diff, /- Section 46: Legacy escalation window is 45 minutes\./);
+    assert.match(mod.diff, /\+ Section 46: Updated escalation window is 15 minutes\./);
+    assert.match(mod.diff, /  Paragraph 45:/);
+    assert.ok(mod.diff.length <= 1600);
+
+    const added = capturedPayload.delta.added[0];
+    assert.match(added.body, /^Intro header\./);
+    assert.match(added.body, /\.\.\.\[omitted\]\.\.\./);
+    assert.match(added.body, /Tail exception: emergency cap is \$999\.$/);
+
+    const citedBody = capturedPayload.candidates[0].cited_docs[0].body;
+    assert.match(citedBody, /\.\.\.\[omitted\]\.\.\./);
+    assert.match(citedBody, /45 minutes/);
+  });
 });

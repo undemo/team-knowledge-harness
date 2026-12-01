@@ -19,12 +19,55 @@ const COMPARE_SYSTEM_PROMPT = [
   'Return ONE raw JSON object only (no markdown fences): {"results":[{"id":"<exact_id>","changed":true,"summary":"<one concise sentence>"}]}',
 ].join('\n');
 
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const isIsoDate = (s) =>
+  typeof s === 'string' && ISO_DATE_RE.test(s) &&
+  !Number.isNaN(Date.parse(s)) && new Date(s).toISOString().slice(0, 10) === s;
+
+function headTail(text, max = 1600) {
+  if (text.length <= max) return text;
+  const head = Math.floor(max * 0.625);
+  return `${text.slice(0, head)}\n...[omitted]...\n${text.slice(-(max - head))}`;
+}
+
+function diffLines(before, after) {
+  const a = before.split('\n');
+  const b = after.split('\n');
+  let s = 0;
+  while (s < a.length && s < b.length && a[s] === b[s]) s++;
+  let ea = a.length - 1;
+  let eb = b.length - 1;
+  while (ea >= s && eb >= s && a[ea] === b[eb]) { ea--; eb--; }
+  return { a, b, s, ea, eb };
+}
+
+function changedText(before, after) {
+  const { a, b, s, ea, eb } = diffLines(before, after);
+  return s > ea && s > eb ? after : [...a.slice(s, ea + 1), ...b.slice(s, eb + 1)].join('\n');
+}
+
+function diffSnippet(before, after, max = 1600) {
+  const { a, b, s, ea, eb } = diffLines(before, after);
+  if (s > ea && s > eb) return headTail(after, max);
+  const pre = a.slice(Math.max(0, s - 2), s).map((l) => `  ${l}`);
+  const del = a.slice(s, ea + 1).map((l) => `- ${l}`);
+  const add = b.slice(s, eb + 1).map((l) => `+ ${l}`);
+  const post = b.slice(eb + 1, eb + 3).map((l) => `  ${l}`);
+  const full = [...pre, ...del, ...add, ...post].join('\n');
+  if (full.length <= max) return full;
+  const half = Math.floor(max / 2);
+  return [
+    del.length ? headTail(del.join('\n'), half) : '',
+    add.length ? headTail(add.join('\n'), half) : '',
+  ].filter(Boolean).join('\n');
+}
+
 const scopeKey = (project, role) => `${project ?? ''}::${role}`;
 const docKey = (d) => `${d.id}\0${d.valid_from}\0${d.valid_to ?? ''}\0${d.rule_key ?? ''}\0${d.body}`;
 const sameMount = (a, b) => a.length === b.length && a.every((d, i) => docKey(d) === docKey(b[i]));
 const briefDoc = (d) => ({
   id: d.id, rule_key: d.rule_key, valid_from: d.valid_from,
-  valid_to: d.valid_to, supersedes: d.supersedes, body: d.body.slice(0, 1600),
+  valid_to: d.valid_to, supersedes: d.supersedes, body: headTail(d.body, 1600),
 });
 const toConfirmation = (c) => ({
   kind: c.kind, rule_key: c.rule_key ?? null, doc_ids: c.doc_ids, owners: c.owners, question: c.question,
@@ -100,6 +143,12 @@ function lintCheckedOut(store, kbChanges, baseDocs, asOf) {
       try { doc = store.readDoc(f.path); } catch (err) { errors.push({ path: f.path, message: err.message }); continue; }
       if (!doc.id) errors.push({ path: f.path, message: 'Missing required frontmatter field: id' });
       if (!doc.valid_from) errors.push({ path: f.path, message: 'Missing required frontmatter field: valid_from' });
+      else if (!isIsoDate(doc.valid_from)) errors.push({ path: f.path, message: `Invalid valid_from "${doc.valid_from}" (expected YYYY-MM-DD)` });
+      if (doc.valid_to != null && !isIsoDate(doc.valid_to)) {
+        errors.push({ path: f.path, message: `Invalid valid_to "${doc.valid_to}" (expected YYYY-MM-DD)` });
+      } else if (doc.valid_to && isIsoDate(doc.valid_from) && doc.valid_from > doc.valid_to) {
+        errors.push({ path: f.path, message: `Invalid valid window: valid_from (${doc.valid_from}) > valid_to (${doc.valid_to})` });
+      }
       if (doc.status !== 'approved' && doc.status !== 'draft') {
         errors.push({ path: f.path, message: `Invalid status "${doc.status}" (expected approved or draft)` });
       }
@@ -109,6 +158,10 @@ function lintCheckedOut(store, kbChanges, baseDocs, asOf) {
       role: doc?.role ?? 'team', rule_key: doc?.rule_key ?? null,
       status: doc?.status ?? null, valid_from: doc?.valid_from ?? null, owner: doc?.owner ?? null,
     });
+  }
+
+  if (errors.length) {
+    return { changed_docs: changedDocs, errors, conflicts: [], owner_confirmations: [] };
   }
 
   // Reuse store.mountKnowledge() to detect structural same-layer same-date rule_key conflicts
@@ -162,9 +215,12 @@ export function lintKnowledgePR(store, {
 // --- Blast-radius pre-filter, LLM impact ranker, and batched semantic diff ---
 
 function prefilterCandidates(items, delta, baseById, aliases, poolLimit) {
-  const touched = [...delta.added, ...delta.modified, ...delta.removed];
-  const touchedIds = new Set(touched.map((d) => d.id));
-  const deltaQuery = touched.map((d) => [d.rule_key, d.body].filter(Boolean).join(' ')).join('\n');
+  const touchedIds = new Set([...delta.added, ...delta.modified, ...delta.removed].map((d) => d.id));
+  const deltaQuery = [
+    ...delta.added.map((d) => [d.rule_key, d.body]),
+    ...delta.modified.map((d) => [d.rule_key, changedText(baseById.get(d.id).body, d.body)]),
+    ...delta.removed.map((d) => [d.rule_key, d.body]),
+  ].flat().filter(Boolean).join('\n');
 
   const searchables = items.map((h) => ({
     id: h.id,
@@ -172,15 +228,33 @@ function prefilterCandidates(items, delta, baseById, aliases, poolLimit) {
       .filter(Boolean).join('\n'),
   }));
 
-  const orderedIds = [...new Set([
-    ...items.filter((h) => h.citations.some((id) => touchedIds.has(id))).map((h) => h.id),
-    ...searchDocs(searchables, deltaQuery, { aliases, limit: poolLimit }).map((d) => d.id),
-    ...items.filter((h) => h.state === 'GAP').map((h) => h.id),
-    ...(items.length <= poolLimit ? items.map((h) => h.id) : []),
-  ])].slice(0, poolLimit);
+  const bm25Ids = searchDocs(searchables, deltaQuery, { aliases, limit: items.length }).map((d) => d.id);
+  const bm25Rank = new Map(bm25Ids.map((id, i) => [id, i]));
+  const byRel = (list) => [...list].sort((a, b) => (bm25Rank.get(a.id) ?? Infinity) - (bm25Rank.get(b.id) ?? Infinity));
 
   const byId = new Map(items.map((h) => [h.id, h]));
-  return orderedIds.map((id) => byId.get(id));
+  const cited = byRel(items.filter((h) => h.citations.some((id) => touchedIds.has(id))));
+  const citedIds = new Set(cited.map((h) => h.id));
+  const gaps = byRel(items.filter((h) => h.state === 'GAP'));
+  const nonCitedBm25 = bm25Ids.map((id) => byId.get(id)).filter((h) => !citedIds.has(h.id) && h.state !== 'GAP');
+
+  const picked = new Set();
+  const take = (list, cap = poolLimit) => {
+    let n = 0;
+    for (const h of list) {
+      if (picked.size >= poolLimit || n >= cap) break;
+      if (!picked.has(h.id)) { picked.add(h.id); n++; }
+    }
+  };
+
+  take(cited, Math.ceil(poolLimit * 0.45));
+  take(gaps, Math.ceil(poolLimit * 0.25));
+  take(nonCitedBm25);
+  take(cited);
+  take(gaps);
+  take(items);
+
+  return [...picked].map((id) => byId.get(id));
 }
 
 async function rankImpact({ scope, delta, baseById, candidates, complete }) {
@@ -189,15 +263,15 @@ async function rankImpact({ scope, delta, baseById, candidates, complete }) {
     delta: {
       added: delta.added.map(briefDoc),
       modified: delta.modified.map((d) => ({
-        id: d.id, rule_key: d.rule_key,
-        before: baseById.get(d.id).body.slice(0, 1200), after: d.body.slice(0, 1200),
+        id: d.id, rule_key: d.rule_key, valid_from: d.valid_from, valid_to: d.valid_to,
+        diff: diffSnippet(baseById.get(d.id).body, d.body, 1600),
       })),
       removed: delta.removed.map(briefDoc),
     },
     candidates: candidates.map((h) => ({
       id: h.id, state: h.state, question: h.question, answer: h.answer, missing_premise: h.missing_premise,
       cited_docs: h.citations.map((id) => baseById.get(id)).filter(Boolean)
-        .map((d) => ({ id: d.id, rule_key: d.rule_key, body: d.body.slice(0, 1200) })),
+        .map((d) => ({ id: d.id, rule_key: d.rule_key, body: headTail(d.body, 1200) })),
     })),
   };
 
@@ -291,7 +365,7 @@ export async function reviewKnowledgePR(store, {
 
     // 3. Exact mount-view diff per (project, role) — 0 tokens for unaffected scopes
     const budget = store.readHarness('retrieval').ci_review_budget ?? 4;
-    const poolLimit = Math.max(8, budget * 2);
+    const poolLimit = Math.max(12, budget * 3);
 
     for (const scope of scopes) {
       const sk = scopeKey(scope.project, scope.role);
