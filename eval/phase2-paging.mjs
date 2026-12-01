@@ -275,7 +275,7 @@ async function runLiveE2E() {
   });
   store.commit('Seed Phase 2 E2E workspace');
 
-  // 1. Ambiguous project -> CLARIFY -> specify Alder -> RESOLVED (0 restricted/draft exposure)
+  // 1. Ambiguous project -> CLARIFY -> bare "Alder" reply auto-resumes -> RESOLVED (0 restricted/draft exposure)
   const t1 = await ask(store, {
     question: 'What is the partner launch seat approval threshold?',
     project: null, role: 'team', asOf: '2026-11-05', userId: 'alice', sessionId: 's1',
@@ -285,10 +285,13 @@ async function runLiveE2E() {
   assert.equal(t1.calls, 0);
 
   const t2 = await ask(store, {
-    question: 'What is the partner launch seat approval threshold?',
-    project: 'Alder', role: 'team', asOf: '2026-11-05', userId: 'alice', sessionId: 's1',
+    question: 'Alder',
+    project: null, role: 'team', asOf: '2026-11-05', userId: 'alice', sessionId: 's1',
   });
   assert.equal(t2.state, 'RESOLVED');
+  assert.equal(t2.project, 'Alder');
+  assert.equal(t2.question, t1.question);
+  assert.equal(t2.clarified_from, t1.trace_id);
   assert.match(t2.answer, /27/);
   assert.ok(t2.citations.includes('alder-v2'));
   assert.ok(!t2.mounted_doc_ids.includes('alder-fin'));
@@ -311,6 +314,8 @@ async function runLiveE2E() {
   assert.equal(t4.state, 'GAP');
   assert.ok(t4.rewrite_query, 'Expected one rewrite_search attempt before declaring GAP');
   assert.equal(t4.calls, 2);
+  assert.deepEqual(t4.citations, []);
+  assert.doesNotMatch(t4.answer, /\[(alder-|base-|birch-)/);
   assert.ok(t4.missing_premise && t4.followup);
   const gaps = JSON.parse(fs.readFileSync(path.join(wsDir, 'logs/gaps.json'), 'utf8'));
   assert.equal(gaps.length, 1);
@@ -330,8 +335,8 @@ async function runLiveE2E() {
   assert.equal(traces.length, 5);
   assert.ok(traces.every((t) => !t.mounted_doc_ids.includes('alder-fin') && !t.mounted_doc_ids.includes('alder-draft')));
 
-  const e2eSummary = [t1, t2, t3, t4, t5].map(({ trace_id, project, state, calls, tokens, citations, page_in_doc_ids, rewrite_query, answer }) => ({
-    trace_id, project, state, calls, tokens, citations, page_in_doc_ids, rewrite_query, answer,
+  const e2eSummary = [t1, t2, t3, t4, t5].map(({ trace_id, project, clarified_from, state, calls, tokens, citations, page_in_doc_ids, rewrite_query, answer }) => ({
+    trace_id, project, ...(clarified_from ? { clarified_from } : {}), state, calls, tokens, citations, page_in_doc_ids, rewrite_query, answer,
   }));
   saveJson(`${ARTIFACT_DIR}/e2e.json`, e2eSummary);
   console.log('\nLive E2E passed (5/5 scenarios):');
