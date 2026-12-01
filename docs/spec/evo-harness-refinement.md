@@ -54,48 +54,51 @@
 
 ## Phase 5B：公开基准全题型扩展、Top-K/Page-In 帕累托寻优与异构双裁判（C2）
 
-> **领域边界**：纯评测脚本与归档资产（新增 `eval/phase2-paging-v2.mjs`、缓存目录 `results/phase2-paging-v2/`、归档目录 `docs/experiments/phase2-paging-v2/`），**严禁覆盖**原 `results/phase2-paging/` 与 `docs/experiments/phase2-paging/` 历史证据。仅当新默认参数通过硬门禁时，才做一行更新同步到 `src/store.mjs` `DEFAULT_HARNESS.retrieval`。
+> **领域边界**：纯评测脚本与归档资产（新增自包含脚本 `eval/phase2-paging-v2.mjs`、缓存目录 `results/phase2-paging-v2/`、归档目录 `docs/experiments/phase2-paging-v2/`），**严禁修改或覆盖**原 `eval/phase2-paging.mjs`、`results/phase2-paging/` 与 `docs/experiments/phase2-paging/` 历史证据。仅当新默认参数通过硬门禁时，才做最小更新同步到 `src/store.mjs` `DEFAULT_HARNESS.retrieval`。
+> **审核精简记录**：
+> 1. 清除 Phase 5A 已证伪回退的 `1200/1000/900（头尾双窗）` 遗留表述，全组锁定已验证的 `preview_chars = 800`，避免同时变动 3 个超参造成变量混杂；
+> 2. 移除冗余的 `page_in_v2_k5_m2` 组（头尾双窗回退后其 Prompt 与旧 Phase 2 `page_in` 完全一致，仅有的长 ID 容错与 `GAP` 清引用已由单测确定性覆盖），直接复用原 48 题归档作为固定锚点，改为严格单变量递增的 3 组寻优：`k5_m3` → `k8_m3` → `k10_m3`；
+> 3. 归档产物由 5 个重叠 JSON 精简为与 Phase 2 同构的 3 个文件（`sample-ext48.json`、`metrics.json`、`scores.json`），杜绝重复摘要漂移；
+> 4. 补齐 `judgeAnswer` 对 `page_in_*` 变体与 `rewrite_search` 新增 SQLite 文档的忠实查表及 `snippet_chars=2400` 可见区间对齐；异构裁判默认使用当前账号实测可用且支持严格 `json_schema` 的 `qwen/qwen3-235b-a22b-2507`（Google/OpenAI 在当前 OpenRouter 区域返回 403，仍保留 `--external-judge` / `EXTERNAL_JUDGE_MODEL` 可配）。
 
 ### 5B.1 为什么这个 Phase 的投入产出比最高？
-对原 48 题底层数据的 DuckDB 诊断揭示了两个决定性事实：
-1. `page_in` 仅在 `project_related` 输给 `fulltext`（5/12 vs 7/12），输掉的 3 题（`qst_0344 / 0365 / 0377`）中 `fulltext` 分别引用了 **4 / 3 / 5 篇**文档，而 `page_in` 12/12 题全部撞上 `page_in_max_docs = 2` 天花板；
-2. 36 道有标注题里有 **9 题（25%，其中 `project_related` 高达 7/12）** 的 gold 文档就在现有 `opensearch-bm25.jsonl` 的 **第 6–10 名**，被 `top_k = 5` 直接丢弃；
-3. 全公开基准 500 题共 10 类，此前只测了 4 类（255 题池），还有 **6 类（245 题，占 49%）一题未测**——其中 `intra_document_reasoning`（40 题，R@10=90%）恰是 Page-In 最擅长的长文深推理，`semantic`（125 题，R@10=43.2%）则可利用现成 4.3GB 本地 `data/search.sqlite`（511,958 篇文档）首次真测 `rewrite_search`！
+对原 48 题底层数据的实测诊断揭示了三个决定性事实：
+1. `page_in` 仅在 `project_related` 输给 `fulltext`（5/12 vs 7/12），输掉的 3 题（`qst_0344 / 0365 / 0377`）中 `page_in` 在该类 12/12 题全部撞上 `page_in_max_docs = 2` 天花板；
+2. 36 道有标注题在 `opensearch-bm25.jsonl` 中的平均文档召回从 `R@5 = 64.4%` 升至 `R@8 = 72.1%`、`R@10 = 75.6%`（其中 `project_related` 从 `38.9% → 49.5% → 60.2%`，`basic` 从 `83.3% → 91.7%`）；
+3. 全公开基准 500 题共 10 类，此前只测了 4 类，还有 **6 类（245 题，占 49%）一题未测**——其中 `intra_document_reasoning`（40 题，R@10=90%）恰是 Page-In 最擅长的长文深推理，`semantic`（125 题，R@10=43.2%）则可利用现成 4.3GB 本地 `data/search.sqlite`（511,958 篇文档）首次真测 `rewrite_search`。
 
 ### 5B.2 三组核心实验设计（`eval/phase2-paging-v2.mjs`）
 
-#### 实验 B1：原 48 题同题配对网格寻优（冲击严格帕累托支配）
-复用原 48 题（`docs/experiments/phase2-paging/sample.json`）及既有 `direct / snippet / fulltext(k=5)` 分数作为固定锚点，同题配对实跑 3 组新配置（均使用 Phase 5A 升级后的 `src/awake.mjs`）：
+#### 实验 B1：原 48 题同题配对单变量帕累托寻优
+直接只读复用原 48 题（`docs/experiments/phase2-paging/sample.json`）及既有 `direct / snippet / fulltext(k=5) / page_in(k=5, m=2)` 分数作为固定锚点，锁定 `preview_chars = 800`，使用 Phase 5A 生产代码 `src/awake.mjs` 同题配对实跑 3 组递增配置：
 
-| 配置名 | `top_k` | `preview_chars` | `page_in_max_docs` | 实验检验假说 |
+| 配置名 | `top_k` | `preview_chars` | `page_in_max_docs` | 单变量检验假说 |
 | :--- | ---: | ---: | ---: | :--- |
-| `page_in_v2_k5_m2` | 5 | 1200（头尾双窗） | 2 | 纯测 Phase 5A 阅读器升级能否把 `grounded` 拉回 **100%**、压低 `info_not_found` 无效展开率与延迟 |
-| `page_in_v2_k8_m3` | 8 | 1000（头尾双窗） | 3 | 适度放宽视野到 Top-8 + 允许展开 3 篇，验证 `project_related` 是否追平/反超 `fulltext(k=5)` |
-| `page_in_v2_k10_m3` | 10 | 900（头尾双窗） | 3 | 完整利用 OpenSearch Top-10 紧凑预览，冲击 **准确率 > `fulltext(k=5)`（81.3%）且平均 Token 仍低于 `fulltext(k=5)` ≥ 25%** 的严格帕累托支配点 |
+| `page_in_k5_m3` | 5 | 800 | 3 | 纯隔离 `m: 2 → 3`：保持首轮 Token 不变，检验解除 `project_related` 展开上限后的净收益 |
+| `page_in_k8_m3` | 8 | 800 | 3 | 隔离 `k: 5 → 8`（R@K +7.7 pp）：冲击准确率追平/反超 `fulltext(k=5)`（81.3%）且维持高 Token 省幅 |
+| `page_in_k10_m3` | 10 | 800 | 3 | 隔离 `k: 8 → 10`（全 OpenSearch Top-10，`project_related` R@10 升至 60.2%）：摸清宽召回与 Token 成本的帕累托前沿 |
 
-- **Token 估算**：48 × 3 = 144 次问答 + 144 次评分，约 1.1M tokens，按 DeepSeek Flash 路由成本约 **\$0.10**。
+- **Token 估算**：48 × 3 = 144 次问答 + 144 次评分，约 1.2M tokens（DeepSeek Flash 路由约 **\$0.10**）。
 
 #### 实验 B2：未测 4 大高价值题型扩展（+48 道零泄漏新题 → 总留出规模达 96 题，覆盖 8/10 题型）
 从 `docs/experiments/2026-11-30/artifacts/opensearch-bm25.jsonl` 中按等距确定性抽样（严守与此前 8 + 12 + 48 题零交集），每类抽 12 题共 **48 道新题**：
-1. `intra_document_reasoning`（12/40，R@10=90.0%）：对比 `snippet` vs `fulltext(k=5)` vs B1 胜出 `page_in_v2`；
-2. `constrained`（12/30，R@10=85.0%）：对比 `snippet` vs `fulltext(k=5)` vs B1 胜出 `page_in_v2`；
-3. `completeness`（12/20，平均 6.5 篇 gold docs）：对比 `snippet` vs `fulltext(k=5)` vs B1 胜出 `page_in_v2`，如实测出多文档极限边界；
-4. `semantic`（12/125，R@10=43.2%）：额外加跑一组 **`page_in_v2 + rewrite_search`**——向 `readAndAnswer` 传入只读连接 `data/search.sqlite`（复用 `baseline/sqlite-bm25.mjs` 的 `vocab` 逆文档频率选词逻辑）的 `searchMore` 函数，首次在 51.2 万真实企业文档上检验单步 `rewrite_search` 能否挽救 BM25 语义召回。
-- **Token 估算**：48 × 3 + 12 = 156 次问答 + 156 次评分，约 1.4M tokens，成本约 **\$0.12**。
+1. `intra_document_reasoning`（12/40）：对比 `snippet(k=5)` vs `fulltext(k=5)` vs B1 胜出 `page_in`；
+2. `constrained`（12/30）：对比 `snippet(k=5)` vs `fulltext(k=5)` vs B1 胜出 `page_in`；
+3. `completeness`（12/20，平均 6.5 篇 gold docs）：对比 `snippet(k=5)` vs `fulltext(k=5)` vs B1 胜出 `page_in`，如实测出多文档极限边界；
+4. `semantic`（12/125）：额外加跑一组 **`page_in_rewrite`**——只读连接 `data/search.sqlite`（复用 `vocab` IDF 选 Top-6 稀有词 + `LIMIT 5`，与生产 `ask()` 对齐）作为 `searchMore` 传入 `readAndAnswer`，首次在 51.2 万真实企业文档上诚实检验单步 `rewrite_search` 的实际触发率与增益。
+- **合并 96 题口径**：B2 的 `snippet(k=5)` / `fulltext(k=5)` 与原 48 题完全同口径，自动汇总 96 题（8/10 题型）全量对比表。
 
 #### 实验 B3：异构强模型双裁判交叉验证（堵死“自评偏差”质疑）
-- 在 `eval/phase2-paging-v2.mjs` 中支持 `--external-judge <model_id>`（读取 `EXTERNAL_JUDGE_MODEL` 环境变量，例如 OpenRouter 任意非 DeepSeek 模型如 `google/gemini-2.5-flash` 或 `openai/gpt-4.1-mini`，采用相同 `JUDGE_POLICY` 与 `json_schema` 严格输出）；
-- 对原 48 题的 `snippet`、`fulltext(k=5)`、B1 胜出 `page_in_v2` 共 **144 条回答** 做独立盲评（不展示模型身份、不展示 DeepSeek 裁判结果）；
-- 归档并统计：
-  - 逐题二元判断一致率（Agreement %）与 **Cohen's κ**；
-  - 外部裁判口径下各模式正确率、事实完整度、引用支撑率，验证 **相对排序与帕累托结论是否稳健不变**。
+- 支持 `--external-judge <model_id>` 与 `EXTERNAL_JUDGE_MODEL` 环境变量，默认 `qwen/qwen3-235b-a22b-2507`（235B 独立模型家族，相同 `JUDGE_POLICY` 与严格 `json_schema`）；
+- 直接只读复用原 48 题的 `snippet`、`fulltext(k=5)` 与 B1 胜出 `page_in` 共 **144 条回答** 做独立盲评（0 重复生成，0 重复 DeepSeek 评分）；
+- 归档并统计：逐题 `correct` / `grounded` / `conflict` / `gap` 二元一致率（Agreement %）与 **Cohen's κ**，以及外部裁判口径下各模式指标，验证相对排序与帕累托结论稳健不变。
 
 ### 5B.3 硬性验收门禁与回退策略
-- **归档文件**：`docs/experiments/phase2-paging-v2/` 下输出 `grid-48.json`、`extended-48.json`、`external-judge.json`、`sample-ext48.json`、`metrics.json`。
+- **归档文件**（精简为 3 文件，与 Phase 2 同构）：`docs/experiments/phase2-paging-v2/` 下输出 `sample-ext48.json`、`metrics.json`、`scores.json`。
 - **更新 `DEFAULT_HARNESS.retrieval` 的硬门禁**：
   1. 候选配置在 48 题主集上 `grounded_pct === 100.0%`；
   2. 相对旧 `page_in`（77.1%，6,478 tok），要么 **准确率净提升 ≥ +4.0 pp 且相对 `fulltext(k=5)` 仍省 Token ≥ 25%**，要么 **准确率持平/提升且平均 Token 再降 ≥ 10%**；
-  3. 若 `k10_m3` Token 超支（较 `fulltext` 省幅 < 25%）或 `semantic` 上 `rewrite_search` 无正收益，**绝不强推为默认参数**，保留胜出且过门禁的配置，并在 `metrics.json` 与报告中如实披露边界。
+  3. 若无配置同时过门禁，或 `semantic` 上 `rewrite_search` 无正收益，**绝不强推改默认值**，在 `metrics.json` 中如实记录 `promoted_to_default: false` 并披露边界。
 - **Commit 节点**：`Phase 5B: 扩展 96 题公开基准评测、Top-K/Page-In 帕累托寻优与异构双裁判验证`
 
 ---
