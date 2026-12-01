@@ -76,7 +76,7 @@ function buildDoc(values) {
 // --- End-to-end live demo (Dual-Track Git -> Day 1 -> Night 1 Sleep RSI -> Day 2 -> git revert) ---
 
 function seedDemoWorkspace(store) {
-  const filler = 'Background operational checklist for quarterly regional compliance review. '.repeat(36);
+  const filler = 'Background operational checklist for quarterly regional compliance review. '.repeat(18);
   const docs = [
     {
       id: 'base-vpn', project: null, role: 'team', rule_key: null, status: 'approved',
@@ -111,7 +111,7 @@ function seedDemoWorkspace(store) {
     {
       id: 'alder-pilot-long', project: 'Alder', role: 'team', rule_key: null, status: 'approved',
       valid_from: '2026-11-01', valid_to: null, supersedes: [], owner: 'ops-lead',
-      body: `Alder regional pilot exception request is pending sign-off (see below).\n${filler}\nFINAL SIGN-OFF (Priya Desai, 2026-11-02): Regional pilot exception approved for 15-day invoice deferral with zero penalty.`,
+      body: `Alder regional pilot exception request is pending sign-off (see below).\n${filler}\nFINAL SIGN-OFF (Priya Desai, 2026-11-02): Regional pilot exception approved for 15-day invoice deferral with zero penalty.\n${filler}\nAppendix: routine quarterly archival checklist and compliance audit footer.`,
     },
     {
       id: 'alder-draft-99', project: 'Alder', role: 'team', rule_key: 'partner_launch_seats', status: 'draft',

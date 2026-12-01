@@ -232,7 +232,7 @@ async function runLiveE2E() {
   fs.rmSync(wsDir, { recursive: true, force: true });
   const store = initWorkspace(wsDir);
 
-  const filler = 'Historical regional billing checklist and background notes for quarterly review. '.repeat(35);
+  const filler = 'Historical regional billing checklist and background notes for quarterly review. '.repeat(18);
   store.writeDoc({
     id: 'base-vpn', project: null, role: 'team', rule_key: null, status: 'approved',
     valid_from: '2026-10-01', valid_to: null, supersedes: [], owner: 'it-ops',
@@ -261,7 +261,7 @@ async function runLiveE2E() {
   store.writeDoc({
     id: 'alder-long', project: 'Alder', role: 'team', rule_key: null, status: 'approved',
     valid_from: '2026-11-02', valid_to: null, supersedes: [], owner: 'ops-lead',
-    body: `Alder regional pilot exception request is pending sign-off (see below).\n${filler}\nFINAL SIGN-OFF (Priya Desai, 2026-11-02): Regional pilot exception approved for 15-day invoice deferral with zero penalty.`,
+    body: `Alder regional pilot exception request is pending sign-off (see below).\n${filler}\nFINAL SIGN-OFF (Priya Desai, 2026-11-02): Regional pilot exception approved for 15-day invoice deferral with zero penalty.\n${filler}\nAppendix: routine quarterly archival checklist and billing audit footer.`,
   });
   store.writeDoc({
     id: 'alder-cap-a', project: 'Alder', role: 'team', rule_key: 'meal_cap', status: 'approved',
