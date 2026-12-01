@@ -258,10 +258,10 @@
 - [docs/spec/evo-harness.md](evo-harness.md)：仅修正 4 处已漂移契约（`retrieval.json` 补 `preview_chars: 800`、`ci-suite.json` 补可选 `stale/stale_by`、`logs/` 补 `sleep-state.json` 与 `rejected-prs.jsonl`、Phase 4/5 标注按桶 Harness PR 与治理键锁定），并加注精调 Spec 链接，零实验表重复。
 
 ### 5E.3 终审发布门禁（Checklist）
-- [ ] `npm test` 全部 5 套件 30/30 通过（0 跳过）；
-- [ ] 全新环境执行 `npm run harness -- demo` 实跑无报错，`.runtime/demo` 的 `git log / git show / git branch` 可独立核验；
-- [ ] 执行一次性命令行核验（不留脚本文件）：全部相对链接均指向 Git 已追踪真实文件、`#L` 锚点与 `src/` 行数精确吻合、报告所有关键数字与对应 `metrics.json` 逐项一致；
-- [ ] `git status` 干净，无未跟踪临时文件、无 `.env` / 密钥泄露。
+- [x] `npm test` 全部 5 套件 30/30 通过（0 跳过）；
+- [x] 全新环境执行 `npm run harness -- demo` 实跑无报错，`.runtime/demo` 的 `git log / git show / git branch` 可独立核验；
+- [x] 执行一次性命令行核验（不留脚本文件）：全部相对链接均指向 Git 已追踪真实文件、`#L` 锚点与 `src/` 行数精确吻合、报告所有关键数字与对应 `metrics.json` 逐项一致；
+- [x] `git status` 干净，无未跟踪临时文件、无 `.env` / 密钥泄露。
 - **Commit 节点**：`Phase 5E: 同步精调实证数据、修正报告细节并完成赛题 5 最终交付验收`
 
 ---

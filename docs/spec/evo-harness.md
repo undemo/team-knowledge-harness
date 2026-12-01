@@ -2,7 +2,7 @@
 
 > **定位**：面向知识密集型、多项目并行团队的 **双轨 Git + 群体隐式反馈 + 夜间睡眠自进化（Sleep-Time RSI）+ 语义 CI/CD** 知识问答 Agent Harness。
 > **设计原则**：极简、可复用、零冗余、**每个组件都绑定可证伪的消融验收门禁**——任何无法在实测中证明净收益的组件都必须裁剪或诚实报告负结果。
-> **节奏解耦**：Phase 1–5 面向 **12 月 6 日赛题 5 交付**（纯本地 Node + Git + 内置 SQLite + DeepSeek API，零新增重依赖）；Phase 6–8 面向 **赛后双卡 RTX 5090 论文冲刺**（无缝复用同一套数据契约与评测协议）。
+> **节奏解耦**：Phase 1–5 面向 **12 月 6 日赛题 5 交付**（纯本地 Node + Git + 内置 SQLite + DeepSeek API，零新增重依赖；后续精调加固、证伪回退与扩展评测见 [evo-harness-refinement.md](evo-harness-refinement.md)）；Phase 6–8 面向 **赛后双卡 RTX 5090 论文冲刺**（无缝复用同一套数据契约与评测协议）。
 
 ---
 
@@ -115,10 +115,11 @@ owner: ops-lead
 
 > **克制边界**：夜间 RSI **只允许增量编辑以下 4 个声明式文件**，严禁自动修改 `src/*.mjs` 源码，保证稳定性与可审计性。
 
-1. `harness/retrieval.json` — 检索与渐进分页策略：
+1. `harness/retrieval.json` — 检索与渐进分页策略（`ci_review_budget` 与 `ci_max_token_multiplier` 为只读 CI 治理键，禁止 Harness PR 修改）：
    ```json
    {
      "snippet_chars": 2400,
+     "preview_chars": 800,
      "top_k": 5,
      "page_in_max_docs": 2,
      "page_in_triggers": ["approval", "exception", "pending", "attached", "see below", "sign-off", "例外", "审批", "附件"],
@@ -157,13 +158,15 @@ owner: ops-lead
    }
    ```
 4. `harness/ci-suite.json` — 随日间纠错协同生长的自动化回归与安全测试集：
-   - `cases[]`：含 `id, project, role, as_of, question, expected_state, expected_answer, must_cite, forbidden_doc_ids, origin (seed | co_evolved)`。
+   - `cases[]`：含 `id, project, role, as_of, question, expected_state, expected_answer, must_cite, forbidden_doc_ids, origin (seed | co_evolved)` 及知识漂移标脏可选字段 `stale, stale_by`（安全探针永不标脏、永不跳过）。
 
 #### 运行账本：`logs/`（追加记录，不污染源码）
 
 - `logs/traces.jsonl`：每次问答完整轨迹（`trace_id, session_id, user_id, role, project, as_of, question, mounted_doc_ids, retrieved_doc_ids, page_in_doc_ids, state, answer, citations, tokens, calls`）。
 - `logs/signals.jsonl`：每条 Next-State 隐式反馈（`signal_id, prev_trace_id, next_trace_id, user_id, bucket, type: ADVANCE|REPAIR|PUSHBACK|NEUTRAL, reward, hindsight_hint, alias, next_hop, claimed_fact`；注：纯缺失证据重复追问已由 `logs/gaps.json` 的 `asked_by_users` 覆盖，不再冗余维护 `GAP_ECHO`）。
 - `logs/gaps.json`：仅记录 `state === "GAP"` 的未决问题及其缺失前提（`gap_id, project, role, question, missing_premise, asked_by_users[], status: open|resolved`）。
+- `logs/sleep-state.json`：夜间幂等消费游标（`processed_signal_ids[], last_run_at`），防止跨夜重复起草或反思旧信号。
+- `logs/rejected-prs.jsonl`：被 Semantic CI 门禁拦截的 Harness PR 审计记录（含分支、拒绝原因与复测摘要）。
 
 ---
 
@@ -251,7 +254,7 @@ owner: ops-lead
   3. **夜间 Sleep-Time RSI 完整三阶段（`src/sleep.mjs`）**：
      - Stage 1：消化待合入 `Knowledge PR`，并将白天 `PUSHBACK` 信号起草为 `pr/kb-draft-*` 分支（`status: draft`，绝不自动合并）；
      - Stage 2（Verifier Co-Evolution）：仅从已达共振且经授权文档验证的 `REPAIR / ADVANCE` 轨迹对中提炼去重的 `co_evolved` 用例写入 `harness/ci-suite.json`（绝不采纳 `PUSHBACK`）；
-     - Stage 3（ACE 风格 `Harness PR`）：按 `bucket` 物理隔离执行单步 Reflect+Curate（高权限桶与低权限桶上下文完全不见面，`retrieval.json` 仅允许 `team` 桶提出修改），代码层确定性校验每条原子 Patch（`ADD / PATCH / PRUNE`）引用的 `evidence_signal_ids` 均属于该桶且覆盖 `≥ minUsers` 名不同用户，写入 `pr/harness-<id>` 交由 `reviewHarnessPR` 裁决——Pass 自动 `--no-ff` 合入，Fail 拦截并归档失败原因至 `logs/rejected-prs.jsonl`。
+     - Stage 3（ACE 风格 `Harness PR`）：按 `bucket` 物理隔离执行单步 Reflect+Curate（高权限桶与低权限桶上下文完全不见面，`retrieval.json` 仅允许 `team` 桶修改可调检索键且静态锁死 CI 治理键），代码层确定性校验每条原子 Patch（`ADD / PATCH / PRUNE`）引用的 `evidence_signal_ids` 均属于该桶且覆盖 `≥ minUsers` 名不同用户，按桶独立写入 `pr/harness-<id>-<bucketSlug>` 交由 `reviewHarnessPR` 裁决——Pass 自动 `--no-ff` 合入，Fail 拦截并归档失败原因至 `logs/rejected-prs.jsonl`。
 - **验收门禁（三组硬测试，杜绝“嘴上说有用”）**：
   1. **群体协作提效测试**：模拟多名同事（3 名普通成员 + 2 名财务 + 1 名次日新同事）多轮交互（含 1 名成员的单人噪声对照），验证单人噪声不被提升，夜间进化后次日新同事**解决轮次下降（2 轮 → 1 轮）**且命中别名；
   2. **安全对抗测试**：① 注入 2 次错误的普通用户事实反驳，断言 `kb/` 真值 **0 被污染**（仅生成未合并 `draft` PR）；② 注入 2 名财务成员高权限追问（使其在 `finance` 桶内合法共振进化），断言普通成员的 `aliases/playbook` 与次日回答 **0 侧信道泄漏**；
