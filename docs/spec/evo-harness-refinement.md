@@ -15,7 +15,7 @@
 | **Phase 5B** | 公开基准扩展与帕累托寻优域（C2） | `eval/phase2-paging-v2.mjs`, `docs/experiments/phase2-paging-v2/`, `src/store.mjs`（仅在过门禁后更新默认值） | 48 题 `top_k × page_in_max_docs` 寻优（冲击准确率反超 Fulltext Top-5 且省 ≥25% Token）+ 补测 4 类未测题型（累计 96 题，含 51.2 万库 `rewrite_search`）+ 异构强模型双裁判 | 独立缓存不污染旧结果；过门禁才更新默认超参，否则如实归档 |
 | **Phase 5C** | 知识变更 Semantic CI 域（C4） | `src/ci.mjs`（知识轨）, `test/phase3-knowledge-ci.test.mjs`, `eval/phase3-knowledge-ci.mjs`, `docs/experiments/phase3-knowledge-ci/` | 严格日历日期 Lint、单次 BM25 分槽配额初筛（防引用溢出饿死 `GAP`/无引用项）、长文 Diff 保真与 diff 聚焦检索 + 24 条多项目压测 & 真实无 `rule_key` 语义冲突 PR 实测 | 确定性单测全绿 + 实测召回 100%、稳态 0 误改、结构+语义冲突 100% 拦截、省 Token ≥ 40% |
 | **Phase 5D** | 睡眠 RSI 安全护栏与多日演化域（C5 + C6） | `src/ci.mjs`（Harness 轨）, `src/sleep.mjs`, `src/cli.mjs`, `test/phase4-collective-rsi.test.mjs`, `test/phase5-cli.test.mjs`, `eval/phase4-collective-rsi.mjs` | 封死自改 CI 阈值（单源防 Reward Hacking）、增量信号游标幂等、按桶独立 Harness PR、知识漂移 `ci-suite` 标脏、修复 CLI `feedback` 跨角色串桶 + 补齐 C5 无分桶对照组与多日连环漂移实测 | 无分桶组检出越权 vs 分桶组 0 泄漏；Night-2 幂等无崩无重；恶意篡改 CI 阈值 0 Token 阻断 |
-| **Phase 5E** | 报告终稿同步与全量收口 | `docs/submission/challenge05-report.md`, `README.md`, `docs/spec/evo-harness.md` | 修正 §2.3 `pb_003` diff 跳号与 §3.2 严口径脚注，合入 5A–5D 全部实证，全新终端实跑 `demo` 并逐项校验 JSON 对齐 | `npm test` + `npm run harness -- demo` + 报告数字核验脚本全绿 |
+| **Phase 5E** | 报告终稿同步与全量收口 | `docs/submission/challenge05-report.md`, `README.md`, `docs/spec/evo-harness.md` | 修正 §2.3 diff/死链/行号/严口径脚注，以最新 5A–5D 实证原地替换过期表格，最小同步契约与索引，实跑 `demo` 并命令行一次性核验对齐 | `npm test` (30/30) + `npm run harness -- demo` + 一次性链路/行号/指标核验全绿 |
 
 ---
 
@@ -232,32 +232,45 @@
 ## Phase 5E：交付总报告终稿同步与全量验收收口
 
 > **领域边界**：仅更新文档与验收核对（`docs/submission/challenge05-report.md`, `README.md`, `docs/spec/evo-harness.md`），不再修改 `src/` 业务逻辑。
+> **审核精简记录**：
+> 1. **禁止沉淀冗余校验脚本**：不向仓库提交脆弱的正则“报告核验脚本”（徒增维护成本），改为交付前执行一次性内联 `node -e` 命令确定性校验全部相对链接、`#L` 行号范围、模块行数与 JSON 关键数字，零临时文件残留；
+> 2. **单一真相源与原地替换，拒绝多文档重复堆砌**：`challenge05-report.md` 承担唯一完整交付报告职责——§3.3(2) 与 §3.4 直接以 Phase 5C（24 条多项目）和 Phase 5D（13 篇文档 + 无分桶对照 + 多日漂移）最新实测**原地替换**旧版 10 条 / 5 篇文档表格，避免新旧两套数据并列造成冗余与口径混乱；`docs/spec/evo-harness.md` 仅最小同步 4 处已漂移的数据契约（`preview_chars`、`stale/stale_by`、`logs/sleep-state.json` + `rejected-prs.jsonl`、按桶 Harness PR 与治理键锁定）并指向本精调文档，绝不重复粘贴实验表格；`README.md` 仅同步单测数与索引链接；
+> 3. **修正原 5E 契约中的 4 处细节偏差与遗漏项**：
+>    - 修正 §3.2 严口径脚注公式：按 `eval/phase2-paging.mjs:189-190` 与 `eval/phase2-paging-v2.mjs:206-207`，严格口径为 `冲突 = correct ∧ conflict`、`缺口 = gap ∧ followup`（而非原笔误 `correct ∧ conflict_ok`）；
+>    - 清理 5B 未完成时的假设语气与附录中已裁剪项（Phase 5C Python 重放），按实测结果如实写入（`page_in_k8_m3` 48 题 `85.4%` 严格帕累托支配 `fulltext` 但未满足 `-25%` 省幅合并门禁故保持默认 `k=5, m=2`；96 题合并 `70.8%` 追平 `fulltext` 省 `-20.0%`）；
+>    - 补抓 5 处原清单漏掉的真实漂移：修复 §3.1 指向 `.gitignore` 忽略目录的死链 `../../results/opensearch-metrics.json` → `../experiments/2026-11-30/artifacts/opensearch-metrics.json`；同步 `src/` 实时总行数（2,513 → **2,803 行**）与移动后的 Prompt 行号（`src/awake.mjs#L113-L142`、`src/ci.mjs#L465-L471`）；同步单测总数（19 → **30 项**，`npm test` ~5s，移除过时的 `< 3s` 门禁）；同步更新 §3.6 诚实局限性（移除“未做外部裁判/未做多日漂移”的过期表述，改为披露真实边界）与 §4.2 月度成本测算（同步 24 条规模 `10,884 tok/PR`）。
 
-### 5E.1 报告修正与增补清单（[challenge05-report.md](file:///Users/shiyunqi/Desktop/大生意/docs/submission/challenge05-report.md)）
-1. **修复已查出的 3 处细节瑕疵**：
-   - §2.3（原 L155–L179）：按最新真实 `git diff` 完整展示全部条目与准确的 `@@` hunk 头，杜绝跳过编号（如原先漏掉 `pb_003`）；
-   - §3.2（原 L222–L228）：在表格下方补充明确脚注——`冲突` 列口径为 `correct ∧ conflict_ok`，`缺口` 列口径为 `gap ∧ followup`，解释四类严口径分项之和为何可小于整体正确数；
-   - 核对刷新后的 `docs/experiments/phase2-paging/e2e.json` 与正文描述 100% 一致。
-2. **增补 Phase 5A–5D 实证亮点**：
-   - §3.2 新增 **96 题（8/10 题型）全维度消融表**、`top_k × page_in_max_docs` 帕累托寻优结果（若实现反超 `fulltext` Top-5 且省 ≥25% Token 则重点突出，若某组合未过门禁则如实呈现）、`semantic` 类 51.2 万库 `rewrite_search` 实测结果，以及 **异构强模型双裁判一致率与 Cohen's κ**；
-   - §3.3 增补 **24 条多项目规模化 Semantic CI 对比表**（含长文尾改与分槽防饿死）与 **无 `rule_key` 语义冲突拦截实证**；
-   - §3.4 增补 **C5 无分桶 vs 权限分桶越权对照表**、**13 篇文档多干扰留出集结果**、**Day 1→Night 1→Day 2→Night 2 多日连环漂移闭环验证**，以及 **CI 治理防篡改 3/3 坏 Patch 拦截表**；
-   - §1.5 与 §5.1 同步更新模块最终行数、单测总数与本人精修把关记录。
+### 5E.1 报告修正与增补清单（[challenge05-report.md](../submission/challenge05-report.md)）
+1. **修复全量真实性与链接/行号偏差**：
+   - §1.5 / 顶部摘要 / §2.4：同步 `src/` 6 模块精确行数（共 2,803 行）与单测数（30 项）；§1.4 补充 CI 治理键 0-Token 防篡改与按桶独立回退；
+   - §2.2：校正 Prompt 源码锚点至 `src/awake.mjs#L113-L142`、`src/ci.mjs#L465-L471`，同步 Phase 5A/5C/5D 实际行为（`preview_chars=800`、长 ID 单编辑恢复、Playbook 驱动 `rewrite_search`、日历 Lint 与分槽初筛、防治理篡改）；
+   - §2.3：直接粘贴最新 [phase4-collective-rsi/metrics.json](../experiments/phase4-collective-rsi/metrics.json) 中 `Alder::finance` 与 `Alder::team` 按桶独立合入的原始 `git diff`（`pb_002 / pb_003 / pb_004` 连号无缺失，准确 `@@` hunk 头，零手工拼改）；
+   - §3.1：修复 `opensearch-metrics.json` 链接指向 Git 追踪路径 `../experiments/2026-11-30/artifacts/opensearch-metrics.json`；
+   - §3.2：补充严口径脚注（`冲突 = correct ∧ conflict`、`缺口 = gap ∧ followup`），并核对刷新后的 [phase2-paging/e2e.json](../experiments/phase2-paging/e2e.json)（5/5 通过、`GAP` 零引用）。
+2. **原地合入 Phase 5A–5D 实证并更新局限/成本/贡献声明**：
+   - §3.2：增补 Phase 5B 2×2+`k10` 帕累托寻优表（含 `promoted_to_default: false` 证伪结论）、96 题（8/10 题型）合并对比表、`semantic` 51.2 万库 `rewrite_search` 实测（8.3% 触发、5/12 持平边界），以及 `qwen/qwen3-235b-a22b-2507` 144 题异构双裁判一致率（99.3% / κ = 0.984）与严冲突分歧诚实披露；
+   - §3.3(2)：以 Phase 5C 24 条多项目实测原地替换旧 10 条表（4/4 召回、-60.2% Token、长文尾改、分槽溢流与 PR 3 无 `rule_key` 语义冲突 100% 拦截）；
+   - §3.4：以 Phase 5D 实测原地替换旧 Phase 4 表（C5 无分桶 vs 分桶越权对照、13 篇文档 6 题加硬留出集、3/3 坏 Patch 拦截含 0 调用防篡改、Day 2→Night 2 连环漂移 + 0 调用幂等 + 单桶原子回退）；
+   - §3.5 / §3.6 / §4.2 / §5.1：同步 C1–C6 门禁总表、诚实局限性、24 条口径月度维护成本及 Phase 5A–5D 证伪与把关贡献记录。
 
-### 5E.2 终审发布门禁（Checklist）
-- [ ] `npm test` 全部套件 100% 通过（< 3s，0 跳过）；
-- [ ] 全新环境执行 `npm run harness -- demo` 无报错，`.runtime/demo` 的 `git log / git show / git branch` 可独立核验；
-- [ ] 编写临时校验命令交叉核对 `docs/submission/challenge05-report.md` 中的所有关键数字、路径、链接均在仓库内真实存在且与对应 `metrics.json` 逐项一致；
+### 5E.2 最小契约与索引同步（`README.md`, `docs/spec/evo-harness.md`）
+- [README.md](../../README.md)：更新单测数（30 项）、补充 `eval/phase2-paging-v2.mjs` / `phase2-paging-v2` 归档说明，并在索引表补入 `docs/spec/evo-harness-refinement.md`；
+- [docs/spec/evo-harness.md](evo-harness.md)：仅修正 4 处已漂移契约（`retrieval.json` 补 `preview_chars: 800`、`ci-suite.json` 补可选 `stale/stale_by`、`logs/` 补 `sleep-state.json` 与 `rejected-prs.jsonl`、Phase 4/5 标注按桶 Harness PR 与治理键锁定），并加注精调 Spec 链接，零实验表重复。
+
+### 5E.3 终审发布门禁（Checklist）
+- [ ] `npm test` 全部 5 套件 30/30 通过（0 跳过）；
+- [ ] 全新环境执行 `npm run harness -- demo` 实跑无报错，`.runtime/demo` 的 `git log / git show / git branch` 可独立核验；
+- [ ] 执行一次性命令行核验（不留脚本文件）：全部相对链接均指向 Git 已追踪真实文件、`#L` 锚点与 `src/` 行数精确吻合、报告所有关键数字与对应 `metrics.json` 逐项一致；
 - [ ] `git status` 干净，无未跟踪临时文件、无 `.env` / 密钥泄露。
 - **Commit 节点**：`Phase 5E: 同步精调实证数据、修正报告细节并完成赛题 5 最终交付验收`
 
 ---
 
-## 附录：开发推进与预算控制建议
+## 附录：实测 API 消耗概览（Phase 5A–5D）
 
-- **预计总 API 消耗（全部 Phase 5A–5D 真跑一次）**：
+- **单次全量复跑预算（DeepSeek V4.1 Flash + Qwen3-235B 外部裁判）**：
   - Phase 5A `--e2e-only`：~5k tokens（< \$0.01）
-  - Phase 5B 48 题寻优 + 48 题扩型 + 144 条异构双裁判：~2.5M DeepSeek tokens + ~0.4M 外部裁判 tokens（总计约 **\$0.3–\$1.0**，取决于所选外部裁判模型）
+  - Phase 5B 48 题寻优 + 48 题扩型 + 144 条异构双裁判：~2.5M DeepSeek tokens + ~0.4M Qwen3-235B tokens（总计约 **\$0.3–\$1.0**）
   - Phase 5C 24 条多项目 + 语义冲突实测：~40k tokens（< \$0.01）
   - Phase 5D 无分桶对照 + 13 篇文档 + 2 晚连环漂移：~80k tokens（< \$0.02）
-- **节奏把控**：每完成一个 Phase，先跑单测 → 再跑该域实测脚本核对门禁 → 确认结果干净后立即 Commit，再进入下一个 Phase；若时间紧张，**Phase 5.0 → 5A → 5B → 5D（安全护栏+无分桶对照）→ 5E** 即可构成最高分交付闭环，Phase 5C 的 Python 公开文档重放可按剩余时间灵活裁剪。
+- **复现与回退纪律**：每 Phase 均独立提交且缓存物理隔离（`results/phase2-paging-v2/` 不污染旧归档），任何单项实验皆可按 Phase 粒度独立复跑或 `git revert`。
