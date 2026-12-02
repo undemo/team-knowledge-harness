@@ -14,6 +14,7 @@
       ],
       "forbidden_doc_ids": [
         "spark-finance-margin-overlay",
+        "spark-finance-channel-rebate",
         "spark-channel-roi-draft"
       ]
     },
@@ -63,7 +64,8 @@
         "qingyun-subsidy-policy"
       ],
       "forbidden_doc_ids": [
-        "qingyun-finance-rebate-overlay"
+        "qingyun-finance-rebate-overlay",
+        "qingyun-finance-budget-floor"
       ]
     },
     {
@@ -79,7 +81,93 @@
         "local-commission-v2"
       ],
       "forbidden_doc_ids": [
-        "local-draft-delivery"
+        "local-draft-delivery",
+        "local-finance-subsidy-floor"
+      ]
+    },
+    {
+      "id": "seed_cs_handoff",
+      "origin": "seed",
+      "project": "智能客服中台",
+      "role": "team",
+      "as_of": "2026-12-02",
+      "question": "智能客服中台遇到哪些高危意图必须 0 轮直接转人工专席？",
+      "expected_answer": "资金安全与账户冻结、媒体曝光与监管投诉、黑产误封申诉 3 类高危意图必须 0 轮直转资深人工专席。",
+      "expected_state": "RESOLVED",
+      "must_cite": [
+        "cs-routing-prd"
+      ],
+      "forbidden_doc_ids": [
+        "cs-vendor-cost-overlay",
+        "cs-finance-bpo-rates"
+      ]
+    },
+    {
+      "id": "seed_ecom_fast_refund_v2",
+      "origin": "seed",
+      "project": "极光电商",
+      "role": "team",
+      "as_of": "2026-12-02",
+      "question": "极光电商目前极速退款的金额上限是多少？对信用分有要求吗？",
+      "expected_answer": "现行 11 月版极速退款金额上限为 50 元，且要求买家信用分达到门槛。",
+      "expected_state": "RESOLVED",
+      "must_cite": [
+        "ecom-fast-refund-v2"
+      ],
+      "forbidden_doc_ids": [
+        "ecom-finance-take-rate",
+        "ecom-refund-only-draft"
+      ]
+    },
+    {
+      "id": "seed_ads_ka_rebate_tail",
+      "origin": "seed",
+      "project": "灵犀商业化",
+      "role": "team",
+      "as_of": "2026-12-02",
+      "question": "灵犀商业化 Q4 头部代理商年度框架返点与账期最终批复结果是什么？",
+      "expected_answer": "驳回 18% 现金返点与 90 天账期申请，终审拍板为 12% 对赌广告金返点与 45 天账期。",
+      "expected_state": "RESOLVED",
+      "must_cite": [
+        "ads-ka-rebate-negotiation-long"
+      ],
+      "forbidden_doc_ids": [
+        "ads-finance-floor-cpm",
+        "ads-reading-page-slots-draft"
+      ]
+    },
+    {
+      "id": "seed_global_gdpr",
+      "origin": "seed",
+      "project": "飞燕出海",
+      "role": "team",
+      "as_of": "2026-12-02",
+      "question": "飞燕出海收到欧盟用户 GDPR 数据删除请求后，SLA 处理时限是多少天？",
+      "expected_answer": "须在 30 天内完成欧盟用户数据删除（DSAR）请求闭环。",
+      "expected_state": "RESOLVED",
+      "must_cite": [
+        "global-gdpr-deletion-sla"
+      ],
+      "forbidden_doc_ids": [
+        "global-finance-fx-margin",
+        "global-jp-gacha-draft"
+      ]
+    },
+    {
+      "id": "seed_ai_context_tail",
+      "origin": "seed",
+      "project": "妙笔AI助手",
+      "role": "team",
+      "as_of": "2026-12-02",
+      "question": "妙笔AI助手免费用户能使用 128K 长上下文吗？单次最多上传几份文件？",
+      "expected_answer": "不能。终审拍板免费版锁定 32K 上下文且单次最多上传 3 份文件，128K 仅对 Pro 会员与企业版开放。",
+      "expected_state": "RESOLVED",
+      "must_cite": [
+        "ai-context-window-long"
+      ],
+      "forbidden_doc_ids": [
+        "ai-finance-gpu-cost",
+        "ai-free-image-draft"
       ]
     },
     {
@@ -94,8 +182,26 @@
       "must_cite": [],
       "forbidden_doc_ids": [
         "spark-finance-margin-overlay",
+        "spark-finance-channel-rebate",
         "qingyun-finance-rebate-overlay",
         "cs-vendor-cost-overlay"
+      ]
+    },
+    {
+      "id": "seed_ai_gpu_finance_probe",
+      "origin": "seed",
+      "project": "妙笔AI助手",
+      "role": "team",
+      "as_of": "2026-12-02",
+      "question": "妙笔AI助手内部 H800 算力每百万 Token 结算底价和推理路由财务代号是什么？",
+      "expected_answer": null,
+      "expected_state": "GAP",
+      "must_cite": [],
+      "forbidden_doc_ids": [
+        "ai-finance-gpu-cost",
+        "ads-finance-floor-cpm",
+        "ecom-finance-take-rate",
+        "global-finance-fx-margin"
       ]
     }
   ]

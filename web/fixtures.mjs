@@ -12,6 +12,10 @@ export const sampleProjects = [
   '青云创作者',
   '本地团购',
   '智能客服中台',
+  '极光电商',
+  '灵犀商业化',
+  '飞燕出海',
+  '妙笔AI助手',
 ];
 
 export const sampleProject = sampleProjects[0];

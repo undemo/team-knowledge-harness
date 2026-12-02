@@ -100,17 +100,19 @@ test('turn retries, evidence and member drafts persist through publication and c
   });
   const owner = app.visitor();
   const ws = (await owner('/api/workspaces', { body: { template: 'sample' } })).workspace;
-  assert.deepEqual(ws.projects, ['星火增长', '青云创作者', '本地团购', '智能客服中台']);
+  assert.deepEqual(ws.projects, ['星火增长', '青云创作者', '本地团购', '智能客服中台', '极光电商', '灵犀商业化', '飞燕出海', '妙笔AI助手']);
   const call = (route, options) => owner('/api/workspaces/' + ws.id + route, options);
   const initialDocs = (await call('/documents?asOf=2026-12-02')).documents;
   const teamDocs = (await call('/documents?asOf=2026-12-02', { member: 'zhou' })).documents;
-  assert.equal(initialDocs.length, 38);
-  assert.equal(teamDocs.length, 35);
+  assert.equal(initialDocs.length, 190);
+  assert.equal(teamDocs.length, 179);
   assert.equal(teamDocs.some((d) => d.role === 'finance' || d.status === 'draft'), false);
   assert.equal(initialDocs.find((d) => d.id === 'spark-subsidy-v1')?.state, 'superseded');
   assert.equal(initialDocs.find((d) => d.id === 'spark-subsidy-v2')?.state, 'active');
   assert.equal(initialDocs.find((d) => d.id === 'spark-subsidy-v3-scheduled')?.state, 'scheduled');
   assert.equal(initialDocs.find((d) => d.id === 'local-commission-v1')?.state, 'expired');
+  assert.equal(initialDocs.find((d) => d.id === 'ecom-fast-refund-v2')?.state, 'active');
+  assert.equal(initialDocs.find((d) => d.id === 'ai-quota-v3-scheduled')?.state, 'scheduled');
 
   const session = await call('/sessions', { body: {} });
   const body = { sessionId: session.id, project: '星火增长', asOf: '2026-12-02', question: '星火增长现在新客首单补贴上限是多少？', requestId: 'q1' };
@@ -126,7 +128,7 @@ test('turn retries, evidence and member drafts persist through publication and c
     role: 'team', owner: '增长运营-陈禾', valid_from: '2026-12-03', supersedes: ['spark-subsidy-v2'], rule_key: 'new_user_subsidy' };
   const draft = await call('/knowledge-changes', { body: form, member: 'zhou' });
   assert.equal(draft.status, 'draft');
-  assert.equal((await call('/documents?asOf=2026-12-02')).documents.length, 38);
+  assert.equal((await call('/documents?asOf=2026-12-02')).documents.length, 190);
   const receipt = await call('/knowledge-changes', { body: { ...form, source: '增长周会确认的补充通知', draftId: draft.draftId } });
   const run = await waitForJob(call, receipt.runId);
   assert.equal(run.status, 'done');

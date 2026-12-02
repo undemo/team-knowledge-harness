@@ -183,9 +183,26 @@ function git(root, args) {
   return execFileSync('git', args, {
     cwd: root,
     encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
     stdio: ['ignore', 'pipe', 'pipe'],
     env: { ...process.env, GIT_CEILING_DIRECTORIES: path.dirname(root) },
   });
+}
+
+function gitBatch(root, args, input) {
+  return execFileSync('git', args, {
+    cwd: root,
+    input,
+    maxBuffer: 64 * 1024 * 1024,
+    stdio: ['pipe', 'pipe', 'pipe'],
+    env: { ...process.env, GIT_CEILING_DIRECTORIES: path.dirname(root) },
+  });
+}
+
+function cacheSet(map, key, value, limit = 32) {
+  if (map.size >= limit) map.delete(map.keys().next().value);
+  map.set(key, value);
+  return value;
 }
 
 export function initWorkspace(dir) {
@@ -338,16 +355,64 @@ export function openWorkspace(dir) {
     ? run(['show', `${revParse(ref)}:${rel}`])
     : fs.readFileSync(path.join(root, rel), 'utf8'));
 
+  const docListCache = new Map();
+  const changeDateCache = new Map();
+
   const listDocuments = (ref = 'HEAD') => {
-    const sha = revParse(ref);
-    return run(['ls-tree', '-rz', '--name-only', sha, '--', 'kb/']).split('\0')
-      .filter((rel) => rel.endsWith('.md'))
-      .map((rel) => ({ ...parseDoc(run(['show', `${sha}:${rel}`])), path: rel }));
+    const sha = docListCache.has(ref) ? ref : revParse(ref);
+    let cached = docListCache.get(sha);
+    if (!cached) {
+      const rels = run(['ls-tree', '-rz', '--name-only', sha, '--', 'kb/']).split('\0')
+        .filter((rel) => rel.endsWith('.md'));
+      if (!rels.length) {
+        cached = cacheSet(docListCache, sha, []);
+      } else {
+        const raw = gitBatch(root, ['cat-file', '--batch'], rels.map((rel) => `${sha}:${rel}\n`).join(''));
+        const docs = [];
+        let offset = 0;
+        for (const rel of rels) {
+          const nl = raw.indexOf(0x0a, offset);
+          const header = raw.subarray(offset, nl).toString('utf8');
+          const parts = header.split(' ');
+          if (parts[1] !== 'blob') {
+            offset = nl + 1;
+            continue;
+          }
+          const size = Number(parts[2]);
+          const body = raw.subarray(nl + 1, nl + 1 + size).toString('utf8');
+          docs.push({ ...parseDoc(body), path: rel });
+          offset = nl + 1 + size + 1;
+        }
+        cached = cacheSet(docListCache, sha, docs);
+      }
+    }
+    return cached.map((doc) => ({ ...doc, supersedes: [...doc.supersedes] }));
   };
 
-  const fileChangeDate = (rel, ref = 'HEAD') => run([
-    '--literal-pathspecs', 'log', '--first-parent', '-m', '-1', '--format=%cI', revParse(ref), '--', rel,
-  ]).trim().split('\n')[0] || null;
+  const fileChangeDate = (rel, ref = 'HEAD') => {
+    const sha = changeDateCache.has(ref) ? ref : revParse(ref);
+    if (rel.startsWith('kb/')) {
+      let dates = changeDateCache.get(sha);
+      if (!dates) {
+        const logRaw = run([
+          'log', '--first-parent', '-m', '-z', '--format=%x1e%cI%x00', '--name-only', sha, '--', 'kb/',
+        ]);
+        dates = new Map();
+        let currentDate = null;
+        for (const rawToken of logRaw.split('\0')) {
+          const token = rawToken.replace(/^\n+/, '');
+          if (!token) continue;
+          if (token.startsWith('\x1e')) currentDate = token.slice(1).trim();
+          else if (currentDate && !dates.has(token)) dates.set(token, currentDate);
+        }
+        cacheSet(changeDateCache, sha, dates);
+      }
+      return dates.get(rel) ?? null;
+    }
+    return run([
+      '--literal-pathspecs', 'log', '--first-parent', '-m', '-1', '--format=%cI', sha, '--', rel,
+    ]).trim().split('\n')[0] || null;
+  };
 
   const listProjects = (role = DEFAULT_ROLE) => {
     const p = path.join(root, 'kb/projects');
