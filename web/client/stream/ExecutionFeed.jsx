@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CornerDownLeft, Plus, Square, Terminal, TriangleAlert } from 'lucide-react';
 import { streamSse } from '../lib/sse';
-import { Notice } from '../ui';
+import { Notice, Select } from '../ui';
 import AnswerBlock from './AnswerBlock';
 import TraceTree, { applyTraceEvent, createInitialLiveTrace } from './TraceTree';
 
@@ -317,7 +317,7 @@ export default function ExecutionFeed({
       <div className="vb-session-bar">
         <div className="vb-session-left">
           <Terminal size={13} style={{ color: 'var(--ink-muted)' }} />
-          <select
+          <Select
             className="vb-session-select"
             aria-label="切换对话会话"
             value={sessionId || ''}
@@ -329,7 +329,7 @@ export default function ExecutionFeed({
                 {s.title || '新会话'}
               </option>
             ))}
-          </select>
+          </Select>
           <button
             type="button"
             className="vb-chip-btn"
@@ -513,7 +513,7 @@ export default function ExecutionFeed({
               ) : (
                 <button
                   type="submit"
-                  className="vb-chip-btn vb-chip-btn--evolve"
+                  className="vb-chip-btn vb-btn-primary"
                   style={{ height: '25px' }}
                   disabled={readOnly || !input.trim()}
                 >

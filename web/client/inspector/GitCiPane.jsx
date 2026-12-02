@@ -4,7 +4,7 @@ import {
   LoaderCircle, MoonStar, Play, RotateCcw, ShieldCheck, Sparkles, X,
 } from 'lucide-react';
 import { streamSse } from '../lib/sse';
-import { Loading, Notice } from '../ui';
+import { Loading, Notice, Select } from '../ui';
 import DiffBlock from './DiffBlock';
 
 const KIND_LABELS = {
@@ -616,19 +616,19 @@ export default function GitCiPane({
               <div className="vb-section-head">
                 <span>夜间自进化引擎 (Sleep-Time RSI)</span>
                 <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
-                  <select
+                  <Select
                     className="vb-input"
-                    style={{ width: '128px', height: '24px', padding: '0 6px', fontSize: '11.5px' }}
+                    style={{ width: '128px', height: '24px', paddingBlock: 0, fontSize: '11.5px' }}
                     value={sleepScope}
                     onChange={(e) => setSleepScope(e.target.value)}
                   >
                     <option value="project">当前项目 ({project || '通用'})</option>
                     <option value="workspace">全工作区</option>
-                  </select>
+                  </Select>
                   {canMaintain ? (
                     <button
                       type="button"
-                      className="vb-chip-btn vb-chip-btn--evolve"
+                      className="vb-chip-btn vb-btn-primary"
                       style={{ height: '24px' }}
                       disabled={startingSleep}
                       onClick={handleStartSleep}

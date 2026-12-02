@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   ChevronDown, ChevronRight, Edit3, FileCode2, FilePlus2, FileText, Folder, FolderPlus, Lock, LockOpen, Play, X,
 } from 'lucide-react';
-import { Loading, Notice } from '../ui';
+import { Loading, Notice, Select } from '../ui';
 import DiffBlock from './DiffBlock';
 
 const DOC_STATE_META = {
@@ -436,7 +436,7 @@ export default function RepoTreePane({
             value={newProjName}
             onChange={(e) => setNewProjName(e.target.value)}
           />
-          <select
+          <Select
             className="vb-input"
             style={{ width: '92px' }}
             value={newProjVisibility}
@@ -444,7 +444,7 @@ export default function RepoTreePane({
           >
             <option value="team">团队可见</option>
             <option value="private">仅负责人</option>
-          </select>
+          </Select>
           <button type="submit" className="vb-chip-btn vb-chip-btn--evolve">创建</button>
         </form>
       ) : null}
@@ -684,7 +684,7 @@ export default function RepoTreePane({
                 <div className="vb-form-grid">
                   <label className="vb-label">
                     所属项目 (留空为通用规范)
-                    <select
+                    <Select
                       className="vb-input"
                       value={editor.project}
                       onChange={(e) => setEditor({ ...editor, project: e.target.value })}
@@ -693,11 +693,11 @@ export default function RepoTreePane({
                       {workspace.projects.map((p) => (
                         <option key={p} value={p}>{p}</option>
                       ))}
-                    </select>
+                    </Select>
                   </label>
                   <label className="vb-label">
                     可见角色层
-                    <select
+                    <Select
                       className="vb-input"
                       value={editor.role}
                       onChange={(e) => setEditor({ ...editor, role: e.target.value })}
@@ -707,7 +707,7 @@ export default function RepoTreePane({
                         .map((r) => (
                           <option key={r} value={r}>{r === 'finance' ? 'finance (财务叠加层)' : 'team (团队公共)'}</option>
                         ))}
-                    </select>
+                    </Select>
                   </label>
                 </div>
 
@@ -772,7 +772,7 @@ export default function RepoTreePane({
                   <span className="vb-mono" style={{ fontSize: '11px', color: 'var(--ink-muted)' }}>
                     {editor.supersedes?.length ? `supersedes: [${editor.supersedes.join(', ')}]` : '新增独立资料'}
                   </span>
-                  <button type="submit" className="vb-chip-btn vb-chip-btn--fact" disabled={submitting}>
+                  <button type="submit" className="vb-chip-btn vb-btn-primary" disabled={submitting}>
                     <Play size={12} />
                     {submitting
                       ? '创建分支中…'

@@ -4,7 +4,7 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { streamSse } from '../lib/sse';
 import TraceTree, { applyTraceEvent, createInitialLiveTrace } from '../stream/TraceTree';
-import { Loading, Notice } from '../ui';
+import { Loading, Notice, Select } from '../ui';
 import DiffBlock from './DiffBlock';
 
 const QUANTITY_RE = /(?:[￥¥$€£]\s*[0-9][0-9,，]*(?:\.[0-9]+)?|[0-9][0-9,，]*(?:\.[0-9]+)?\s*(?:工作日|个月|人民币|美元|小时|分钟|秒|元|%|％|天|日|周|月|人|位|份|件|次|[KMG]B\b))/gi;
@@ -376,7 +376,7 @@ export default function ComparePane({
           {mode === 'versions' ? (
             <label className="vb-label">
               选择要核验的 Git 变更提交
-              <select
+              <Select
                 className="vb-input vb-mono"
                 value={changeId}
                 disabled={running}
@@ -388,14 +388,14 @@ export default function ComparePane({
                     [{(c.mergeSha || c.proposalSha || '').slice(0, 7)}] {c.title}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
           ) : null}
 
           <div className="vb-form-grid">
             <label className="vb-label">
               项目范围
-              <select
+              <Select
                 className="vb-input"
                 value={cmpProject}
                 disabled={running}
@@ -405,7 +405,7 @@ export default function ComparePane({
                 {workspace.projects.map((p) => (
                   <option key={p} value={p}>{p}</option>
                 ))}
-              </select>
+              </Select>
             </label>
             <label className="vb-label">
               业务日期 (as_of)
@@ -439,7 +439,7 @@ export default function ComparePane({
                   <Square size={11} /> 停止
                 </button>
               ) : (
-                <button type="submit" className="vb-chip-btn vb-chip-btn--fact" disabled={!question.trim()}>
+                <button type="submit" className="vb-chip-btn vb-btn-primary" disabled={!question.trim()}>
                   <Play size={11} /> 并行推流
                 </button>
               )}

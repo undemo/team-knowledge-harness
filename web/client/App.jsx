@@ -1,13 +1,13 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
-  Building2, ChevronDown, FolderTree, GitBranch, GitCompareArrows, Layers3, Moon, MoonStar,
-  PanelRightClose, PanelRightOpen, Sun, UserCog,
+  Building2, Check, ChevronDown, FolderTree, GitBranch, GitCompareArrows, Layers3, Moon,
+  PanelRightClose, PanelRightOpen, Sparkles, Sun, UserCog,
 } from 'lucide-react';
-import WorkspaceDialog, { permissionLabels } from './WorkspaceDialog';
+import WorkspaceDialog, { Avatar, permissionLabels } from './WorkspaceDialog';
 import RepoTreePane from './inspector/RepoTreePane';
 import { useLiveWorkspace } from './lib/useLiveWorkspace';
 import ExecutionFeed from './stream/ExecutionFeed';
-import { Button, Loading, Notice } from './ui';
+import { Button, Loading, Notice, Select } from './ui';
 import { useWorkspace } from './workspace';
 
 const GitCiPane = lazy(() => import('./inspector/GitCiPane'));
@@ -22,6 +22,63 @@ function useTheme() {
     localStorage.setItem(THEME_KEY, theme);
   }, [theme]);
   return [theme, () => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))];
+}
+
+function MemberMenu({ workspace, onSelect, onManage }) {
+  const { member, members } = workspace;
+  const id = useId();
+  const trigger = useRef(null);
+  const menu = useRef(null);
+  const [switching, setSwitching] = useState(false);
+  const [error, setError] = useState(null);
+
+  async function selectMember(memberId) {
+    setSwitching(true);
+    setError(null);
+    try {
+      await onSelect(memberId);
+      if (menu.current.matches(':popover-open')) {
+        menu.current.hidePopover();
+        trigger.current.focus();
+      }
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setSwitching(false);
+    }
+  }
+
+  return (
+    <>
+      <button ref={trigger} type="button" className="vb-chip-btn vb-member-trigger" popoverTarget={id}>
+        <span className="vb-scope-label">身份</span>
+        <span>{member.name} · {member.role}</span>
+        <ChevronDown size={12} aria-hidden="true" />
+      </button>
+      <div ref={menu} id={id} popover="auto" className="vb-member-popover" role="group" aria-label="切换身份">
+        {members.filter((candidate) => candidate.id === member.id || candidate.simulated).map((candidate) => {
+          const current = candidate.id === member.id;
+          return (
+            <button key={candidate.id} type="button" className="vb-member-option"
+              disabled={switching || current} onClick={() => selectMember(candidate.id)}>
+              <Avatar member={candidate} />
+              <span>{candidate.name} · {candidate.role}<small>{permissionLabels[candidate.permission]}</small></span>
+              {current ? <Check size={14} className="workspace-check" aria-label="当前身份" /> : null}
+            </button>
+          );
+        })}
+        {error ? <Notice title="无法切换身份">{error}</Notice> : null}
+        <div className="vb-member-menu-footer">
+          <button type="button" className="vb-member-option" disabled={switching} onClick={() => {
+            menu.current.hidePopover();
+            onManage(trigger.current);
+          }}>
+            <UserCog size={15} aria-hidden="true" /> 成员管理与邀请
+          </button>
+        </div>
+      </div>
+    </>
+  );
 }
 
 function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
@@ -209,16 +266,14 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
     setGitSubView('signals');
   }, []);
 
-  const switchableMembers = workspace.members.filter(
-    (m) => m.id === workspace.member.id || m.simulated
-  );
-
   const readySignals = live.repoTree?.logs?.readyClustersCount ?? 0;
   const openGaps = live.repoTree?.logs?.openGapsCount ?? 0;
+  const sseLive = live.sseStatus === 'live';
+  const reconnecting = live.sseStatus === 'reconnecting';
+  const headVersion = `main@${live.headSha ? live.headSha.slice(0, 7) : 'loading'}`;
 
   return (
     <div className="vb-shell">
-      {/* 44px Unified Runtime Status & Control Bar */}
       <header className="vb-topbar">
         <div className="vb-topbar-group">
           <span className="vb-brand">
@@ -230,7 +285,7 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
 
           <button
             type="button"
-            className="vb-chip-btn"
+            className="vb-chip-btn vb-workspace-trigger"
             onClick={(e) => {
               setDialogTrigger(e.currentTarget);
               setDialogPanel('workspace');
@@ -244,36 +299,29 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
           <button
             type="button"
             className="vb-head-pill"
-            title="点击打开双轨 Git 提交与 CI 视图"
+            title={sseLive ? `实时总线已连接 · ${headVersion}` : '打开双轨 Git 提交与 CI 视图'}
             onClick={() => {
               setInspectorOpen(true);
               setInspectorTab('git');
               setGitSubView('timeline');
             }}
           >
-            <GitBranch size={12} style={{ color: 'var(--sig-fact)' }} />
-            <span>main@{live.headSha ? live.headSha.slice(0, 7) : 'loading'}</span>
+            {sseLive ? <span className="vb-sse-dot vb-sse-dot--live" aria-hidden="true" /> : <GitBranch size={12} aria-hidden="true" />}
+            <span>{headVersion}</span>
           </button>
 
-          <span
-            className={`vb-sse-pill ${
-              live.sseStatus === 'live'
-                ? 'vb-sse-pill--live'
-                : live.sseStatus === 'reconnecting'
-                  ? 'vb-sse-pill--reconnecting'
-                  : ''
-            }`}
-          >
-            <span className="vb-sse-dot" />
-            {live.sseStatus === 'live' ? 'SSE LIVE' : live.sseStatus === 'reconnecting' ? 'RECONNECTING' : 'CONNECTING'}
-          </span>
+          {!sseLive ? (
+            <span className={`vb-sse-status${reconnecting ? ' vb-sse-status--reconnecting' : ''}`} role="status">
+              <span className="vb-sse-dot" aria-hidden="true" /> {reconnecting ? '重连中' : '连接中'}
+            </span>
+          ) : null}
         </div>
 
         {/* Center Inline Scope Switchers */}
         <div className="vb-topbar-group">
           <label className="vb-scope-control">
             <span className="vb-scope-label">项目</span>
-            <select
+            <Select
               className="vb-scope-select"
               aria-label="当前项目范围"
               value={project ?? ''}
@@ -283,42 +331,13 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
               {workspace.projects.map((p) => (
                 <option key={p} value={p}>{p}</option>
               ))}
-            </select>
+            </Select>
           </label>
 
-          <div className="vb-scope-control">
-            <span className="vb-scope-label">身份</span>
-            {switchableMembers.length > 1 ? (
-              <select
-                className="vb-scope-select"
-                aria-label="快速切换角色身份"
-                value={workspace.member.id}
-                onChange={(e) => actions.selectMember(e.target.value)}
-              >
-                {switchableMembers.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name} · {m.role} ({permissionLabels[m.permission]})
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <span style={{ fontWeight: 500 }}>
-                {workspace.member.name} · {workspace.member.role}
-              </span>
-            )}
-            <button
-              type="button"
-              className="vb-chip-btn"
-              style={{ height: '20px', padding: '0 4px', border: 'none' }}
-              title="成员管理与生成邀请链接"
-              onClick={(e) => {
-                setDialogTrigger(e.currentTarget);
-                setDialogPanel('member');
-              }}
-            >
-              <UserCog size={12} />
-            </button>
-          </div>
+          <MemberMenu workspace={workspace} onSelect={actions.selectMember} onManage={(trigger) => {
+            setDialogTrigger(trigger);
+            setDialogPanel('member');
+          }} />
 
           <label className="vb-scope-control">
             <span className="vb-scope-label">日期</span>
@@ -334,26 +353,16 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
 
         {/* Right Global Triggers */}
         <div className="vb-topbar-group">
-          <button
-            type="button"
-            className={`vb-chip-btn ${readySignals > 0 ? 'vb-chip-btn--evolve' : ''}`}
-            onClick={handleTriggerSleepView}
-            title="群体反馈共振与夜间自进化周期 (Sleep-Time RSI)"
-          >
-            <MoonStar size={13} />
-            <span>睡眠进化</span>
-            {readySignals > 0 ? <span className="vb-count-badge">{readySignals}</span> : null}
-          </button>
-
-          <button
-            type="button"
-            className="vb-chip-btn"
-            onClick={() => handleOpenCompare({ question: '', project, asOf })}
-            title="打开双 SSE 通道并行对照 Arena"
-          >
-            <GitCompareArrows size={13} />
-            <span>对照</span>
-          </button>
+          {readySignals > 0 ? (
+            <button
+              type="button"
+              className="vb-chip-btn vb-chip-btn--evolve"
+              onClick={handleTriggerSleepView}
+              title="群体反馈共振与夜间自进化周期 (Sleep-Time RSI)"
+            >
+              <Sparkles size={13} aria-hidden="true" /> 睡眠进化就绪 ({readySignals})
+            </button>
+          ) : null}
 
           <button
             type="button"
@@ -377,13 +386,13 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
             {inspectorOpen ? <PanelRightClose size={14} /> : <PanelRightOpen size={14} />}
           </button>
         </div>
-      </header>
 
-      {memberNoticeVisible ? (
-        <div className="vb-member-notice" role="status">
-          已切换至 {memberName} · {memberRole}，仓库已重挂载
-        </div>
-      ) : null}
+        {memberNoticeVisible ? (
+          <div className="vb-member-notice" role="status">
+            已切换至 {memberName} · {memberRole}，仓库已重挂载
+          </div>
+        ) : null}
+      </header>
 
       {/* Split-Screen Live Workbench */}
       <div className="vb-workbench" ref={workbenchRef}>

@@ -1,4 +1,4 @@
-import { CircleAlert, LoaderCircle } from 'lucide-react';
+import { ChevronDown, CircleAlert, LoaderCircle } from 'lucide-react';
 
 export function Button({ children, variant = 'secondary', size = 'md', className = '', type = 'button', ...props }) {
   return (
@@ -13,6 +13,15 @@ export function IconButton({ label, children, className = '', ...props }) {
     <Button variant="ghost" className={`ui-icon-button ${className}`} aria-label={label} title={label} {...props}>
       {children}
     </Button>
+  );
+}
+
+export function Select({ children, ...props }) {
+  return (
+    <span className="vb-select-wrap">
+      <select {...props}>{children}</select>
+      <ChevronDown size={12} aria-hidden="true" />
+    </span>
   );
 }
 
