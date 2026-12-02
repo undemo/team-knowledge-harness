@@ -1,5 +1,6 @@
+import { posix } from 'node:path';
 import { loadTraces, parseBucket } from '../src/signals.mjs';
-import { HARNESS_FILES } from '../src/store.mjs';
+import { HARNESS_FILES, knowledgeMountCandidates, resolveMountedDocs } from '../src/store.mjs';
 import { permits } from './access.mjs';
 import { listDocuments, readChange, readEvolution } from './engine.mjs';
 import { fail, today } from './workspaces.mjs';
@@ -52,6 +53,10 @@ export function buildRepoTree(ws, actor, { project = null, asOf = today(), ref =
     asOf,
     ref: revision,
   });
+  const mountCandidates = knowledgeMountCandidates({ project, role: actor.role }, (directory) =>
+    visibleDocs.filter((doc) => posix.dirname(doc.path) === directory)
+  );
+  const mountedCount = resolveMountedDocs(mountCandidates, asOf).docs.length;
 
   const publications = new Map(
     ws.log.all('change')
@@ -141,6 +146,7 @@ export function buildRepoTree(ws, actor, { project = null, asOf = today(), ref =
       projects,
       overlays,
       visibleCount: visibleDocs.length,
+      mountedCount,
       totalPhysicalCount: allRaw.length,
       blockedGroups: {
         draftCount,

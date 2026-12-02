@@ -1056,6 +1056,73 @@ pre,
   border-color: var(--sig-evolve);
 }
 
+.vb-tree-switch {
+  display: inline-flex;
+  flex-shrink: 0;
+  gap: 2px;
+}
+
+.vb-tree-switch .vb-chip-btn {
+  height: 22px;
+  padding: 0 6px;
+  font-size: 11px;
+}
+
+.vb-tree-switch .vb-chip-btn[aria-pressed='true'] {
+  border-color: var(--sig-evolve-border);
+  background: var(--sig-evolve-bg);
+  color: var(--sig-evolve);
+}
+
+.vb-mount-strip {
+  flex-shrink: 0;
+  display: grid;
+  gap: 4px;
+  padding: 5px 10px 6px;
+  border-bottom: 1px solid var(--border-hairline);
+  background: var(--bg-elevated);
+  color: var(--ink-secondary);
+  font-size: 11.5px;
+}
+
+.vb-mount-strip-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+.vb-mount-strip-top strong {
+  color: var(--ink-primary);
+  font-family: var(--font-mono);
+}
+
+.vb-mount-access {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
+.vb-mount-access:empty {
+  display: none;
+}
+
+.vb-mount-access > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.vb-mount-access--unlocked {
+  color: var(--sig-fact);
+}
+
+.vb-mount-access--isolated {
+  color: var(--sig-guard);
+}
+
 .vb-mutation-banner {
   display: flex;
   align-items: center;
@@ -1101,6 +1168,22 @@ pre,
 .vb-tree-sub-btn {
   padding-left: 22px;
   font-weight: 500;
+}
+
+.vb-tree-group-btn--current {
+  background: var(--sig-evolve-bg);
+  box-shadow: inset 2px 0 0 var(--sig-evolve-border);
+  color: var(--ink-primary);
+}
+
+.vb-tree-group-btn--current .lucide-folder {
+  color: var(--sig-evolve);
+}
+
+.vb-tree-group-btn > svg,
+.vb-tree-item > svg,
+.vb-tree-item > .vb-badge {
+  flex-shrink: 0;
 }
 
 .vb-tree-count {
@@ -1168,16 +1251,25 @@ pre,
   white-space: nowrap;
 }
 
-.vb-tree-locked {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 10px 5px 22px;
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  color: var(--sig-guard);
-  background: rgba(251, 191, 36, 0.05);
-  border-top: 1px solid transparent;
+.vb-tree-item--superseded .vb-tree-title {
+  opacity: 0.65;
+  text-decoration: line-through;
+}
+
+.vb-state-dot {
+  flex: 0 0 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--sig-fact);
+  opacity: 0.65;
+}
+
+.vb-tree-chars {
+  flex-shrink: 0;
+  min-width: 30px;
+  text-align: right;
+  color: var(--ink-muted);
+  font-size: 10.5px;
 }
 
 /* Bottom File Drawer / Editor inside Right Pane */

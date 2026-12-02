@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { CornerDownLeft, Plus, Square, Terminal, TriangleAlert } from 'lucide-react';
 import { streamSse } from '../lib/sse';
 import { Notice } from '../ui';
@@ -76,17 +76,12 @@ export default function ExecutionFeed({
   const [liveTracesByTurnId, setLiveTracesByTurnId] = useState({});
   const [sendError, setSendError] = useState(null);
 
-  const streamControllers = useRef(new Map());
+  const streamAbortRef = useRef(null);
   const bottomRef = useRef(null);
   const lastContextVersionRef = useRef(contextVersion);
   const resetNextTurnRef = useRef(false);
 
-  useLayoutEffect(() => {
-    const controllers = streamControllers.current;
-    return () => {
-      for (const controller of controllers.values()) controller.abort();
-    };
-  }, []);
+  useEffect(() => () => streamAbortRef.current?.abort(), []);
 
   useEffect(() => {
     if (lastContextVersionRef.current !== contextVersion) {
@@ -136,7 +131,7 @@ export default function ExecutionFeed({
     // Slash commands
     if (trimmed === '/new') {
       setInput('');
-      await onCreateSession().catch(setSendError);
+      await onCreateSession?.();
       return;
     }
     if (trimmed === '/sleep') {
@@ -172,6 +167,7 @@ export default function ExecutionFeed({
     try {
       if (!targetSessionId) {
         const created = await onCreateSession();
+        if (!created) return;
         targetSessionId = created.id;
       }
     } catch (err) {
@@ -184,7 +180,7 @@ export default function ExecutionFeed({
     resetNextTurnRef.current = false;
 
     const controller = new AbortController();
-    streamControllers.current.set(requestId, controller);
+    streamAbortRef.current = controller;
 
     let rollingTrace = createInitialLiveTrace();
     let finalizedTurnId = null;
@@ -272,7 +268,7 @@ export default function ExecutionFeed({
       }
     } finally {
       setActiveStream((curr) => (curr?.requestId === requestId ? null : curr));
-      streamControllers.current.delete(requestId);
+      if (streamAbortRef.current === controller) streamAbortRef.current = null;
     }
   }, [
     activeStream, api, asOf, markFilesTouched, onCompareGeneric, onCreateSession,
@@ -338,7 +334,7 @@ export default function ExecutionFeed({
             type="button"
             className="vb-chip-btn"
             style={{ height: '25px', padding: '0 8px' }}
-            onClick={() => onCreateSession().catch(setSendError)}
+            onClick={() => onCreateSession()}
           >
             <Plus size={12} /> 新会话
           </button>
@@ -510,7 +506,7 @@ export default function ExecutionFeed({
                   type="button"
                   className="vb-chip-btn vb-chip-btn--danger"
                   style={{ height: '25px' }}
-                  onClick={() => streamControllers.current.get(activeStream.requestId)?.abort()}
+                  onClick={() => streamAbortRef.current?.abort()}
                 >
                   <Square size={11} /> 停止推流
                 </button>

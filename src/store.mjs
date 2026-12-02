@@ -129,6 +129,20 @@ export function allowedBuckets({ project = null, role = DEFAULT_ROLE } = {}) {
   return buckets;
 }
 
+export function knowledgeMountCandidates({ project, role }, readDirectory) {
+  const read = (dir, layer, rankOf) => readDirectory(dir).map((doc) => ({
+    ...doc, layer, layerRank: rankOf(doc),
+  }));
+  return [
+    ...read('kb/base', 'base', () => 0),
+    ...(project ? read(`kb/projects/${project}`, 'project', () => 1) : []),
+    ...(role !== DEFAULT_ROLE
+      ? read(`kb/overlays/${role}`, 'overlay', (doc) => (doc.project ? 3 : 2))
+          .filter((doc) => !doc.project || doc.project === project)
+      : []),
+  ];
+}
+
 export function resolveMountedDocs(candidates, asOf) {
   const active = candidates.filter(
     (d) => d.status === 'approved' && d.valid_from <= asOf && (!d.valid_to || asOf <= d.valid_to)
@@ -333,7 +347,7 @@ export function openWorkspace(dir) {
         return { hash, shortHash, date, subject };
       });
 
-  const scanDir = (relDir, layer, rankOf) => {
+  const scanDir = (relDir) => {
     const abs = path.join(root, relDir);
     if (!fs.existsSync(abs)) return [];
     return fs.readdirSync(abs)
@@ -341,7 +355,7 @@ export function openWorkspace(dir) {
       .sort()
       .map((f) => {
         const doc = parseDoc(fs.readFileSync(path.join(abs, f), 'utf8'));
-        return { ...doc, path: `${relDir}/${f}`, layer, layerRank: rankOf(doc) };
+        return { ...doc, path: `${relDir}/${f}` };
       });
   };
 
@@ -420,7 +434,7 @@ export function openWorkspace(dir) {
       ? fs.readdirSync(p, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name)
       : [];
     if (role !== DEFAULT_ROLE) {
-      projects.push(...scanDir(`kb/overlays/${role}`, 'overlay', () => 0).map((d) => d.project).filter(Boolean));
+      projects.push(...scanDir(`kb/overlays/${role}`).map((d) => d.project).filter(Boolean));
     }
     return [...new Set(projects)].sort();
   };
@@ -449,14 +463,7 @@ export function openWorkspace(dir) {
     role = DEFAULT_ROLE,
     asOf = new Date().toISOString().slice(0, 10),
   } = {}) => {
-    const candidates = [
-      ...scanDir('kb/base', 'base', () => 0),
-      ...(project ? scanDir(`kb/projects/${project}`, 'project', () => 1) : []),
-      ...(role !== DEFAULT_ROLE
-        ? scanDir(`kb/overlays/${role}`, 'overlay', (d) => (d.project ? 3 : 2))
-            .filter((d) => !d.project || d.project === project)
-        : []),
-    ];
+    const candidates = knowledgeMountCandidates({ project, role }, scanDir);
     const resolved = resolveMountedDocs(candidates, asOf);
 
     const draftCount = countMdInDir('kb', (d) => d.status !== 'approved');

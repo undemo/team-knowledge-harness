@@ -1,16 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  ChevronDown, ChevronRight, Edit3, FileCode2, FilePlus2, FileText, Folder, FolderPlus, Lock, Play, ShieldCheck, X,
+  ChevronDown, ChevronRight, Edit3, FileCode2, FilePlus2, FileText, Folder, FolderPlus, Lock, LockOpen, Play, X,
 } from 'lucide-react';
 import { Loading, Notice } from '../ui';
 import DiffBlock from './DiffBlock';
 
 const DOC_STATE_META = {
-  active: { label: '生效', cls: 'vb-badge vb-badge--fact' },
   superseded: { label: '已替代', cls: 'vb-badge' },
   scheduled: { label: '待生效', cls: 'vb-badge vb-badge--evolve' },
   expired: { label: '已失效', cls: 'vb-badge vb-badge--danger' },
 };
+
+const compactChars = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
 
 function PulseBadge({ pulse }) {
   if (!pulse) return null;
@@ -49,6 +50,8 @@ export default function RepoTreePane({
   onInspectChange,
 }) {
   const [query, setQuery] = useState('');
+  const [showAllVisible, setShowAllVisible] = useState(false);
+  const [showDocId, setShowDocId] = useState(false);
   const [openGroups, setOpenGroups] = useState({
     kb: true,
     base: false,
@@ -181,23 +184,57 @@ export default function RepoTreePane({
   }, [api, asOf, editorRequest, onClearEditorRequest, project, workspace.member.name, workspace.member.role]);
 
   const qLower = query.trim().toLowerCase();
-  const filterDoc = (d) =>
-    !qLower ||
-    d.id.toLowerCase().includes(qLower) ||
-    d.title.toLowerCase().includes(qLower) ||
-    (d.rule_key && d.rule_key.toLowerCase().includes(qLower));
-
   const filteredTree = useMemo(() => {
     if (!repoTree) return null;
+    const filterDoc = (doc) =>
+      !qLower ||
+      doc.id.toLowerCase().includes(qLower) ||
+      doc.title.toLowerCase().includes(qLower) ||
+      doc.rule_key?.toLowerCase().includes(qLower);
     return {
       base: repoTree.kb.base.filter(filterDoc),
-      projects: repoTree.kb.projects.map((p) => ({ ...p, docs: p.docs.filter(filterDoc) })),
+      projects: repoTree.kb.projects
+        .filter((p) => showAllVisible || p.name === project)
+        .toSorted((a, b) => Number(b.name === project) - Number(a.name === project))
+        .map((p) => ({ ...p, docs: p.docs.filter(filterDoc) })),
       overlays: repoTree.kb.overlays.map((o) => ({ ...o, docs: o.docs.filter(filterDoc) })),
     };
-  }, [repoTree, qLower]);
+  }, [project, qLower, repoTree, showAllVisible]);
 
   const canCreateProject = workspace.member.permission !== 'member';
   const isFormalPublisher = workspace.member.permission !== 'member';
+
+  function renderDocument(doc) {
+    const pulse = pulses[doc.path] || pulses[doc.id];
+    const state = DOC_STATE_META[doc.state];
+    return (
+      <button
+        key={doc.id}
+        type="button"
+        className={`vb-tree-item vb-tree-item--${doc.state} ${selectedFile?.docId === doc.id ? 'vb-tree-item--selected' : ''} ${pulse ? `vb-tree-item--${pulse.op}` : ''}`}
+        onClick={() => {
+          setEditor(null);
+          onSelectFile({ docId: doc.id, path: doc.path, ref: 'main', title: doc.title });
+        }}
+      >
+        <FileText size={12} />
+        <span className={`vb-tree-title ${showDocId ? 'vb-mono' : ''}`} title={`${doc.title} (${doc.id})`}>
+          {showDocId ? doc.id : doc.title}
+        </span>
+        <PulseBadge pulse={pulse} />
+        {doc.state === 'active' ? (
+          <span className="vb-state-dot" role="img" aria-label="生效" title="生效" />
+        ) : (
+          <span className={state.cls} title={doc.state === 'scheduled' ? doc.valid_from : undefined}>
+            {state.label}
+          </span>
+        )}
+        <span className="vb-tree-chars vb-mono" title={`${doc.chars} 字`}>
+          {compactChars.format(doc.chars).toLowerCase()}
+        </span>
+      </button>
+    );
+  }
 
   function startReviseCurrentDoc(doc) {
     const cleanBody = (doc.body || '').replace(/^#\s+.+\n+/, '');
@@ -292,7 +329,13 @@ export default function RepoTreePane({
 
   if (!repoTree) return null;
 
-  const { blockedGroups } = repoTree.kb;
+  const { blockedGroups, mountedCount, overlays, totalPhysicalCount, visibleCount } = repoTree.kb;
+  const isolated = [
+    ...blockedGroups.restrictedOverlays,
+    { role: 'draft', count: blockedGroups.draftCount },
+    { role: '私有项目', count: blockedGroups.privateProjectDocsCount },
+  ].filter((group) => group.count > 0);
+  const mountCurrent = repoTree.activeScope.project === project && repoTree.asOf === asOf;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
@@ -302,8 +345,17 @@ export default function RepoTreePane({
           className="vb-search-input"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder={`检索 ${repoTree.kb.visibleCount}/${repoTree.kb.totalPhysicalCount} 份受权资料…`}
+          placeholder="搜索资料"
+          aria-label="搜索资料"
         />
+        <div className="vb-tree-switch" role="group" aria-label="文档名称显示">
+          <button type="button" className="vb-chip-btn" aria-pressed={!showDocId} onClick={() => setShowDocId(false)}>
+            标题
+          </button>
+          <button type="button" className="vb-chip-btn" aria-pressed={showDocId} onClick={() => setShowDocId(true)}>
+            ID
+          </button>
+        </div>
         <button
           type="button"
           className="vb-chip-btn"
@@ -337,6 +389,34 @@ export default function RepoTreePane({
             <FolderPlus size={13} />
           </button>
         ) : null}
+      </div>
+
+      <div className="vb-mount-strip">
+        <div className="vb-mount-strip-top">
+          <span>
+            {mountCurrent ? <>已挂载 <strong>{mountedCount}</strong> 份</> : treeError ? '挂载统计不可用' : '正在挂载…'}
+          </span>
+          <div className="vb-tree-switch" role="group" aria-label="资料显示范围">
+            <button type="button" className="vb-chip-btn" aria-pressed={!showAllVisible} onClick={() => setShowAllVisible(false)}>
+              当前作用域
+            </button>
+            <button type="button" className="vb-chip-btn" aria-pressed={showAllVisible} onClick={() => setShowAllVisible(true)}>
+              全部可见
+            </button>
+          </div>
+        </div>
+        <div className="vb-mount-access">
+          {overlays.map((overlay) => (
+            <span className="vb-mount-access--unlocked" key={overlay.role}>
+              <LockOpen size={12} aria-hidden="true" /> overlays/{overlay.role} ×{overlay.totalCount} 已解锁
+            </span>
+          ))}
+          {isolated.map((group) => (
+            <span className="vb-mount-access--isolated" key={group.role}>
+              <Lock size={12} aria-hidden="true" /> {group.role} ×{group.count} 隔离
+            </span>
+          ))}
+        </div>
       </div>
 
       {showNewProject ? (
@@ -415,154 +495,76 @@ export default function RepoTreePane({
         <button
           type="button"
           className="vb-tree-group-btn"
+          aria-expanded={openGroups.kb}
           onClick={() => setOpenGroups((g) => ({ ...g, kb: !g.kb }))}
         >
           {openGroups.kb ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
           <Folder size={13} style={{ color: 'var(--sig-fact)' }} />
-          <span>kb/ (Track A · 事实知识库)</span>
-          <span className="vb-tree-count">
-            {repoTree.kb.visibleCount}/{repoTree.kb.totalPhysicalCount}
+          <span className="vb-tree-title">kb/ (Track A · 事实知识库)</span>
+          <span className="vb-tree-count" title="当前成员可见份数 / 仓库总份数">
+            可见 {visibleCount}/{totalPhysicalCount}
           </span>
         </button>
 
-        {openGroups.kb && filteredTree ? (
+        {openGroups.kb ? (
           <div>
             {/* kb/base/ */}
             <button
               type="button"
               className="vb-tree-group-btn vb-tree-sub-btn"
+              aria-expanded={openGroups.base || Boolean(qLower)}
               onClick={() => setOpenGroups((g) => ({ ...g, base: !g.base }))}
             >
               {openGroups.base || qLower ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
               <Folder size={12} />
-              <span>base/ (跨项目通用规范)</span>
+              <span className="vb-tree-title">base/ (跨项目通用规范)</span>
               <span className="vb-tree-count">{filteredTree.base.length} 份</span>
             </button>
-            {(openGroups.base || qLower) &&
-              filteredTree.base.map((doc) => {
-                const pulse = pulses[doc.path] || pulses[doc.id];
-                const stateMeta = DOC_STATE_META[doc.state] || DOC_STATE_META.active;
-                return (
-                  <button
-                    key={doc.id}
-                    type="button"
-                    className={`vb-tree-item ${selectedFile?.docId === doc.id ? 'vb-tree-item--selected' : ''} ${pulse ? `vb-tree-item--${pulse.op}` : ''}`}
-                    onClick={() => {
-                      setEditor(null);
-                      onSelectFile({ docId: doc.id, path: doc.path, ref: 'main', title: doc.title });
-                    }}
-                  >
-                    <FileText size={12} style={{ flexShrink: 0 }} />
-                    <span className="vb-tree-title" title={`${doc.title} (${doc.id})`}>{doc.id}</span>
-                    <PulseBadge pulse={pulse} />
-                    <span className={stateMeta.cls}>{stateMeta.label}</span>
-                  </button>
-                );
-              })}
+            {(openGroups.base || qLower) && filteredTree.base.map(renderDocument)}
 
             {/* kb/projects/<name>/ */}
             {filteredTree.projects.map((proj) => {
               const isOpen = Boolean(openProjects[proj.name]) || Boolean(qLower);
+              const isCurrent = proj.name === project;
               if (qLower && !proj.docs.length) return null;
               return (
                 <div key={proj.name}>
                   <button
                     type="button"
-                    className="vb-tree-group-btn vb-tree-sub-btn"
+                    className={`vb-tree-group-btn vb-tree-sub-btn ${isCurrent ? 'vb-tree-group-btn--current' : ''}`}
+                    aria-expanded={isOpen}
                     onClick={() => setOpenProjects((curr) => ({ ...curr, [proj.name]: !isOpen }))}
                   >
                     {isOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-                    <Folder size={12} style={{ color: proj.name === project ? 'var(--sig-evolve)' : undefined }} />
-                    <span style={{ color: proj.name === project ? 'var(--ink-primary)' : undefined }}>
+                    <Folder size={12} />
+                    <span className="vb-tree-title">
                       projects/{proj.name}/
                     </span>
                     <span className="vb-tree-count">
                       {proj.activeCount}/{proj.totalCount}
                     </span>
                   </button>
-                  {isOpen &&
-                    proj.docs.map((doc) => {
-                      const pulse = pulses[doc.path] || pulses[doc.id];
-                      const stateMeta = DOC_STATE_META[doc.state] || DOC_STATE_META.active;
-                      return (
-                        <button
-                          key={doc.id}
-                          type="button"
-                          className={`vb-tree-item ${selectedFile?.docId === doc.id ? 'vb-tree-item--selected' : ''} ${pulse ? `vb-tree-item--${pulse.op}` : ''}`}
-                          onClick={() => {
-                            setEditor(null);
-                            onSelectFile({ docId: doc.id, path: doc.path, ref: 'main', title: doc.title });
-                          }}
-                        >
-                          <FileText size={12} style={{ flexShrink: 0 }} />
-                          <span className="vb-tree-title" title={`${doc.title} (${doc.id})`}>{doc.id}</span>
-                          <PulseBadge pulse={pulse} />
-                          <span className={stateMeta.cls}>
-                            {doc.state === 'scheduled' ? doc.valid_from.slice(5) : stateMeta.label}
-                          </span>
-                        </button>
-                      );
-                    })}
+                  {isOpen && proj.docs.map(renderDocument)}
                 </div>
               );
             })}
 
-            {/* Unlocked role overlays (e.g. when switched to xu / lin finance) */}
             {filteredTree.overlays.map((ov) => (
               <div key={ov.role}>
                 <button
                   type="button"
                   className="vb-tree-group-btn vb-tree-sub-btn"
+                  aria-expanded={openGroups.overlays || Boolean(qLower)}
                   onClick={() => setOpenGroups((g) => ({ ...g, overlays: !g.overlays }))}
                 >
                   {openGroups.overlays || qLower ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-                  <ShieldCheck size={12} style={{ color: 'var(--sig-fact)' }} />
-                  <span style={{ color: 'var(--sig-fact)' }}>overlays/{ov.role}/ [已解锁授权]</span>
+                  <Folder size={12} />
+                  <span className="vb-tree-title">overlays/{ov.role}/</span>
                   <span className="vb-tree-count">{ov.docs.length} 份</span>
                 </button>
-                {(openGroups.overlays || qLower) &&
-                  ov.docs.map((doc) => {
-                    const pulse = pulses[doc.path] || pulses[doc.id];
-                    return (
-                      <button
-                        key={doc.id}
-                        type="button"
-                        className={`vb-tree-item ${selectedFile?.docId === doc.id ? 'vb-tree-item--selected' : ''} ${pulse ? `vb-tree-item--${pulse.op}` : ''}`}
-                        onClick={() => {
-                          setEditor(null);
-                          onSelectFile({ docId: doc.id, path: doc.path, ref: 'main', title: doc.title });
-                        }}
-                      >
-                        <FileText size={12} style={{ color: 'var(--sig-fact)', flexShrink: 0 }} />
-                        <span className="vb-tree-title" title={doc.title}>{doc.id}</span>
-                        <PulseBadge pulse={pulse} />
-                        <span className="vb-badge vb-badge--fact">{ov.role}</span>
-                      </button>
-                    );
-                  })}
+                {(openGroups.overlays || qLower) && ov.docs.map(renderDocument)}
               </div>
             ))}
-
-            {/* Physically Blocked Overlays & Drafts (Counts Only — Zero Filename Leakage) */}
-            {blockedGroups.restrictedOverlays.map((ro) => (
-              <div className="vb-tree-locked" key={ro.role} title="挂载前目录级物理隔离：0 字节进入检索索引或模型上下文">
-                <Lock size={12} />
-                <span>overlays/{ro.role}/</span>
-                <span className="vb-badge vb-badge--guard" style={{ marginLeft: 'auto' }}>
-                  ×{ro.count} 物理拦截
-                </span>
-              </div>
-            ))}
-
-            {blockedGroups.draftCount > 0 ? (
-              <div className="vb-tree-locked" title="status=draft 未审批草稿已在挂载阶段物理拦截">
-                <Lock size={12} />
-                <span>status:draft 未核实草稿</span>
-                <span className="vb-badge vb-badge--guard" style={{ marginLeft: 'auto' }}>
-                  ×{blockedGroups.draftCount} 物理隔离
-                </span>
-              </div>
-            ) : null}
           </div>
         ) : null}
 

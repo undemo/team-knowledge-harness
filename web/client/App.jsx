@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Building2, ChevronDown, FolderTree, GitBranch, GitCompareArrows, Layers3, Moon, MoonStar,
   PanelRightClose, PanelRightOpen, Sun, UserCog,
@@ -72,7 +72,7 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
     setShowMemberNotice(true);
   }
 
-  useLayoutEffect(() => () => {
+  useEffect(() => () => {
     sessionCreationRef.current = null;
   }, [memberId]);
 
@@ -140,6 +140,7 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
     if (sessionCreationRef.current) return sessionCreationRef.current;
     const pending = api('/sessions', { method: 'POST', body: {} })
       .then((s) => {
+        if (sessionCreationRef.current !== pending) return null;
         const enriched = { ...s, updated_at: new Date().toISOString() };
         setNewSessions((curr) => [enriched, ...curr]);
         setActiveSessionId(s.id);
@@ -428,7 +429,10 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
           <>
             <div
               className={`vb-resizer ${dragging ? 'vb-resizer--dragging' : ''}`}
-              onMouseDown={() => setDragging(true)}
+              onMouseDown={(event) => {
+                event.preventDefault();
+                setDragging(true);
+              }}
               role="separator"
               aria-orientation="vertical"
             />

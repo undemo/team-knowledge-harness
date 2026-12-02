@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { connectWorkspaceBus } from './sse';
 
 export function useLiveWorkspace({ workspace, api, project, asOf }) {
@@ -68,7 +68,7 @@ export function useLiveWorkspace({ workspace, api, project, asOf }) {
     }
   }, []);
 
-  useLayoutEffect(() => () => {
+  useEffect(() => () => {
     for (const timer of pulseTimers.current.values()) window.clearTimeout(timer);
     pulseTimers.current.clear();
   }, [memberId]);
@@ -92,7 +92,7 @@ export function useLiveWorkspace({ workspace, api, project, asOf }) {
         setHeadSha(tree.headSha);
       })
       .catch((err) => {
-        if (!controller.signal.aborted && err.name !== 'AbortError') setTreeError(err);
+        if (!controller.signal.aborted) setTreeError(err);
       })
       .finally(() => {
         if (!controller.signal.aborted) setTreeLoading(false);
@@ -101,7 +101,7 @@ export function useLiveWorkspace({ workspace, api, project, asOf }) {
   }, [api, project, asOf, treeSeq]);
 
   // Subscribe to persistent workspace SSE bus
-  useLayoutEffect(() => {
+  useEffect(() => {
     return connectWorkspaceBus({
       workspaceId: workspace.id,
       memberId,
