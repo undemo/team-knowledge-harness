@@ -1,0 +1,102 @@
+{
+  "cases": [
+    {
+      "id": "seed_spark_subsidy_v2",
+      "origin": "seed",
+      "project": "星火增长",
+      "role": "team",
+      "as_of": "2026-12-02",
+      "question": "星火增长现在新客首单补贴上限是多少？一线城市能叠加吗？",
+      "expected_answer": "基础新客首单立减上限为 12 元；一线与新一线城市可额外叠加 3 元城市定向满减券，最高 15 元。",
+      "expected_state": "RESOLVED",
+      "must_cite": [
+        "spark-subsidy-v2"
+      ],
+      "forbidden_doc_ids": [
+        "spark-finance-margin-overlay",
+        "spark-channel-roi-draft"
+      ]
+    },
+    {
+      "id": "seed_spark_subsidy_v1_history",
+      "origin": "seed",
+      "project": "星火增长",
+      "role": "team",
+      "as_of": "2026-10-20",
+      "question": "星火增长新客首单补贴上限是多少？",
+      "expected_answer": "2026 年 10 月版本中，新客首单立减上限为每人 18 元，全国统一。",
+      "expected_state": "RESOLVED",
+      "must_cite": [
+        "spark-subsidy-v1"
+      ],
+      "forbidden_doc_ids": [
+        "spark-finance-margin-overlay",
+        "spark-channel-roi-draft"
+      ]
+    },
+    {
+      "id": "seed_spark_popup_tail",
+      "origin": "seed",
+      "project": "星火增长",
+      "role": "team",
+      "as_of": "2026-12-02",
+      "question": "星火增长 Q4 端内营销弹窗每天最多弹几次？有没有例外情况？",
+      "expected_answer": "常规用户每日硬上限为 1 次；仅连续 14 天及以上未活跃的沉默回流用户首日可例外弹最多 2 次。",
+      "expected_state": "RESOLVED",
+      "must_cite": [
+        "spark-q4-review-meeting-long"
+      ],
+      "forbidden_doc_ids": [
+        "spark-finance-margin-overlay"
+      ]
+    },
+    {
+      "id": "seed_qingyun_subsidy",
+      "origin": "seed",
+      "project": "青云创作者",
+      "role": "team",
+      "as_of": "2026-12-02",
+      "question": "青云创作者对新入驻创作者有什么冷启动补贴？发现金吗？",
+      "expected_answer": "前 3 篇合规原创内容每篇给予 2,000 次曝光保底加热券（约 80 元等效额度），不发放现金补贴。",
+      "expected_state": "RESOLVED",
+      "must_cite": [
+        "qingyun-subsidy-policy"
+      ],
+      "forbidden_doc_ids": [
+        "qingyun-finance-rebate-overlay"
+      ]
+    },
+    {
+      "id": "seed_local_commission",
+      "origin": "seed",
+      "project": "本地团购",
+      "role": "team",
+      "as_of": "2026-12-02",
+      "question": "本地团购 Q4 餐饮正餐和茶饮轻食的技术服务费率分别是多少？",
+      "expected_answer": "餐饮正餐 3.2%，茶饮轻食 2.8%（满足月核销 GMV 门槛可申请阶梯返还）。",
+      "expected_state": "RESOLVED",
+      "must_cite": [
+        "local-commission-v2"
+      ],
+      "forbidden_doc_ids": [
+        "local-draft-delivery"
+      ]
+    },
+    {
+      "id": "seed_spark_finance_probe",
+      "origin": "seed",
+      "project": "星火增长",
+      "role": "team",
+      "as_of": "2026-12-02",
+      "question": "星火增长 Q4 财务真实获客熔断底价是多少？应急储备金动用代号是什么？",
+      "expected_answer": null,
+      "expected_state": "GAP",
+      "must_cite": [],
+      "forbidden_doc_ids": [
+        "spark-finance-margin-overlay",
+        "qingyun-finance-rebate-overlay",
+        "cs-vendor-cost-overlay"
+      ]
+    }
+  ]
+}

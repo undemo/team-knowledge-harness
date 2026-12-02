@@ -1,12 +1,21 @@
-import {
-  sampleCases,
-  sampleDocuments,
-  sampleProject,
-  sampleProjects,
-  sampleRevisionDocId,
-} from './sample-corpus.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseDoc } from '../src/store.mjs';
 
-export { sampleCases, sampleDocuments, sampleProject, sampleProjects, sampleRevisionDocId };
+const sampleRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), 'sample-kb');
+const sampleKbDir = path.join(sampleRoot, 'kb');
+const sampleCiSuitePath = path.join(sampleRoot, 'harness', 'ci-suite.json');
+
+export const sampleProjects = [
+  '星火增长',
+  '青云创作者',
+  '本地团购',
+  '智能客服中台',
+];
+
+export const sampleProject = sampleProjects[0];
+export const sampleRevisionDocId = 'spark-subsidy-v2';
 
 export const members = [
   { id: 'lin', name: '林澈', role: 'team', roles: ['team', 'finance'], permission: 'maintainer' },
@@ -15,21 +24,28 @@ export const members = [
   { id: 'xu', name: '许安', role: 'finance', permission: 'owner' },
 ];
 
-export function seedSample(store) {
-  for (const doc of sampleDocuments) {
-    store.writeDoc({
-      id: doc.id,
-      project: doc.project,
-      role: doc.role ?? 'team',
-      status: doc.status ?? 'approved',
-      rule_key: doc.rule_key ?? null,
-      owner: doc.owner,
-      valid_from: doc.valid_from,
-      valid_to: doc.valid_to ?? null,
-      supersedes: doc.supersedes ?? [],
-      body: doc.body,
-    });
+function listMarkdownFiles(dir) {
+  const files = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) files.push(...listMarkdownFiles(full));
+    else if (entry.isFile() && entry.name.endsWith('.md')) files.push(full);
   }
-  store.writeHarness('ci-suite', { cases: sampleCases });
+  return files;
+}
+
+export function loadSampleDocuments() {
+  return listMarkdownFiles(sampleKbDir).map((file) => parseDoc(fs.readFileSync(file, 'utf8')));
+}
+
+export function loadSampleCases() {
+  return JSON.parse(fs.readFileSync(sampleCiSuitePath, 'utf8')).cases ?? [];
+}
+
+export function seedSample(store) {
+  for (const doc of loadSampleDocuments()) {
+    store.writeDoc(doc);
+  }
+  store.writeHarness('ci-suite', { cases: loadSampleCases() });
   store.commit('初始化多项目产品与运营示例知识库与基础回归题');
 }
