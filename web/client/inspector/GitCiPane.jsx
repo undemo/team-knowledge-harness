@@ -663,8 +663,10 @@ export default function GitCiPane({
                   )}
                 </div>
               </div>
-              <div className="vb-section-body" style={{ fontSize: '12px', color: 'var(--ink-secondary)' }}>
-                同桶同主题需至少 <strong>{minUsers} 位独立成员</strong> 自然纠偏（<code>REPAIR</code>/<code>ADVANCE</code>）方可通过来源审计进入 Stage 2 回归题共进化与 Stage 3 ACE Harness PR；<code>PUSHBACK</code> 事实异议物理分流至待核实草案。
+              <div className="vb-section-body">
+                <p className="vb-section-note">
+                  同桶同主题需至少 <strong>{minUsers} 位独立成员</strong> 自然纠偏（<code>REPAIR</code>/<code>ADVANCE</code>）方可通过来源审计进入 Stage 2 回归题共进化与 Stage 3 ACE Harness PR；<code>PUSHBACK</code> 事实异议物理分流至待核实草案。
+                </p>
               </div>
             </div>
 

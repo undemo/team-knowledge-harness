@@ -401,6 +401,18 @@ pre,
   width: 112px;
 }
 
+.vb-date-control {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.vb-date-anchor-trigger {
+  anchor-name: --vb-date-anchor-trigger;
+  width: 28px;
+  justify-content: center;
+  padding: 0;
+}
+
 .vb-member-trigger {
   anchor-name: --vb-member-trigger;
 }
@@ -421,6 +433,7 @@ pre,
 }
 
 .vb-member-popover,
+.vb-date-popover,
 .vb-scenario-popover {
   inset: auto;
   top: anchor(bottom);
@@ -432,6 +445,19 @@ pre,
 .vb-member-popover {
   position-anchor: --vb-member-trigger;
   width: 208px;
+}
+
+.vb-date-popover {
+  position-anchor: --vb-date-anchor-trigger;
+  min-width: 160px;
+}
+
+.vb-date-popover .vb-popover-option {
+  justify-content: space-between;
+}
+
+.vb-date-popover .vb-popover-option[aria-pressed="true"] {
+  color: var(--sig-evolve);
 }
 
 .vb-member-option,
@@ -1840,6 +1866,12 @@ pre,
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.vb-section-note {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ink-secondary);
 }
 
 .vb-gate-grid {

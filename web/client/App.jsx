@@ -1,8 +1,9 @@
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from 'react';
 import {
-  Building2, Check, ChevronDown, FolderTree, GitBranch, GitCompareArrows, Layers3, Moon,
+  Building2, Check, ChevronDown, FolderTree, GitBranch, GitCompareArrows, History, Layers3, Moon,
   PanelRightClose, PanelRightOpen, Sparkles, Sun, UserCog,
 } from 'lucide-react';
+import { resolveMountedDocs } from '../../src/knowledge-versions.mjs';
 import WorkspaceDialog, { Avatar, permissionLabels } from './WorkspaceDialog';
 import RepoTreePane from './inspector/RepoTreePane';
 import { useLiveWorkspace } from './lib/useLiveWorkspace';
@@ -66,6 +67,92 @@ function MemberMenu({ workspace, switching, onSelect, onManage }) {
         </div>
       </div>
     </>
+  );
+}
+
+function shiftDate(date, days) {
+  const utc = new Date(date);
+  utc.setUTCDate(utc.getUTCDate() + days);
+  return utc.toISOString().split('T')[0];
+}
+
+function getDateAnchors(repoTree, project, today) {
+  if (repoTree?.activeScope.project !== project) return [];
+  const { base, projects } = repoTree.kb;
+  const projectDocs = projects.find(({ name }) => name === project)?.docs ?? [];
+  const baseCandidates = base.map((doc) => ({ ...doc, status: 'approved', layer: 'base', layerRank: 0 }));
+  const candidates = [
+    ...baseCandidates,
+    ...projectDocs.map((doc) => ({ ...doc, status: 'approved', layer: 'project', layerRank: 1 })),
+  ];
+  // The tree resolves common documents in their own scope.
+  const activeOn = (date) => {
+    const scoped = resolveMountedDocs(candidates, date).docs;
+    return projectDocs.length
+      ? [...resolveMountedDocs(baseCandidates, date).docs, ...scoped.filter((doc) => doc.project)]
+      : scoped;
+  };
+  const activeToday = new Set(activeOn(today).map((doc) => doc.id));
+  const starts = [...new Set(candidates.map((doc) => doc.valid_from))];
+  const ends = [...new Set(candidates.map((doc) => doc.valid_to).filter(Boolean))];
+  const oldDate = candidates.some((doc) => doc.valid_from < today && !activeToday.has(doc.id))
+    ? [...new Set([
+      ...starts.filter((date) => date <= today).map((date) => shiftDate(date, -1)),
+      ...ends.filter((date) => date < today),
+    ])].sort().reverse().find((date) => activeOn(date).some((doc) => !activeToday.has(doc.id)))
+    : null;
+  const nextDate = starts.some((date) => date > today)
+    ? [...new Set([...starts, ...ends.map((date) => shiftDate(date, 1))])]
+      .filter((date) => date > today).sort()
+      .find((date) => activeOn(date).some((doc) => doc.valid_from > today))
+    : null;
+
+  if (!oldDate && !nextDate) return [];
+  return [
+    ...(oldDate ? [{ label: '旧版', date: oldDate }] : []),
+    { label: '现行（今天）', date: today },
+    ...(nextDate ? [{ label: '待生效', date: nextDate }] : []),
+  ];
+}
+
+function DateScopeControl({ asOf, anchors, onChange }) {
+  const id = useId();
+  const trigger = useRef(null);
+  const menu = useRef(null);
+
+  return (
+    <div className="vb-date-control">
+      <label className="vb-scope-control">
+        <span className="vb-scope-label">日期</span>
+        <input
+          type="date"
+          className="vb-scope-date"
+          aria-label="业务生效日期"
+          value={asOf}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      </label>
+      {anchors.length ? (
+        <>
+          <button ref={trigger} type="button" className="vb-chip-btn vb-date-anchor-trigger" popoverTarget={id}
+            aria-label="时间轴锚点" title="时间轴锚点">
+            <History size={14} aria-hidden="true" />
+          </button>
+          <div ref={menu} id={id} popover="auto" className="vb-popover vb-date-popover" role="group" aria-label="时间轴锚点">
+            {anchors.map(({ date, label }) => (
+              <button key={date} type="button" className="vb-popover-option" aria-pressed={date === asOf} onClick={() => {
+                onChange(date);
+                menu.current.hidePopover();
+                trigger.current.focus();
+              }}>
+                <span>{label}</span>
+                <time className="vb-mono" dateTime={date}>{date}</time>
+              </button>
+            ))}
+          </div>
+        </>
+      ) : null}
+    </div>
   );
 }
 
@@ -168,6 +255,8 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
     project,
     asOf,
   });
+  const dateAnchors = useMemo(() => getDateAnchors(live.repoTree, project, workspace.asOf),
+    [live.repoTree, project, workspace.asOf]);
   const memberNoticeVisible = showMemberNotice && Boolean(live.repoTree);
 
   useEffect(() => {
@@ -370,16 +459,7 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
             setDialogPanel('member');
           }} />
 
-          <label className="vb-scope-control">
-            <span className="vb-scope-label">日期</span>
-            <input
-              type="date"
-              className="vb-scope-date"
-              aria-label="业务生效日期"
-              value={asOf}
-              onChange={(e) => onDateChange(e.target.value)}
-            />
-          </label>
+          <DateScopeControl asOf={asOf} anchors={dateAnchors} onChange={onDateChange} />
         </div>
 
         {/* Right Global Triggers */}
