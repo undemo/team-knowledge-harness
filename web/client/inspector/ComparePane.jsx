@@ -188,6 +188,8 @@ export default function ComparePane({
 
   const abortRef = useRef(null);
 
+  useEffect(() => () => abortRef.current?.abort(), []);
+
   // Load eligible version changes
   useEffect(() => {
     const ctrl = new AbortController();

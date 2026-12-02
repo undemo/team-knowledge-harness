@@ -14,6 +14,13 @@ const KIND_LABELS = {
   revert: { label: 'Git Revert · 原子回退', badge: 'vb-badge--danger', node: 'vb-commit-node--revert' },
 };
 
+const GROUP_STATUS_LABELS = {
+  eligible: '已达标',
+  accumulating: '累积中',
+  used: '已演化',
+  pending_verification: '待核实',
+};
+
 function downloadJson(filename, payload) {
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
   const url = URL.createObjectURL(blob);
@@ -727,8 +734,10 @@ export default function GitCiPane({
                           <span className={`vb-badge ${g.kind === 'PUSHBACK' ? 'vb-badge--guard' : 'vb-badge--evolve'}`}>
                             {g.kind}
                           </span>
-                          <span className={`vb-badge ${g.status === 'ready' ? 'vb-badge--fact' : ''}`}>
-                            {g.kind === 'PUSHBACK' ? '待核实分流' : `共振 ${g.memberCount}/${minUsers} (${g.status})`}
+                          <span className={`vb-badge ${g.status === 'eligible' ? 'vb-badge--fact' : ''}`}>
+                            {g.kind === 'PUSHBACK'
+                              ? GROUP_STATUS_LABELS[g.status]
+                              : `共振 ${g.memberCount}/${minUsers} (${GROUP_STATUS_LABELS[g.status]})`}
                           </span>
                         </div>
                       </div>

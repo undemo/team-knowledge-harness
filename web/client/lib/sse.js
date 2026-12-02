@@ -110,7 +110,7 @@ export function connectWorkspaceBus({ workspaceId, memberId, onStatusChange, onE
         },
         onEvent(frame) {
           if (frame.id && frame.id > lastSeq) lastSeq = frame.id;
-          if (frame.event === 'ping') return;
+          if (stopped || frame.event === 'ping') return;
           onEvent?.(frame);
         },
       });

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Building2, ChevronDown, FolderTree, GitBranch, GitCompareArrows, Layers3, Moon, MoonStar,
   PanelRightClose, PanelRightOpen, Sun, UserCog,
@@ -25,15 +25,20 @@ function useTheme() {
 }
 
 function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
+  const { id: memberId, name: memberName, role: memberRole } = workspace.member;
+  const { api } = actions;
   const [dialogPanel, setDialogPanel] = useState(null);
   const [dialogTrigger, setDialogTrigger] = useState(null);
 
-  const [{ project, asOf, contextVersion }, setScope] = useState({
+  const [{ project: selectedProject, asOf, contextVersion }, setScope] = useState({
     project: workspace.projects[0] ?? null,
     asOf: workspace.asOf,
     contextVersion: 0,
   });
+  const project = workspace.projects.includes(selectedProject) ? selectedProject : null;
 
+  const [previousMemberId, setPreviousMemberId] = useState(memberId);
+  const [showMemberNotice, setShowMemberNotice] = useState(false);
   const [newSessions, setNewSessions] = useState([]);
   const [activeSessionId, setActiveSessionId] = useState(workspace.sessions[0]?.id ?? null);
   const sessionCreationRef = useRef(null);
@@ -54,6 +59,23 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
 
   const workbenchRef = useRef(null);
 
+  if (memberId !== previousMemberId) {
+    setPreviousMemberId(memberId);
+    setNewSessions([]);
+    setActiveSessionId(workspace.sessions[0]?.id ?? null);
+    setSelectedFile(null);
+    setEditorRequest(null);
+    setSelectedChangeId(null);
+    setActiveRunId(null);
+    setCompareSeed(null);
+    setExternalPromptRequest(null);
+    setShowMemberNotice(true);
+  }
+
+  useLayoutEffect(() => () => {
+    sessionCreationRef.current = null;
+  }, [memberId]);
+
   const sessions = useMemo(
     () =>
       [...new Map([...workspace.sessions, ...newSessions].map((s) => [s.id, s])).values()].sort(
@@ -64,10 +86,17 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
 
   const live = useLiveWorkspace({
     workspace,
-    api: actions.api,
+    api,
     project,
     asOf,
   });
+  const memberNoticeVisible = showMemberNotice && Boolean(live.repoTree);
+
+  useEffect(() => {
+    if (!memberNoticeVisible) return undefined;
+    const timer = window.setTimeout(() => setShowMemberNotice(false), 2500);
+    return () => window.clearTimeout(timer);
+  }, [memberNoticeVisible]);
 
   const onProjectChange = useCallback((next, { keepContext = false } = {}) => {
     const normalized = next || null;
@@ -109,8 +138,7 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
 
   const createSession = useCallback(() => {
     if (sessionCreationRef.current) return sessionCreationRef.current;
-    sessionCreationRef.current = actions
-      .api('/sessions', { method: 'POST', body: {} })
+    const pending = api('/sessions', { method: 'POST', body: {} })
       .then((s) => {
         const enriched = { ...s, updated_at: new Date().toISOString() };
         setNewSessions((curr) => [enriched, ...curr]);
@@ -118,10 +146,11 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
         return enriched;
       })
       .finally(() => {
-        sessionCreationRef.current = null;
+        if (sessionCreationRef.current === pending) sessionCreationRef.current = null;
       });
-    return sessionCreationRef.current;
-  }, [actions]);
+    sessionCreationRef.current = pending;
+    return pending;
+  }, [api]);
 
   const handleSessionTurnRecorded = useCallback((sid, turn) => {
     setNewSessions((curr) => {
@@ -349,13 +378,20 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
         </div>
       </header>
 
+      {memberNoticeVisible ? (
+        <div className="vb-member-notice" role="status">
+          已切换至 {memberName} · {memberRole}，仓库已重挂载
+        </div>
+      ) : null}
+
       {/* Split-Screen Live Workbench */}
       <div className="vb-workbench" ref={workbenchRef}>
         <section
           className="vb-left-pane"
-          style={{ width: inspectorOpen ? `${splitRatio}%` : '100%' }}
+          style={{ flex: inspectorOpen ? `0 0 ${splitRatio}%` : '1 1 100%' }}
         >
           <ExecutionFeed
+            key={memberId}
             workspace={workspace}
             sessions={sessions}
             sessionId={activeSessionId}
@@ -367,7 +403,7 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
             contextVersion={contextVersion}
             onProjectChange={onProjectChange}
             onDateChange={onDateChange}
-            api={actions.api}
+            api={api}
             markFilesTouched={live.markFilesTouched}
             onSelectDoc={handleSelectDocFromStream}
             onOpenEditor={handleOpenEditor}
@@ -396,10 +432,7 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
               role="separator"
               aria-orientation="vertical"
             />
-            <aside
-              className="vb-right-pane"
-              style={{ width: `${100 - splitRatio}%` }}
-            >
+            <aside className="vb-right-pane">
               <div className="vb-inspector-tabs">
                 <div className="vb-tab-list" role="tablist">
                   <button
@@ -428,7 +461,10 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
                     <GitBranch size={13} />
                     <span>Git & CI</span>
                     {(readySignals > 0 || openGaps > 0) ? (
-                      <span className="vb-badge vb-badge--evolve" style={{ height: '16px', padding: '0 4px' }}>
+                      <span
+                        className={`vb-badge ${readySignals > 0 ? 'vb-badge--evolve' : 'vb-badge--guard'}`}
+                        style={{ height: '16px', padding: '0 4px' }}
+                      >
                         {readySignals > 0 ? `${readySignals}就绪` : `${openGaps}缺口`}
                       </span>
                     ) : null}
@@ -450,8 +486,9 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
               <div className="vb-inspector-body">
                 {inspectorTab === 'repo' ? (
                   <RepoTreePane
+                    key={memberId}
                     workspace={workspace}
-                    api={actions.api}
+                    api={api}
                     project={project}
                     asOf={asOf}
                     repoTree={live.repoTree}
@@ -480,8 +517,9 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
                   <Suspense fallback={<div style={{ padding: '16px' }}><Loading>加载面板…</Loading></div>}>
                     {inspectorTab === 'git' ? (
                       <GitCiPane
+                        key={memberId}
                         workspace={workspace}
-                        api={actions.api}
+                        api={api}
                         project={project}
                         asOf={asOf}
                         subView={gitSubView}
@@ -500,8 +538,9 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
                       />
                     ) : (
                       <ComparePane
+                        key={memberId}
                         workspace={workspace}
-                        api={actions.api}
+                        api={api}
                         project={project}
                         asOf={asOf}
                         seed={compareSeed}
@@ -518,6 +557,7 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
       </div>
 
       <WorkspaceDialog
+        key={memberId}
         panel={dialogPanel}
         workspace={workspace}
         workspaces={workspaces}
@@ -565,7 +605,7 @@ export default function App() {
 
   return (
     <Workbench
-      key={`${workspace.id}/${workspace.member.id}`}
+      key={workspace.id}
       workspace={workspace}
       workspaces={data.workspaces}
       actions={actions}

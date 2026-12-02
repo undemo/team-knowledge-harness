@@ -268,7 +268,7 @@ export default function RepoTreePane({
       });
       setNewProjName('');
       setShowNewProject(false);
-      onProjectCreated?.(created.name);
+      await onProjectCreated?.(created.name);
     } catch (err) {
       setSubmitNotice({ tone: 'error', text: err.message });
     }

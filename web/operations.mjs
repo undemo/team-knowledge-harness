@@ -79,7 +79,7 @@ export function evolution(ws, actor, project) {
     const change = changes.findLast((c) => accessibleChange(c, actor) && c.kind === 'strategy' && c.status === 'merged' && c.signalIds?.some((id) => ids.has(id)));
     const draft = drafts.findLast((d) => draftVisible(d, actor) && d.signalIds?.some((id) => ids.has(id)));
     return { ...group, changeId: change?.id, draftId: draft?.id,
-      status: change ? 'used' : ({ eligible: 'ready', accumulating: 'watching', pending_verification: 'draft' })[group.status] ?? group.status,
+      status: change ? 'used' : group.status,
       signals: group.signals.map((s) => ({
         id: s.signal_id, question: s.previousTrace?.original_input ?? s.previousTrace?.question,
         input: s.nextTrace?.original_input ?? s.nextTrace?.question ?? s.claimed_fact,

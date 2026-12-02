@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { request } from './api';
 
 const selectionKey = 'zhixu.workspace.v1';
@@ -65,16 +65,28 @@ export function useWorkspace() {
   const workspace = data?.workspace;
   const workspaceId = workspace?.id;
   const memberId = workspace?.member.id;
-  const api = useCallback((path, options) => (
-    request(`${workspacePath(workspaceId)}${path}`, withMember(memberId, options))
-  ), [workspaceId, memberId]);
+  const requestScope = useMemo(() => ({ controller: null }), [workspaceId, memberId]);
+  useLayoutEffect(() => {
+    const controller = new AbortController();
+    requestScope.controller = controller;
+    return () => controller.abort();
+  }, [requestScope]);
+  const api = useCallback(async (path, options = {}) => {
+    const memberSignal = requestScope.controller.signal;
+    const signal = options.signal ? AbortSignal.any([options.signal, memberSignal]) : memberSignal;
+    try {
+      return await request(`${workspacePath(workspaceId)}${path}`, withMember(memberId, { ...options, signal }));
+    } finally {
+      signal.throwIfAborted();
+    }
+  }, [workspaceId, memberId, requestScope]);
   const refresh = useCallback(async () => {
-    const next = await getWorkspace(workspaceId, memberId);
+    const next = await api('');
     setData((current) => current.workspace.id === workspaceId && current.workspace.member.id === memberId
       ? { ...current, workspace: next }
       : current);
     return next;
-  }, [workspaceId, memberId]);
+  }, [api, workspaceId, memberId]);
 
   useEffect(() => {
     let active = true;

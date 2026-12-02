@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { connectWorkspaceBus } from './sse';
 
 export function useLiveWorkspace({ workspace, api, project, asOf }) {
@@ -13,7 +13,19 @@ export function useLiveWorkspace({ workspace, api, project, asOf }) {
   const [gitOps, setGitOps] = useState([]);
   const [changeVersion, setChangeVersion] = useState(0);
 
+  const memberId = workspace.member.id;
+  const [previousMemberId, setPreviousMemberId] = useState(memberId);
   const pulseTimers = useRef(new Map());
+
+  if (memberId !== previousMemberId) {
+    setPreviousMemberId(memberId);
+    setRepoTree(null);
+    setTreeLoading(true);
+    setTreeError(null);
+    setLastMutation(null);
+    setPulses({});
+    setGitOps([]);
+  }
 
   const markFilesTouched = useCallback((op, files = [], ttlMs = 7000) => {
     if (!Array.isArray(files) || !files.length) return;
@@ -56,10 +68,10 @@ export function useLiveWorkspace({ workspace, api, project, asOf }) {
     }
   }, []);
 
-  useEffect(() => () => {
+  useLayoutEffect(() => () => {
     for (const timer of pulseTimers.current.values()) window.clearTimeout(timer);
     pulseTimers.current.clear();
-  }, []);
+  }, [memberId]);
 
   const refreshTree = useCallback(() => {
     setTreeSeq((n) => n + 1);
@@ -68,7 +80,6 @@ export function useLiveWorkspace({ workspace, api, project, asOf }) {
 
   // Load /repo-tree whenever scope or treeSeq changes
   useEffect(() => {
-    if (!workspace?.id) return;
     const controller = new AbortController();
     setTreeLoading(true);
     setTreeError(null);
@@ -81,20 +92,19 @@ export function useLiveWorkspace({ workspace, api, project, asOf }) {
         setHeadSha(tree.headSha);
       })
       .catch((err) => {
-        if (!controller.signal.aborted) setTreeError(err);
+        if (!controller.signal.aborted && err.name !== 'AbortError') setTreeError(err);
       })
       .finally(() => {
         if (!controller.signal.aborted) setTreeLoading(false);
       });
     return () => controller.abort();
-  }, [api, workspace?.id, workspace?.member?.id, project, asOf, treeSeq]);
+  }, [api, project, asOf, treeSeq]);
 
   // Subscribe to persistent workspace SSE bus
-  useEffect(() => {
-    if (!workspace?.id || !workspace?.member?.id) return;
+  useLayoutEffect(() => {
     return connectWorkspaceBus({
       workspaceId: workspace.id,
-      memberId: workspace.member.id,
+      memberId,
       onStatusChange: setSseStatus,
       onEvent({ event, data }) {
         if (event === 'workspace.snapshot') {
@@ -122,7 +132,7 @@ export function useLiveWorkspace({ workspace, api, project, asOf }) {
         }
       },
     });
-  }, [workspace?.id, workspace?.member?.id, markFilesTouched]);
+  }, [workspace.id, memberId, markFilesTouched]);
 
   return {
     sseStatus,

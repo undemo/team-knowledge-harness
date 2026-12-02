@@ -166,6 +166,22 @@ pre,
   flex-shrink: 0;
 }
 
+.vb-member-notice {
+  position: fixed;
+  top: 52px;
+  left: 50%;
+  z-index: 10;
+  transform: translateX(-50%);
+  max-width: calc(100% - 24px);
+  padding: 5px 10px;
+  border: 1px solid var(--sig-fact-border);
+  border-radius: 5px;
+  background: var(--bg-elevated);
+  color: var(--sig-fact);
+  font-size: 12px;
+  pointer-events: none;
+}
+
 .vb-brand {
   display: inline-flex;
   align-items: center;
@@ -361,6 +377,8 @@ pre,
 
 /* Split Workbench Body */
 .vb-workbench {
+  --vb-inspector-min: 320px;
+  --vb-resizer-width: 5px;
   flex: 1;
   min-height: 0;
   display: flex;
@@ -378,7 +396,7 @@ pre,
 }
 
 .vb-resizer {
-  width: 5px;
+  width: var(--vb-resizer-width);
   flex-shrink: 0;
   cursor: col-resize;
   background: transparent;
@@ -394,7 +412,8 @@ pre,
 }
 
 .vb-right-pane {
-  min-width: 320px;
+  flex: 1;
+  min-width: var(--vb-inspector-min);
   height: 100%;
   display: flex;
   flex-direction: column;
@@ -1052,8 +1071,9 @@ pre,
 
 .vb-tree-scroll {
   flex: 1;
-  min-height: 140px;
+  min-height: 0;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   padding: 6px 0;
   font-size: 12.5px;
 }
@@ -1084,6 +1104,7 @@ pre,
 }
 
 .vb-tree-count {
+  flex-shrink: 0;
   margin-left: auto;
   color: var(--ink-muted);
   font-size: 11px;
@@ -1313,6 +1334,7 @@ pre,
 }
 
 .vb-section-card {
+  flex-shrink: 0;
   border: 1px solid var(--border-hairline);
   border-radius: 6px;
   background: var(--bg-canvas);
@@ -1703,6 +1725,12 @@ pre,
   gap: 6px;
 }
 
+@media (width > 960px) {
+  .vb-left-pane:has(+ .vb-resizer) {
+    max-width: calc(100% - var(--vb-inspector-min) - var(--vb-resizer-width));
+  }
+}
+
 @media (max-width: 960px) {
   .vb-workbench {
     flex-direction: column;
@@ -1710,11 +1738,15 @@ pre,
   .vb-resizer {
     display: none;
   }
+  .vb-left-pane {
+    flex: 1 !important;
+  }
   .vb-left-pane,
   .vb-right-pane {
-    width: 100% !important;
+    width: 100%;
     min-width: 0;
-    height: 50%;
+    min-height: 0;
+    height: auto;
   }
   .vb-scenario-grid,
   .vb-compare-split {

@@ -245,7 +245,7 @@ function summarizeSpan(span) {
     case 'citation_ground':
       return `state=${r.state} · ${(r.verifiedCitations ?? []).length} verified citations`;
     case 'ledger_write':
-      return `${r.traceRecorded ? 'traces.jsonl✓' : ''}${r.gapRecorded ? ' · gaps.json✓' : ''}`;
+      return r.traceId ? `traces.jsonl✓${r.gapTracked ? ' · gaps.json✓' : ''}` : '';
     case 'signal_classify':
       return r.feedback?.type ? `${r.feedback.type} · ${r.feedback.label ?? ''}` : 'NEUTRAL';
     default:
@@ -398,7 +398,8 @@ function SpanDetail({ span, rawMode, onSelectDoc }) {
 export default function TraceTree({ liveTrace, storedTrace, compact = false, onSelectDoc }) {
   const isRunning = liveTrace?.status === 'running';
   const spans = liveTrace?.spans?.length ? liveTrace.spans : buildSpansFromStoredTrace(storedTrace);
-  const [rawMode, setRawMode] = useState(false);
+  const [rawOpen, setRawOpen] = useState(null);
+  const rawMode = rawOpen !== null;
   const [manualOpen, setManualOpen] = useState({});
   const [recentAutoOpen, setRecentAutoOpen] = useState({});
   const [nowTick, setNowTick] = useState(() => Date.now());
@@ -440,6 +441,19 @@ export default function TraceTree({ liveTrace, storedTrace, compact = false, onS
     ? (liveTrace.finishedAt ?? nowTick) - liveTrace.startedAt
     : null;
 
+  function isStandardOpen(span) {
+    return manualOpen[span.spanId] ?? (span.status === 'running' || Boolean(recentAutoOpen[span.spanId]));
+  }
+
+  function toggleRawMode() {
+    if (rawMode) {
+      setRawOpen(null);
+      return;
+    }
+    const openAll = !spans.some(isStandardOpen);
+    setRawOpen(Object.fromEntries(spans.map((span) => [span.spanId, openAll || isStandardOpen(span)])));
+  }
+
   return (
     <div className={`vb-trace ${isRunning ? 'vb-trace--running' : ''}`}>
       <div className="vb-trace-header">
@@ -465,7 +479,7 @@ export default function TraceTree({ liveTrace, storedTrace, compact = false, onS
               type="button"
               className="vb-chip-btn"
               style={{ height: '21px', padding: '0 6px', fontSize: '10.5px' }}
-              onClick={() => setRawMode((v) => !v)}
+              onClick={toggleRawMode}
             >
               {rawMode ? '标准视图' : '原始载荷'}
             </button>
@@ -476,8 +490,8 @@ export default function TraceTree({ liveTrace, storedTrace, compact = false, onS
       <div className="vb-trace-rows">
         {spans.map((span, idx) => {
           const isLast = idx === spans.length - 1;
-          const autoExpanded = span.status === 'running' || Boolean(recentAutoOpen[span.spanId]);
-          const isOpen = manualOpen[span.spanId] !== undefined ? manualOpen[span.spanId] : autoExpanded;
+          const isOpen = rawOpen?.[span.spanId] ?? isStandardOpen(span);
+          const setOpen = rawMode ? setRawOpen : setManualOpen;
 
           return (
             <div
@@ -487,7 +501,8 @@ export default function TraceTree({ liveTrace, storedTrace, compact = false, onS
               <button
                 type="button"
                 className="vb-span-summary"
-                onClick={() => setManualOpen((curr) => ({ ...curr, [span.spanId]: !isOpen }))}
+                aria-expanded={isOpen}
+                onClick={() => setOpen((curr) => ({ ...curr, [span.spanId]: !isOpen }))}
               >
                 <span className="vb-span-branch">{isLast ? '└─' : '├─'}</span>
                 {span.status === 'running' ? (
