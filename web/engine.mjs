@@ -124,6 +124,13 @@ export function readEvidence(store, { trace, docId, allowedProjects = [], allowe
     : null;
 }
 
+export function summarizeSources(ids, documents) {
+  return ids.flatMap((id) => {
+    const doc = documents.find((item) => item.id === id);
+    return doc ? [{ id, title: doc.title, owner: doc.owner, valid_from: doc.valid_from }] : [];
+  });
+}
+
 export function createKnowledgeChange(store, {
   id = randomUUID(), project = null, role = 'team', title, body, owner, validFrom = today(), validTo = null,
   supersedes = [], ruleKey = null, source = null, formal = false, base = 'main',
@@ -140,8 +147,9 @@ export function createKnowledgeChange(store, {
 
   const scope = { project, role };
   const targets = Array.isArray(supersedes) ? supersedes : [supersedes];
-  const originals = targets.length ? listDocuments(store, { project, role, ref: base }) : [];
-  if (targets.some((target) => !originals.some((doc) => doc.id === target && sameScope(doc, scope)))) {
+  const originals = targets.length ? listDocuments(store, { project, role, ref: base }).filter((doc) => sameScope(doc, scope)) : [];
+  const supersedesDocs = summarizeSources(targets, originals);
+  if (supersedesDocs.length !== targets.length) {
     throw requestError('只能替代同项目、同可见角色的已发布资料');
   }
   const heading = `# ${title.trim()}`;
@@ -165,6 +173,7 @@ export function createKnowledgeChange(store, {
   return {
     id, ...pr, kind: formal ? 'knowledge' : 'draft', scope, ...scope, status: formal ? 'pending' : 'draft',
     document: publicDoc(document, pr.proposalSha),
+    ...(!formal && { supersedesDocs }),
   };
 }
 
@@ -191,6 +200,7 @@ export async function publishKnowledgeChange(store, { branch, base = 'main', asO
 }
 
 export function recoverKnowledgeChange(store, { branch, baseSha, proposalSha, report }) {
+  if (!report.pass) return null;
   const mergeCommit = store.findMerge(proposalSha);
   if (!mergeCommit) return null;
   const ledger = recordKnowledgeRelease(store, { report, mergeCommit });

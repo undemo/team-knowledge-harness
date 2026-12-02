@@ -1,7 +1,7 @@
 import { displayMember, permits, requireMaintainer, requireScope } from './access.mjs';
 import {
   createKnowledgeChange, listDocuments, markSignalsProcessed, publishKnowledgeChange, readChange,
-  readEvolution, recoverEvolutionStage, recoverKnowledgeChange, revertChange, runEvolution,
+  readEvolution, recoverEvolutionStage, recoverKnowledgeChange, revertChange, runEvolution, summarizeSources,
 } from './engine.mjs';
 import { workspaceBus } from './events.mjs';
 import { buildRepoMutationPayload } from './repo-view.mjs';
@@ -42,14 +42,26 @@ function draftVisible(draft, actor) {
   return permits(actor, draft.scope) && (actor.includeTeam || draft.userId === actor.userId);
 }
 
+function draftAuthor(draft) {
+  return (draft.users ?? [draft.userId]).filter(Boolean).map((id) => displayMember(id).name).join('、') || '睡眠进化';
+}
+
 export function documents(ws, actor, project, asOf) {
   const docs = listDocuments(ws.store, { allowedProjects: actor.allowedProjects, allowedRoles: actor.allowedRoles, project, asOf });
   const publications = new Map(ws.log.all('change').filter((c) => c.kind === 'knowledge' && c.mergeSha && c.document)
     .map((c) => [c.document.id, c]));
   const drafts = ws.log.all('draft').filter((d) => d.status === 'draft' && draftVisible(d, actor) && (!project || d.scope.project === project))
-    .map(({ id, title, document, status, signalIds, created_at }) => ({
-      id, title, document, status, signalIds, created_at, canPublish: actor.includeTeam,
-    }));
+    .map((draft) => {
+      const { id, title, document, status, signalIds, created_at } = draft;
+      const supersedesDocs = summarizeSources(document.supersedes, docs);
+      const supersedes = supersedesDocs.map((doc) => doc.id);
+      return {
+        id, title, document: { ...document, supersedes }, status, signalIds, created_at, canPublish: actor.includeTeam,
+        createdBy: draft.createdBy ?? draftAuthor(draft),
+        kind: draft.kind === 'draft' ? (signalIds?.length ? 'pushback' : 'revision') : draft.kind,
+        note: draft.note ?? '', conflictDocIds: (draft.conflictDocIds ?? []).filter((id) => supersedes.includes(id)), supersedesDocs,
+      };
+    });
   return { documents: docs.map((d) => {
     const publication = publications.get(d.id);
     return { ...d, sha: d.revision, changeId: publication?.id, merged_at: d.merged_at ?? publication?.created_at };
@@ -77,7 +89,7 @@ export function evolution(ws, actor, project) {
   const groups = view.groups.map((group) => {
     const ids = new Set(group.signals.map((s) => s.signal_id));
     const change = changes.findLast((c) => accessibleChange(c, actor) && c.kind === 'strategy' && c.status === 'merged' && c.signalIds?.some((id) => ids.has(id)));
-    const draft = drafts.findLast((d) => draftVisible(d, actor) && d.signalIds?.some((id) => ids.has(id)));
+    const draft = drafts.findLast((d) => d.status === 'draft' && draftVisible(d, actor) && d.signalIds?.some((id) => ids.has(id)));
     return { ...group, changeId: change?.id, draftId: draft?.id,
       status: change ? 'used' : group.status,
       signals: group.signals.map((s) => ({
@@ -94,7 +106,7 @@ export function evolution(ws, actor, project) {
 
 export { jobVisible };
 
-function saveArtifact(ws, job, stage, artifact) {
+function saveArtifact(ws, job, stage, artifact, draft = null) {
   const bus = workspaceBus(ws);
   const changeKey = artifact.mergeSha ?? artifact.proposalSha ?? artifact.id;
   const eventKey = [stage, artifact.scope?.project, artifact.scope?.role, artifact.status, changeKey].join('/');
@@ -111,11 +123,13 @@ function saveArtifact(ws, job, stage, artifact) {
     if (artifact.kind === 'draft') {
       event.draftId = artifact.id;
       const existing = ws.log.get('draft', artifact.id);
-      if (!existing) ws.log.put('draft', { ...artifact, title, created_at: now() });
+      if (!existing) ws.log.put('draft', { ...artifact, kind: 'pushback', createdBy: draftAuthor(artifact),
+        note: '', conflictDocIds: [], supersedesDocs: [], title, created_at: now() });
     } else if (artifact.status !== 'noop') {
       const id = `${artifact.kind}-${changeKey}`;
       event.changeId = id;
       createdChange = ws.log.put('change', { ...artifact, id, title, jobId: job.id, created_at: now() });
+      if (draft && artifact.status === 'merged' && artifact.mergeSha) closeDraft(ws, draft, 'published', id);
     }
     job.events.push(event);
     job.updated_at = now();
@@ -147,26 +161,66 @@ function saveArtifact(ws, job, stage, artifact) {
   }
 }
 
+function reviewableDraft(ws, actor, id) {
+  if (!actor.includeTeam) fail(403, '需要负责人或维护者裁决草案。');
+  const draft = ws.log.get('draft', field(id, '草案编号'));
+  if (!draft || !draftVisible(draft, actor)) fail(404, '找不到可裁决的草案。');
+  if (draft.status !== 'draft') fail(409, '这份草案已经处理。');
+  if (draft.activeJobId && ['queued', 'running'].includes(ws.log.get('job', draft.activeJobId)?.status)) {
+    fail(409, '这份草案已经在校验中。');
+  }
+  return draft;
+}
+
+function closeDraft(ws, draft, status, changeId) {
+  if (ws.store.listBranches('pr/kb-draft-').includes(draft.branch)) ws.store.deleteBranch(draft.branch, true);
+  ws.log.put('draft', { ...draft, status, activeJobId: null, changeId });
+}
+
+export function rejectDraft(ws, actor, id) {
+  const draft = reviewableDraft(ws, actor, id);
+  closeDraft(ws, draft, 'rejected');
+  const head = ws.store.head();
+  workspaceBus(ws).emit('repo.mutated', buildRepoMutationPayload(ws, { beforeSha: head, afterSha: head, reason: 'draft_rejected' }));
+  return { draftId: id, status: 'rejected' };
+}
+
+function pendingJobDraft(ws, job) {
+  const draft = job.draftId && ws.log.get('draft', job.draftId);
+  return draft?.status === 'draft' && draft.activeJobId === job.id ? draft : null;
+}
+
+function draftMetadata(body, actor) {
+  const kind = body.kind ?? 'revision';
+  if (!['conflict', 'revision', 'pushback'].includes(kind)) fail(400, '请选择有效的草案类型。');
+  const conflictDocIds = kind === 'conflict' ? body.conflictDocIds : [];
+  if (kind === 'conflict' && (!Array.isArray(conflictDocIds) || new Set(conflictDocIds).size < 2 ||
+      !Array.isArray(body.supersedes) || !conflictDocIds.every((id) => body.supersedes.includes(id)))) {
+    fail(400, '冲突双方都须列入被替代的原文档。');
+  }
+  return { kind, createdBy: actor.member.name, note: body.note ? field(body.note, '提交附言', 4000) : '',
+    conflictDocIds: [...new Set(conflictDocIds)] };
+}
+
 function prepareKnowledge(ws, actor, body) {
   const project = body.project || null;
   const role = body.role || actor.role;
   requireScope(actor, project, role);
-  const draft = body.draftId ? ws.log.get('draft', field(body.draftId, '草案编号')) : null;
-  if (body.draftId && (!draft || !draftVisible(draft, actor) || !actor.includeTeam ||
-      draft.status !== 'draft' || draft.scope.project !== project || draft.scope.role !== role)) {
-    fail(409, '该草案无法在当前范围内发布。');
+  const draft = body.draftId ? reviewableDraft(ws, actor, body.draftId) : null;
+  if (draft && (body.asDraft === true || draft.scope.project !== project || draft.scope.role !== role)) {
+    fail(409, '请在原草案的范围内发布。');
   }
-  if (draft?.activeJobId && ['queued', 'running'].includes(ws.log.get('job', draft.activeJobId)?.status)) {
-    fail(409, '这份草案已经在校验中。');
-  }
+  const formal = actor.includeTeam && body.asDraft !== true;
+  const metadata = formal ? null : draftMetadata(body, actor);
+  const conflict = draft?.kind === 'conflict';
   const source = draft ? field(body.source, '已核实的资料来源', 4000) : body.source;
   const pr = createKnowledgeChange(ws.store, {
     project, role, title: field(body.title, '标题'), body: field(body.body, '资料正文', 180000),
     owner: field(body.owner ?? actor.member.name, '负责人'), validFrom: dateField(body.valid_from ?? today()),
-    validTo: body.valid_to ? dateField(body.valid_to) : null, ruleKey: body.rule_key || null,
-    supersedes: body.supersedes ?? [], source, formal: actor.includeTeam,
+    validTo: body.valid_to ? dateField(body.valid_to) : null, ruleKey: conflict ? draft.document.rule_key : body.rule_key || null,
+    supersedes: conflict ? draft.document.supersedes : body.supersedes ?? [], source, formal,
   });
-  return { pr, draft };
+  return { pr, draft, metadata };
 }
 
 // Every Git checkout and model call for a workspace shares one queue. Jobs publish
@@ -181,7 +235,10 @@ export function jobRunner(catalog, complete) {
     try {
       if (ws.store.currentBranch() !== 'main') ws.store.checkout('main');
       if (job.kind === 'knowledge') {
-        if (!job.events.some((e) => e.stage === 'knowledge')) {
+        const draft = pendingJobDraft(ws, job);
+        const saved = job.events.find((e) => e.stage === 'knowledge');
+        if (!saved) {
+          if (job.draftId && !draft) fail(409, '这份草案已由其他裁决处理。');
           const branch = job.pr.branch;
           let artifact = job.reviewed && recoverKnowledgeChange(ws.store, job.reviewed);
           if (!artifact) {
@@ -189,13 +246,10 @@ export function jobRunner(catalog, complete) {
               onProgress: forwardProgress,
               onReviewed(result) { job.reviewed = result; ws.log.put('job', job); } });
           }
-          if (job.draftId) artifact.signalIds = ws.log.get('draft', job.draftId)?.signalIds ?? [];
-          saveArtifact(ws, job, 'knowledge', artifact);
-        }
-        const event = job.events.find((e) => e.stage === 'knowledge');
-        if (job.draftId && event.status === 'merged') {
-          const draft = ws.log.get('draft', job.draftId);
-          ws.log.put('draft', { ...draft, status: 'published', changeId: event.changeId });
+          if (draft) artifact.signalIds = draft.signalIds ?? [];
+          saveArtifact(ws, job, 'knowledge', artifact, draft);
+        } else if (draft && saved.status === 'merged') {
+          closeDraft(ws, draft, 'published', saved.changeId);
         }
       } else {
         for (const prepared of Object.values(job.prepared ?? {})) {
@@ -206,14 +260,13 @@ export function jobRunner(catalog, complete) {
         if (processed.length) markSignalsProcessed(ws.store, processed);
         const proposals = ws.log.all('job').filter((j) => j.kind === 'knowledge' &&
           (!job.scope || (j.scope.project === job.scope.project && j.scope.role === job.scope.role)) &&
-          (j.draftId ? ws.log.get('draft', j.draftId)?.activeJobId === j.id : true) &&
+          (!j.draftId || pendingJobDraft(ws, j)) &&
           (j.status === 'failed' || j.events.some((e) => e.stage === 'knowledge' && e.status === 'blocked')));
         const save = ({ stage, artifact }) => {
           const origin = stage === 'knowledge' ? proposals.find((j) => j.pr.branch === artifact.branch) : null;
-          const draft = origin?.draftId && ws.log.get('draft', origin.draftId);
+          const draft = origin && pendingJobDraft(ws, origin);
           if (draft) artifact.signalIds = draft.signalIds ?? [];
-          saveArtifact(ws, job, stage, artifact);
-          if (draft && artifact.mergeSha) ws.log.put('draft', { ...draft, status: 'published', changeId: `knowledge-${artifact.mergeSha}` });
+          saveArtifact(ws, job, stage, artifact, draft);
         };
         for (const review of Object.values(job.reviews ?? {})) {
           const recovered = recoverKnowledgeChange(ws.store, review);
@@ -264,10 +317,10 @@ export function jobRunner(catalog, complete) {
     const job = { id: uid(), userId: actor.userId, kind, events: [], status: 'queued', asOf: dateField(body.asOf ?? today()), created_at: now() };
     job.updated_at = job.created_at;
     if (kind === 'knowledge') {
-      const { pr, draft } = prepareKnowledge(ws, actor, body);
-      if (!actor.includeTeam) {
+      const { pr, draft, metadata } = prepareKnowledge(ws, actor, body);
+      if (metadata) {
         const result = ws.log.transaction(() => {
-          ws.log.put('draft', { ...pr, title: pr.document.title, created_at: now(), userId: actor.userId });
+          ws.log.put('draft', { ...pr, ...metadata, title: pr.document.title, created_at: now(), userId: actor.userId });
           return ws.log.remember(actor.userId, kind, key, { draftId: pr.id, status: 'draft' });
         });
         workspaceBus(ws).emit('repo.mutated', buildRepoMutationPayload(ws, {
@@ -299,7 +352,7 @@ export function jobRunner(catalog, complete) {
     const job = ws.log.get('job', id);
     if (!job || job.userId !== actor.userId || !jobVisible(job, actor)) fail(404, '找不到这次运行。');
     if (job.status === 'failed') {
-      if (job.draftId && ws.log.get('draft', job.draftId)?.activeJobId !== job.id) fail(409, '此草案已有新的发布作业。');
+      if (job.draftId && !pendingJobDraft(ws, job)) fail(409, '这份草案已由其他裁决处理。');
       job.status = 'queued';
       delete job.error;
       ws.log.put('job', job);

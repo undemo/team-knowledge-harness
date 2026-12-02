@@ -6,7 +6,7 @@ import { actorFor, describe, permits, requireMaintainer, requireScope } from './
 import { evidence, executeTurnStream, newSession, prepareTurn, resumeFeedback, retryFeedback, sendTurn, sessionTurns } from './conversations.mjs';
 import { compareVersions } from './engine.mjs';
 import { openSseStream, parseLastEventId, sanitizeEventForActor, workspaceBus } from './events.mjs';
-import { addCase, documents, evolution, getChange, jobDetails, jobRunner, jobVisible, listChanges, revert } from './operations.mjs';
+import { addCase, documents, evolution, getChange, jobDetails, jobRunner, jobVisible, listChanges, rejectDraft, revert } from './operations.mjs';
 import { buildRepoTree, readRepoFile } from './repo-view.mjs';
 import { dateField, fail, field, hash, nameField, now, secret, today, uid, workspaceCatalog } from './workspaces.mjs';
 
@@ -272,6 +272,7 @@ export async function createWebServer({
       if (method === 'GET' && resource === 'traces' && action === 'evidence') return evidence(ws, actor, item, last);
       if (method === 'GET' && resource === 'documents') return documents(ws, actor, project, dateField(url.searchParams.get('asOf') ?? today()));
       if (method === 'POST' && resource === 'knowledge-changes') return jobs.start(ws, actor, 'knowledge', body);
+      if (method === 'POST' && resource === 'drafts' && action === 'reject' && !last) return rejectDraft(ws, actor, item);
       if (method === 'POST' && resource === 'cases') return addCase(ws, actor, field(body.turnId, '问答编号'));
       if (method === 'GET' && resource === 'evolution') return evolution(ws, actor, project);
       if (resource === 'changes') {
