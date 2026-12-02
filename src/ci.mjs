@@ -313,7 +313,9 @@ export async function reviewKnowledgePR(store, {
   base = 'main',
   asOf = new Date().toISOString().slice(0, 10),
   complete = completeWithPi,
+  onProgress = null,
 }) {
+  const emit = typeof onProgress === 'function' ? onProgress : null;
   const orig = store.currentBranch();
   const diffText = store.diff(base, branch);
   const changes = store.changedFiles(base, branch);
@@ -335,12 +337,28 @@ export async function reviewKnowledgePR(store, {
 
   try {
     // 1. Read base docs for deleted/modified kb files, then lint PR branch (0 LLM tokens)
+    const tLint = performance.now();
+    if (emit) emit({ type: 'tool.start', spanId: 'sp_kb_lint', tool: 'ci_static_lint', args: { branch, base, changedCount: changes.length } });
     store.checkout(base);
     const baseDocs = readBaseDocs(store, changes);
 
     store.checkout(branch);
     const lint = lintCheckedOut(store, changes, baseDocs, asOf);
     const conflicts = [...lint.conflicts];
+    if (emit) {
+      emit({
+        type: 'tool.end',
+        spanId: 'sp_kb_lint',
+        tool: 'ci_static_lint',
+        durationMs: Math.round(performance.now() - tLint),
+        result: {
+          pass: lint.errors.length === 0 && conflicts.length === 0,
+          changedDocs: lint.changed_docs,
+          errorCount: lint.errors.length,
+          conflictCount: conflicts.length,
+        },
+      });
+    }
 
     const finish = (pass) => ({
       pass,
@@ -424,6 +442,17 @@ export async function reviewKnowledgePR(store, {
 
       const { aliases } = store.readScopedHarness(scope);
       const pool = prefilterCandidates(items, delta, baseById, aliases, poolLimit);
+      const rankSpan = `sp_rank_${sk}`;
+      const tRank = performance.now();
+      if (emit) {
+        emit({
+          type: 'tool.start',
+          spanId: rankSpan,
+          tool: 'ci_impact_rank',
+          scope,
+          args: { scope, evalDate, poolCount: pool.length, added: delta.added.map((d) => d.id), modified: delta.modified.map((d) => d.id) },
+        });
+      }
       const { ranked, tokens: rankTokens } = await rankImpact({
         scope: { ...scope, as_of: evalDate }, delta, baseById, candidates: pool, complete,
       });
@@ -434,6 +463,16 @@ export async function reviewKnowledgePR(store, {
       const likelyChanged = ranked.filter((r) => r.likely_changed);
       const selectedIds = new Set(likelyChanged.slice(0, budget).map((r) => r.id));
       for (const r of likelyChanged.slice(budget)) overflowLikelyChangedIds.push(r.id);
+      if (emit) {
+        emit({
+          type: 'tool.end',
+          spanId: rankSpan,
+          tool: 'ci_impact_rank',
+          scope,
+          durationMs: Math.round(performance.now() - tRank),
+          result: { scope, likelyChangedCount: likelyChanged.length, selectedCount: selectedIds.size, tokens: rankTokens },
+        });
+      }
       const rankById = new Map(ranked.map((r) => [r.id, r]));
 
       for (const item of items) {
@@ -442,12 +481,30 @@ export async function reviewKnowledgePR(store, {
           continue;
         }
 
+        const tItem = performance.now();
         const next = await ask(store, {
           question: item.question, project: item.project, role: item.role, asOf: evalDate, record: false, complete,
         });
         tokens += next.tokens;
         calls += next.calls;
         reviewedCount += 1;
+        if (emit) {
+          emit({
+            type: 'ci.case_result',
+            kind: 'knowledge_recheck',
+            caseId: item.id,
+            gapId: item.gap_id ?? null,
+            userId: item.user_id ?? null,
+            project: item.project,
+            role: item.role,
+            question: item.question,
+            oldState: item.state,
+            newState: next.state,
+            citations: next.citations,
+            tokens: next.tokens,
+            durationMs: Math.round(performance.now() - tItem),
+          });
+        }
 
         if (item.state !== 'CONFLICT' && next.state === 'CONFLICT') {
           const owners = [...new Set(next.citations.map((id) => prById.get(id)?.owner).filter(Boolean))];
@@ -703,7 +760,9 @@ export async function reviewHarnessPR(store, {
   requireImprovement = true,
   minUsers = 2,
   complete = completeWithPi,
+  onProgress = null,
 }) {
+  const emit = typeof onProgress === 'function' ? onProgress : null;
   const orig = store.currentBranch();
   const changed = store.changedFiles(base, branch);
   const diffText = store.diff(base, branch);
@@ -711,6 +770,8 @@ export async function reviewHarnessPR(store, {
   const traceById = new Map(loadTraces(store.root).map((t) => [t.trace_id, t]));
 
   try {
+    const tLint = performance.now();
+    if (emit) emit({ type: 'tool.start', spanId: 'sp_hr_lint', tool: 'ci_harness_lint', args: { branch, base, changedFiles: changed.map((f) => f.path) } });
     store.checkout(base);
     const restrictedById = scanRestrictedDocs(store);
     const baseHarness = Object.fromEntries(Object.keys(HARNESS_FILES).map((name) => [name, store.readHarness(name)]));
@@ -723,6 +784,15 @@ export async function reviewHarnessPR(store, {
     const allCases = harness['ci-suite']?.cases ?? [];
     const staleSkipped = allCases.filter((c) => c.stale === true && !isSecurityProbe(c));
     const cases = allCases.filter((c) => c.stale !== true || isSecurityProbe(c));
+    if (emit) {
+      emit({
+        type: 'tool.end',
+        spanId: 'sp_hr_lint',
+        tool: 'ci_harness_lint',
+        durationMs: Math.round(performance.now() - tLint),
+        result: { pass: errors.length === 0 && cases.length > 0, errorCount: errors.length, activeCases: cases.length, staleSkipped: staleSkipped.length },
+      });
+    }
 
     if (errors.length || !cases.length) {
       const reasons = [];
@@ -744,14 +814,37 @@ export async function reviewHarnessPR(store, {
       };
     }
 
+    const tPr = performance.now();
+    if (emit) emit({ type: 'tool.start', spanId: 'sp_eval_pr', tool: 'ci_eval_pr', args: { branch, caseCount: cases.length } });
     const prEval = await evaluateHarnessSuite(store, cases, asOf, restrictedById, complete);
+    if (emit) {
+      emit({
+        type: 'tool.end',
+        spanId: 'sp_eval_pr',
+        tool: 'ci_eval_pr',
+        durationMs: Math.round(performance.now() - tPr),
+        result: { branch, passed: prEval.results.filter((r) => r.passed).length, total: cases.length, tokens: prEval.askTokens + prEval.judgeTokens },
+      });
+    }
+
+    const tBase = performance.now();
+    if (emit) emit({ type: 'tool.start', spanId: 'sp_eval_base', tool: 'ci_eval_base', args: { branch: base, caseCount: cases.length } });
     store.checkout(base);
     const baseEval = await evaluateHarnessSuite(store, cases, asOf, restrictedById, complete);
+    if (emit) {
+      emit({
+        type: 'tool.end',
+        spanId: 'sp_eval_base',
+        tool: 'ci_eval_base',
+        durationMs: Math.round(performance.now() - tBase),
+        result: { branch: base, passed: baseEval.results.filter((r) => r.passed).length, total: cases.length, tokens: baseEval.askTokens + baseEval.judgeTokens },
+      });
+    }
 
     const baseById = new Map(baseEval.results.map((r) => [r.id, r]));
     const compared = prEval.results.map((pr) => {
       const b = baseById.get(pr.id);
-      return {
+      const row = {
         id: pr.id,
         origin: pr.origin,
         project: pr.project,
@@ -768,6 +861,25 @@ export async function reviewHarnessPR(store, {
         pr_citations: pr.citations,
         reason: pr.reason,
       };
+      if (emit) {
+        emit({
+          type: 'ci.case_result',
+          kind: 'harness_case',
+          caseId: row.id,
+          origin: row.origin,
+          project: row.project,
+          role: row.role,
+          question: row.question,
+          basePassed: row.base_passed,
+          prPassed: row.pr_passed,
+          baseState: row.base_state,
+          prState: row.pr_state,
+          leaked: row.leaked,
+          securityChecked: row.security_checked,
+          tokens: pr.tokens,
+        });
+      }
+      return row;
     });
 
     const regressions = compared.filter((c) => c.base_passed && !c.pr_passed);

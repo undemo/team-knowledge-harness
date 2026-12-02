@@ -89,13 +89,13 @@ export function listDocuments(store, {
 
 export async function askTurn(store, {
   question, project = null, role = 'team', asOf = today(), userId, sessionId,
-  previousTrace = null, allowedProjects = null, traceId, complete,
+  previousTrace = null, allowedProjects = null, traceId, complete, onEvent = null,
 }) {
   if (typeof question !== 'string' || !question.trim()) throw requestError('请输入问题');
   checkDate(asOf);
   if (project && !canRead({ project, role }, { allowedProjects })) throw requestError('项目不可访问', 403);
   return ask(store, {
-    question, project, role, asOf, userId, sessionId, previousTrace, allowedProjects, traceId, complete,
+    question, project, role, asOf, userId, sessionId, previousTrace, allowedProjects, traceId, complete, onEvent,
   });
 }
 
@@ -179,7 +179,7 @@ function knowledgeArtifact(store, result, documents = null) {
   };
 }
 
-export async function publishKnowledgeChange(store, { branch, base = 'main', asOf = today(), complete, onReviewed }) {
+export async function publishKnowledgeChange(store, { branch, base = 'main', asOf = today(), complete, onReviewed, onProgress = null }) {
   checkDate(asOf);
   if (!store.listBranches('pr/kb-').includes(branch)) throw requestError('知识提案不存在', 404);
   const { documents } = inspectKnowledgeBranch(store, { branch, base });
@@ -187,7 +187,7 @@ export async function publishKnowledgeChange(store, { branch, base = 'main', asO
     throw requestError('请先核实草案并提交正式资料', 409);
   }
 
-  return knowledgeArtifact(store, await digestKnowledgePR(store, { branch, base, asOf, complete, refresh: true, onReviewed }));
+  return knowledgeArtifact(store, await digestKnowledgePR(store, { branch, base, asOf, complete, refresh: true, onReviewed, onProgress }));
 }
 
 export function recoverKnowledgeChange(store, { branch, baseSha, proposalSha, report }) {
@@ -241,11 +241,11 @@ export function recoverEvolutionStage(store, { stage, artifact }) {
 }
 
 export async function runEvolution(store, {
-  id, scope = null, knowledgeBranches = [], asOf = today(), complete, onEvent = () => {}, onReviewed, onPrepared = () => {},
+  id, scope = null, knowledgeBranches = [], asOf = today(), complete, onEvent = () => {}, onReviewed, onPrepared = () => {}, onProgress = null,
 }) {
   checkDate(asOf);
   const results = await runSleepCycle(store, {
-    id, scope, knowledgeBranches, asOf, complete, formalOnly: true, onReviewed,
+    id, scope, knowledgeBranches, asOf, complete, formalOnly: true, onReviewed, onProgress,
     onPrepared(event) {
       const artifact = event.stage === 'verifier' ? verifierArtifact(event, scope, 'prepared') : strategyArtifact(event.entry);
       return onPrepared({ stage: event.stage, artifact });
@@ -616,7 +616,7 @@ const DIRECT_SYSTEM = '你是一名通用助手。请清楚、直接地回答用
 
 export async function compareVersions(store, {
   baseSha, proposalSha, mode = 'versions', question, project = null, role = 'team', asOf = today(),
-  userId, allowedProjects = null, allowedRoles = ['team'], complete = completeWithPi,
+  userId, allowedProjects = null, allowedRoles = ['team'], complete = completeWithPi, onSideEvent = null,
 }) {
   if (typeof question !== 'string' || !question.trim()) throw requestError('请输入比较问题');
   checkDate(asOf);
@@ -624,13 +624,15 @@ export async function compareVersions(store, {
   const access = { allowedProjects, allowedRoles };
   if (!canRead(scope, access)) throw requestError('当前身份无法访问该比较范围', 403);
 
+  const emitSide = typeof onSideEvent === 'function' ? onSideEvent : null;
   const direct = ['direct', 'generic'].includes(mode);
   if (!direct && !['versions', 'version', 'sha'].includes(mode)) throw requestError('比较方式无效');
   const rightSha = requireSha(store, proposalSha ?? store.revParse('main'));
   const leftSha = direct ? null : requireSha(store, baseSha);
-  const readVersion = (sha) => store.withRevision(sha, async (revision) => {
+  const readVersion = (sha, sideName) => store.withRevision(sha, async (revision) => {
     const trace = await ask(revision, {
       question, project, role, asOf, userId, allowedProjects, record: false, complete,
+      onEvent: emitSide ? (ev) => emitSide(sideName, ev) : null,
     });
     const { all, ids } = documentIndexes(revision, sha, access);
     const documents = trace.citations.map((id) => all.find((doc) => doc.id === id && ids.has(id)))
@@ -638,13 +640,32 @@ export async function compareVersions(store, {
     return { ...trace, sha, documents, material: 'workspace' };
   });
   const runDirect = async () => {
-    const result = await complete(DIRECT_SYSTEM, question);
+    const t0 = performance.now();
+    if (emitSide) emitSide('left', { type: 'llm.start', spanId: 'sp_direct', callIndex: 1, purpose: 'generic_direct', promptChars: question.length });
+    let sawDelta = false;
+    const handleDelta = emitSide ? (delta) => {
+      sawDelta = true;
+      emitSide('left', { type: 'llm.delta', spanId: 'sp_direct', callIndex: 1, purpose: 'generic_direct', rawDelta: delta, answerDelta: delta });
+    } : undefined;
+    const result = await complete(DIRECT_SYSTEM, question, handleDelta ? { onDelta: handleDelta, purpose: 'generic_direct' } : undefined);
+    if (emitSide && !sawDelta && result.text) handleDelta(result.text);
+    if (emitSide) {
+      emitSide('left', {
+        type: 'llm.end',
+        spanId: 'sp_direct',
+        callIndex: 1,
+        purpose: 'generic_direct',
+        action: 'answer',
+        tokens: result.tokens,
+        durationMs: Math.round(performance.now() - t0),
+      });
+    }
     return {
       sha: null, state: null, answer: result.text, tokens: result.tokens, calls: 1,
       documents: [], citations: [], retrieved_doc_ids: [], page_in_doc_ids: [], material: 'question_only',
     };
   };
-  const sides = await Promise.allSettled([direct ? runDirect() : readVersion(leftSha), readVersion(rightSha)]);
+  const sides = await Promise.allSettled([direct ? runDirect() : readVersion(leftSha, 'left'), readVersion(rightSha, 'right')]);
   const failure = sides.find((side) => side.status === 'rejected');
   if (failure) throw failure.reason;
   const [left, right] = sides.map((side) => side.value);

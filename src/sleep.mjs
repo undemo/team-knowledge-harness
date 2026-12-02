@@ -226,16 +226,20 @@ export async function digestKnowledgePR(store, {
   deleteOnMerge = true,
   refresh = false,
   onReviewed = () => {},
+  onProgress = null,
 }) {
+  const emit = typeof onProgress === 'function' ? onProgress : null;
   const baseSha = store.revParse(base);
   const proposalSha = refresh ? store.refreshBranch(branch, base) : store.revParse(branch);
-  const report = await reviewKnowledgePR(store, { branch, base, asOf, complete });
+  if (emit) emit({ type: 'git.op', op: 'checkout', branch, fromSha: baseSha, toSha: proposalSha });
+  const report = await reviewKnowledgePR(store, { branch, base, asOf, complete, onProgress: emit });
   await onReviewed({ branch, report, baseSha, proposalSha });
   if (!report.pass) {
     return { status: 'blocked', branch, baseSha, proposalSha, mergeCommit: null, resolvedGapIds: [], staleCaseIds: [], report };
   }
 
   const mergeCommit = store.mergeBranch(branch, base);
+  if (emit) emit({ type: 'git.op', op: 'merge', branch, fromSha: proposalSha, toSha: mergeCommit });
   const ledger = recordKnowledgeRelease(store, { report, mergeCommit, asOf });
   if (deleteOnMerge) store.deleteBranch(branch);
   return { status: 'merged', branch, baseSha, proposalSha, mergeCommit, ...ledger, report };
@@ -554,7 +558,9 @@ export async function proposeHarnessPatch(store, {
   signalById,
   minUsers = 2,
   complete = completeWithPi,
+  onProgress = null,
 }) {
+  const emit = typeof onProgress === 'function' ? onProgress : null;
   const currentAliases = store.readHarness('aliases').buckets;
   const currentRules = store.readHarness('playbook').rules;
   const currentRetrieval = store.readHarness('retrieval');
@@ -604,7 +610,27 @@ export async function proposeHarnessPatch(store, {
       advance_signals: b.advance.map(formatSig),
     };
 
-    const res = await complete(REFLECT_CURATE_SYSTEM_PROMPT, JSON.stringify(payload));
+    const reflectSpan = `sp_reflect_${b.bucket}`;
+    const tRef = performance.now();
+    if (emit) {
+      emit({
+        type: 'tool.start',
+        spanId: reflectSpan,
+        tool: 'sleep_reflect_curate',
+        scope: { project: b.project, role: b.role },
+        args: { bucket: b.bucket, repairCount: b.repair.length, advanceCount: b.advance.length, minUsers },
+      });
+    }
+    const res = await complete(REFLECT_CURATE_SYSTEM_PROMPT, JSON.stringify(payload), emit ? {
+      purpose: 'sleep_reflect_curate',
+      onDelta: (delta) => emit({
+        type: 'llm.delta',
+        spanId: reflectSpan,
+        purpose: 'sleep_reflect_curate',
+        scope: { project: b.project, role: b.role },
+        rawDelta: delta,
+      }),
+    } : undefined);
     tokens += res.tokens;
     calls += 1;
 
@@ -675,6 +701,16 @@ export async function proposeHarnessPatch(store, {
     }
 
     const hasOps = Boolean(retrieval || aliases.length || playbook.length);
+    if (emit) {
+      emit({
+        type: 'tool.end',
+        spanId: reflectSpan,
+        tool: 'sleep_reflect_curate',
+        scope: { project: b.project, role: b.role },
+        durationMs: Math.round(performance.now() - tRef),
+        result: { bucket: b.bucket, hasOps, aliasOps: aliases.length, playbookOps: playbook.length, tokens: res.tokens },
+      });
+    }
     proposals.push({
       bucket: b.bucket,
       diagnosis,
@@ -701,10 +737,12 @@ export async function digestHarnessPR(store, {
   deleteOnMerge = true,
   complete = completeWithPi,
   onApproved = () => {},
+  onProgress = null,
 }) {
+  const emit = typeof onProgress === 'function' ? onProgress : null;
   const baseSha = store.revParse(base);
   const proposalSha = store.revParse(branch);
-  const report = await reviewHarnessPR(store, { branch, base, asOf, requireImprovement, minUsers, complete });
+  const report = await reviewHarnessPR(store, { branch, base, asOf, requireImprovement, minUsers, complete, onProgress: emit });
   if (!report.pass) {
     appendRejectedPR(store.root, {
       ts: new Date().toISOString(),
@@ -720,6 +758,7 @@ export async function digestHarnessPR(store, {
 
   await onApproved({ branch, baseSha, proposalSha, report });
   const mergeCommit = store.mergeBranch(branch, base);
+  if (emit) emit({ type: 'git.op', op: 'merge', branch, fromSha: proposalSha, toSha: mergeCommit });
   if (deleteOnMerge) store.deleteBranch(branch);
   return { status: 'merged', branch, baseSha, proposalSha, mergeCommit, report };
 }
@@ -737,8 +776,10 @@ export async function runSleepCycle(store, {
   onEvent = () => {},
   onReviewed = () => {},
   onPrepared = () => {},
+  onProgress = null,
   complete = completeWithPi,
 } = {}) {
+  const emit = typeof onProgress === 'function' ? onProgress : null;
   // Stage 1: Digest approved Knowledge PRs & route incremental PUSHBACK signals to draft-only PRs
   const digestedKnowledge = [];
   for (const branch of knowledgeBranches) {
@@ -747,7 +788,7 @@ export async function runSleepCycle(store, {
       const { documents } = inspectKnowledgeBranch(store, { branch, base });
       if (!documents.length || documents.some((d) => d.status !== 'approved' || (scope && bucketOf(d) !== bucketOf(scope)))) continue;
     }
-    const result = await digestKnowledgePR(store, { branch, base, asOf, complete, refresh: formalOnly, onReviewed });
+    const result = await digestKnowledgePR(store, { branch, base, asOf, complete, refresh: formalOnly, onReviewed, onProgress: emit });
     digestedKnowledge.push(result);
     await onEvent({ stage: 'knowledge', result });
   }
@@ -765,6 +806,7 @@ export async function runSleepCycle(store, {
   for (const bucket of buckets) {
     for (const draft of draftPushbackPRs(store, [bucket], { traceById, base, asOf })) {
       draftPushbacks.push(draft);
+      if (emit) emit({ type: 'git.op', op: 'branch', branch: draft.branch, fromSha: draft.baseSha, toSha: draft.proposalSha, scope: { project: bucket.project, role: bucket.role } });
       await onEvent({ stage: 'draft', draft });
       for (const id of draft.signal_ids) processed.add(id);
       saveSleepState(store.root, processed);
@@ -779,16 +821,18 @@ export async function runSleepCycle(store, {
     await onPrepared({ stage: 'verifier', baseSha: verifierBase, result: { added, commit: null } });
     store.writeHarness('ci-suite', suite);
     verifierCommit = commitVerifier(store, added.length);
+    if (emit) emit({ type: 'git.op', op: 'commit', branch: base, fromSha: verifierBase, toSha: verifierCommit, message: `Verifier +${added.length} CI case(s)` });
   }
   const stage2 = { added, commit: verifierCommit };
   await onEvent({ stage: 'verifier', result: stage2, baseSha: verifierBase });
 
   // Stage 3: Per-Bucket Scoped ACE Harness PR -> Capability-Preserving CI Gate
-  const proposal = await proposeHarnessPatch(store, { buckets, traceById, signalById, minUsers, complete });
+  const proposal = await proposeHarnessPatch(store, { buckets, traceById, signalById, minUsers, complete, onProgress: emit });
   const results = [];
 
   for (const item of proposal.proposals) {
     const bucket = bucketByName.get(item.bucket);
+    const bucketScope = { project: bucket.project, role: bucket.role };
     const consideredSignalIds = [...bucket.advance, ...bucket.repair].map((s) => s.signal_id);
     let pr = null;
     let result = { status: 'noop', branch: null, mergeCommit: null, report: null };
@@ -796,8 +840,10 @@ export async function runSleepCycle(store, {
       const slug = item.bucket.toLowerCase().replace(/[^a-z0-9]+/g, '-');
       pr = createHarnessPR(store, { id: `${id}-${slug}`, patch: item.patch, base });
       if (pr) {
+        if (emit) emit({ type: 'git.op', op: 'branch', branch: pr.branch, fromSha: store.revParse(base), toSha: pr.proposalSha, scope: bucketScope });
         result = await digestHarnessPR(store, {
           branch: pr.branch, base, asOf, minUsers, complete,
+          onProgress: emit ? (ev) => emit({ ...ev, scope: ev.scope ?? bucketScope }) : null,
           onApproved: (review) => onPrepared({ stage: 'strategy', entry: {
             bucket: item.bucket, diagnosis: item.diagnosis, pr, consideredSignalIds,
             result: { ...review, status: 'prepared', mergeCommit: null },

@@ -52,7 +52,7 @@ function docMatchCount(doc, terms) {
 }
 
 export function createDocIndex(docs) {
-  if (!docs.length) return { search: () => [], close() {} };
+  if (!docs.length) return { search: () => [], searchWithScores: () => [], close() {} };
   const db = new DatabaseSync(':memory:');
   db.exec('CREATE VIRTUAL TABLE docs USING fts5(id UNINDEXED, title, body)');
   const insert = db.prepare('INSERT INTO docs VALUES (?, ?, ?)');
@@ -62,14 +62,23 @@ export function createDocIndex(docs) {
     insert.run(d.id, tokenize(d.title || d.rule_key || d.id).join(' '), tokenize(d.body).join(' '));
   }
   const stmt = db.prepare(
-    'SELECT id FROM docs WHERE docs MATCH ? ORDER BY bm25(docs, 0, 2, 1), rowid LIMIT ?'
+    'SELECT id, bm25(docs, 0, 2, 1) AS score FROM docs WHERE docs MATCH ? ORDER BY bm25(docs, 0, 2, 1), rowid LIMIT ?'
   );
+  const queryRows = (query, { aliases = [], limit = 5 } = {}) => {
+    const terms = queryTerms(query, aliases);
+    if (!terms.length) return [];
+    const match = terms.map((t) => `"${t}"`).join(' OR ');
+    return stmt.all(match, limit);
+  };
   return {
-    search(query, { aliases = [], limit = 5 } = {}) {
-      const terms = queryTerms(query, aliases);
-      if (!terms.length) return [];
-      const match = terms.map((t) => `"${t}"`).join(' OR ');
-      return stmt.all(match, limit).map((r) => byId.get(r.id));
+    search(query, opts) {
+      return queryRows(query, opts).map((r) => byId.get(r.id));
+    },
+    searchWithScores(query, opts) {
+      return queryRows(query, opts).map((r) => ({
+        doc: byId.get(r.id),
+        score: Number(Math.abs(Number(r.score || 0)).toFixed(3)),
+      }));
     },
     close: () => db.close(),
   };
@@ -83,10 +92,21 @@ export function searchDocs(docs, query, opts) {
 
 // --- Stateless LLM completion & two-stage progressive reader ---
 
-export async function completeWithPi(systemPrompt, userPrompt) {
+export async function completeWithPi(systemPrompt, userPrompt, { onDelta } = {}) {
   const agent = createAgent({ systemPrompt });
   agent.onPayload = (p) => ({ ...p, temperature: 0, reasoning: { effort: 'none' } });
-  await agent.prompt(userPrompt);
+  const unsub = typeof onDelta === 'function'
+    ? agent.subscribe((ev) => {
+        if (ev.type === 'message_update' && ev.assistantMessageEvent?.type === 'text_delta' && ev.assistantMessageEvent.delta) {
+          onDelta(ev.assistantMessageEvent.delta);
+        }
+      })
+    : null;
+  try {
+    await agent.prompt(userPrompt);
+  } finally {
+    if (typeof unsub === 'function') unsub();
+  }
   const last = agent.state.messages.at(-1);
   if (last?.stopReason !== 'stop') throw new Error(last?.errorMessage || last?.stopReason || 'Incomplete reply');
   const text = last.content.filter((p) => p.type === 'text').map((p) => p.text).join('');
@@ -243,6 +263,64 @@ function collectCitations(parsed, shownIds, { strip = false } = {}) {
   return { answer, citations: [...found] };
 }
 
+function docHeading(doc) {
+  return doc.title ?? doc.body?.match(/^#\s+(.+)$/m)?.[1] ?? doc.id;
+}
+
+function inspectDocView(doc, {
+  snippetChars,
+  previewChars = snippetChars,
+  full = false,
+  compact = false,
+  triggers = [],
+}) {
+  const isFull = Boolean(full || doc.body.length <= snippetChars);
+  const shownChars = isFull ? doc.body.length : compact ? 0 : Math.min(previewChars, doc.body.length);
+  const lower = doc.body.toLowerCase();
+  const matchedTriggers = !isFull && !compact ? triggers.filter((t) => lower.includes(t.toLowerCase())) : [];
+  return {
+    id: doc.id,
+    path: doc.path ?? null,
+    title: docHeading(doc),
+    totalChars: doc.body.length,
+    shownChars,
+    full: isFull,
+    compact: Boolean(compact),
+    truncated: !isFull && !compact && doc.body.length > snippetChars,
+    triggers: matchedTriggers,
+  };
+}
+
+function decodeStreamingAnswer(rawBuffer) {
+  if (!/"action"\s*:\s*"answer"/.test(rawBuffer)) return '';
+  const keyMatch = /"answer"\s*:\s*"/.exec(rawBuffer);
+  if (!keyMatch) return '';
+  let i = keyMatch.index + keyMatch[0].length;
+  let out = '';
+  while (i < rawBuffer.length) {
+    const ch = rawBuffer[i];
+    if (ch === '"') break;
+    if (ch !== '\\') {
+      out += ch;
+      i += 1;
+      continue;
+    }
+    if (i + 1 >= rawBuffer.length) break;
+    const esc = rawBuffer[i + 1];
+    if (esc === 'u') {
+      if (i + 5 >= rawBuffer.length) break;
+      const code = Number.parseInt(rawBuffer.slice(i + 2, i + 6), 16);
+      if (Number.isFinite(code)) out += String.fromCharCode(code);
+      i += 6;
+    } else {
+      const map = { n: '\n', r: '\r', t: '\t', '"': '"', '\\': '\\', '/': '/', b: '\b', f: '\f' };
+      out += map[esc] ?? esc;
+      i += 2;
+    }
+  }
+  return out;
+}
+
 export async function readAndAnswer({
   question,
   docs = [],
@@ -253,7 +331,9 @@ export async function readAndAnswer({
   mode = 'page_in',
   searchMore = null,
   complete = completeWithPi,
+  onEvent = null,
 }) {
+  const emit = typeof onEvent === 'function' ? onEvent : null;
   const snippetChars = retrieval.snippet_chars;
   const previewChars = mode === 'page_in'
     ? Math.min(retrieval.preview_chars ?? DEFAULT_HARNESS.retrieval.preview_chars, snippetChars)
@@ -297,19 +377,100 @@ export async function readAndAnswer({
   let tokens = 0;
   let calls = 0;
   let parsed;
+  let passIndex = 0;
 
   while (true) {
+    passIndex += 1;
+    const fullSet = new Set(pageInIds);
+    if (emit && mode !== 'direct') {
+      const scanSpan = `sp_scan_${passIndex}`;
+      const tScan = performance.now();
+      emit({ type: 'tool.start', spanId: scanSpan, tool: 'preview_scan', args: { pass: passIndex, previewChars, snippetChars, mode } });
+      const views = shown.map((d) => inspectDocView(d, {
+        snippetChars,
+        previewChars: freshIds.has(d.id) ? snippetChars : previewChars,
+        full: full || fullSet.has(d.id),
+        compact: compactPass2 && didPageIn && !fullSet.has(d.id) && !freshIds.has(d.id),
+        triggers,
+      }));
+      emit({
+        type: 'tool.end',
+        spanId: scanSpan,
+        tool: 'preview_scan',
+        durationMs: Math.round(performance.now() - tScan),
+        result: {
+          pass: passIndex,
+          docs: views,
+          truncatedCount: views.filter((v) => v.truncated).length,
+          triggeredDocs: views.filter((v) => v.triggers.length > 0).map((v) => ({ id: v.id, triggers: v.triggers })),
+        },
+      });
+    }
+
     const canPageIn = mode === 'page_in' && !didPageIn && shown.some((d) => d.body.length > snippetChars);
     const canRewrite = mode === 'page_in' && !didRewrite && typeof searchMore === 'function';
-    const res = await complete(
-      buildSystemPrompt({ canPageIn, canRewrite, pageInMax, playbook }),
-      renderPrompt(shown, new Set(pageInIds), freshIds, didPageIn)
-    );
+    const sysPrompt = buildSystemPrompt({ canPageIn, canRewrite, pageInMax, playbook });
+    const usrPrompt = renderPrompt(shown, fullSet, freshIds, didPageIn);
+    const llmSpan = `sp_llm_${passIndex}`;
+    const purpose = `answer_pass_${passIndex}`;
+    const tLlm = performance.now();
+    let rawStream = '';
+    let emittedAnswerLen = 0;
+    let sawDelta = false;
+
+    if (emit) {
+      emit({
+        type: 'llm.start',
+        spanId: llmSpan,
+        callIndex: passIndex,
+        purpose,
+        promptChars: usrPrompt.length,
+        canPageIn,
+        canRewrite,
+      });
+    }
+
+    const handleDelta = emit ? (delta) => {
+      sawDelta = true;
+      rawStream += delta;
+      const decoded = decodeStreamingAnswer(rawStream);
+      const answerDelta = decoded.length > emittedAnswerLen ? decoded.slice(emittedAnswerLen) : '';
+      emittedAnswerLen = decoded.length;
+      emit({
+        type: 'llm.delta',
+        spanId: llmSpan,
+        callIndex: passIndex,
+        purpose,
+        rawDelta: delta,
+        ...(answerDelta ? { answerDelta } : {}),
+      });
+    } : undefined;
+
+    const res = await complete(sysPrompt, usrPrompt, handleDelta ? { onDelta: handleDelta, purpose } : undefined);
+    if (emit && !sawDelta && res.text) {
+      handleDelta(res.text);
+    }
     tokens += res.tokens;
     calls += 1;
     parsed = parseJson(res.text);
 
+    if (emit) {
+      emit({
+        type: 'llm.end',
+        spanId: llmSpan,
+        callIndex: passIndex,
+        purpose,
+        action: parsed.action || 'answer',
+        state: parsed.state ?? null,
+        tokens: res.tokens,
+        durationMs: Math.round(performance.now() - tLlm),
+      });
+    }
+
     if (canPageIn && parsed.action === 'page_in' && Array.isArray(parsed.doc_ids)) {
+      const pageSpan = `sp_pagein_${passIndex}`;
+      const tPage = performance.now();
+      if (emit) emit({ type: 'tool.start', spanId: pageSpan, tool: 'page_in_fetch', args: { requestedIds: parsed.doc_ids } });
       didPageIn = true;
       freshIds = new Set();
       const byId = new Map(shown.map((d) => [d.id, d]));
@@ -317,17 +478,46 @@ export async function readAndAnswer({
       pageInIds = [...new Set(parsed.doc_ids.map((id) => resolveDocId(id, byId, shownIds)).filter(Boolean))]
         .filter((id) => byId.get(id).body.length > snippetChars)
         .slice(0, pageInMax);
+      if (emit) {
+        const expandedFiles = pageInIds.map((id) => {
+          const d = byId.get(id);
+          return { docId: d.id, path: d.path ?? null, title: docHeading(d), chars: d.body.length };
+        });
+        emit({ type: 'repo.file_touched', op: 'page_in', files: expandedFiles });
+        emit({
+          type: 'tool.end',
+          spanId: pageSpan,
+          tool: 'page_in_fetch',
+          durationMs: Math.round(performance.now() - tPage),
+          result: { expandedIds: pageInIds, files: expandedFiles },
+        });
+      }
     } else if (canRewrite && parsed.action === 'rewrite_search' && parsed.query) {
+      const rwSpan = `sp_rewrite_${passIndex}`;
+      const tRw = performance.now();
       didRewrite = true;
       rewriteQuery = String(parsed.query);
+      if (emit) emit({ type: 'tool.start', spanId: rwSpan, tool: 'rewrite_search', args: { query: rewriteQuery } });
       freshIds = new Set();
       const seen = new Set(shown.map((d) => d.id));
+      const addedFiles = [];
       for (const d of (await searchMore(rewriteQuery)) || []) {
         if (!seen.has(d.id)) {
           seen.add(d.id);
           freshIds.add(d.id);
           shown.push(d);
+          addedFiles.push({ docId: d.id, path: d.path ?? null, title: docHeading(d), chars: d.body.length });
         }
+      }
+      if (emit) {
+        if (addedFiles.length) emit({ type: 'repo.file_touched', op: 'hit', files: addedFiles });
+        emit({
+          type: 'tool.end',
+          spanId: rwSpan,
+          tool: 'rewrite_search',
+          durationMs: Math.round(performance.now() - tRw),
+          result: { query: rewriteQuery, addedIds: [...freshIds], files: addedFiles },
+        });
       }
     } else {
       break;
@@ -336,7 +526,18 @@ export async function readAndAnswer({
 
   const retrievedIds = shown.map((d) => d.id);
   const state = parsed.state || 'RESOLVED';
+  const tGround = performance.now();
+  if (emit) emit({ type: 'tool.start', spanId: 'sp_ground', tool: 'citation_ground', args: { state, candidateCount: retrievedIds.length } });
   const { answer, citations } = collectCitations(parsed, retrievedIds, { strip: state === 'GAP' });
+  if (emit) {
+    emit({
+      type: 'tool.end',
+      spanId: 'sp_ground',
+      tool: 'citation_ground',
+      durationMs: Math.round(performance.now() - tGround),
+      result: { state, citations, strippedForGap: state === 'GAP', matchedAliases: aliasHits },
+    });
+  }
   return {
     state,
     answer,
@@ -346,6 +547,7 @@ export async function readAndAnswer({
     retrieved_doc_ids: retrievedIds,
     page_in_doc_ids: pageInIds,
     rewrite_query: rewriteQuery,
+    matched_aliases: aliasHits.length ? aliasHits : undefined,
     tokens,
     calls,
   };
@@ -490,7 +692,9 @@ export async function ask(store, {
   previousTrace,
   allowedProjects = null,
   complete = completeWithPi,
+  onEvent = null,
 }) {
+  const emit = typeof onEvent === 'function' ? onEvent : null;
   let effectiveProject = project;
   let effectiveQuestion = question;
   let effectiveDate = asOf;
@@ -516,26 +720,91 @@ export async function ask(store, {
 
   if (sameSession && prev.state === 'RESOLVED' && prev.project === effectiveProject &&
       prev.as_of === effectiveDate && REFERENCE_FOLLOWUP.test(question.trim())) {
+    const tRef = performance.now();
+    if (emit) emit({ type: 'tool.start', spanId: 'sp_followup', tool: 'followup_rewrite', args: { input: question, parentTraceId: prev.trace_id } });
     const rewritten = await complete(FOLLOWUP_SYSTEM, JSON.stringify({
       previous_question: prev.question, previous_answer: prev.answer, followup: question,
-    }));
+    }), emit ? {
+      purpose: 'followup_rewrite',
+      onDelta: (delta) => emit({ type: 'llm.delta', spanId: 'sp_followup', callIndex: 0, purpose: 'followup_rewrite', rawDelta: delta }),
+    } : undefined);
     effectiveQuestion = rewritten.text.trim() || question;
     parentTraceId = prev.trace_id;
     referenceTokens = rewritten.tokens;
     referenceCalls = 1;
+    if (emit) {
+      emit({
+        type: 'tool.end',
+        spanId: 'sp_followup',
+        tool: 'followup_rewrite',
+        durationMs: Math.round(performance.now() - tRef),
+        result: { rewrittenQuery: effectiveQuestion, tokens: referenceTokens },
+      });
+    }
   }
 
+  const tMount = performance.now();
+  if (emit) emit({ type: 'tool.start', spanId: 'sp_mount', tool: 'mount_knowledge', args: { project: effectiveProject, role, asOf: effectiveDate } });
   const mounted = store.mountKnowledge({ project: effectiveProject, role, asOf: effectiveDate });
   const harness = store.readScopedHarness({ project: effectiveProject, role });
+  const headRevision = store.head();
+  if (emit) {
+    const mountSummary = {
+      revision: headRevision,
+      project: effectiveProject,
+      role,
+      asOf: effectiveDate,
+      mountedCount: mounted.docs.length,
+      supersededCount: mounted.superseded.length,
+      conflictPairs: mounted.conflicts,
+      blockedSummary: mounted.blockedSummary,
+      activeAliases: harness.aliases.map((a) => ({ alias: a.alias, canonical: a.canonical, bucket: a.bucket })),
+      activePlaybookCount: harness.playbook.length,
+    };
+    emit({ type: 'repo.mount', ...mountSummary });
+    emit({
+      type: 'tool.end',
+      spanId: 'sp_mount',
+      tool: 'mount_knowledge',
+      durationMs: Math.round(performance.now() - tMount),
+      result: mountSummary,
+    });
+  }
+
   const index = retriever ? null : createDocIndex(mounted.docs);
-  const runRetrieve = async (q) => (
-    retriever
-      ? (await retriever(q, { docs: mounted.docs, aliases: harness.aliases, limit: harness.retrieval.top_k })) || []
-      : index.search(q, { aliases: harness.aliases, limit: harness.retrieval.top_k })
-  );
+  const runRetrieveWithMeta = async (q) => {
+    if (retriever) {
+      const docs = (await retriever(q, { docs: mounted.docs, aliases: harness.aliases, limit: harness.retrieval.top_k })) || [];
+      return docs.map((doc) => ({ doc, score: null }));
+    }
+    return index.searchWithScores(q, { aliases: harness.aliases, limit: harness.retrieval.top_k });
+  };
+  const runRetrieve = async (q) => (await runRetrieveWithMeta(q)).map((r) => r.doc);
 
   try {
-    const hits = await runRetrieve(effectiveQuestion);
+    const tSearch = performance.now();
+    const searchTerms = queryTerms(effectiveQuestion, harness.aliases);
+    if (emit) emit({ type: 'tool.start', spanId: 'sp_fts5', tool: 'fts5_search', args: { query: effectiveQuestion, terms: searchTerms, topK: harness.retrieval.top_k } });
+    const scoredHits = await runRetrieveWithMeta(effectiveQuestion);
+    const hits = scoredHits.map((r) => r.doc);
+    if (emit) {
+      const hitFiles = scoredHits.map(({ doc: d, score }, idx) => ({
+        rank: idx + 1,
+        docId: d.id,
+        path: d.path ?? null,
+        title: docHeading(d),
+        score,
+        chars: d.body.length,
+      }));
+      if (hitFiles.length) emit({ type: 'repo.file_touched', op: 'hit', files: hitFiles });
+      emit({
+        type: 'tool.end',
+        spanId: 'sp_fts5',
+        tool: 'fts5_search',
+        durationMs: Math.round(performance.now() - tSearch),
+        result: { terms: searchTerms, hitCount: hitFiles.length, hits: hitFiles },
+      });
+    }
 
     const traceBase = {
       trace_id: traceId ?? `tr_${randomUUID().slice(0, 8)}`,
@@ -547,13 +816,24 @@ export async function ask(store, {
       as_of: effectiveDate,
       question: effectiveQuestion,
       original_input: question,
-      revision: store.head(),
+      revision: headRevision,
       ...(clarifiedFrom ? { clarified_from: clarifiedFrom } : {}),
       ...(parentTraceId ? { parent_trace_id: parentTraceId } : {}),
     };
 
     if (!effectiveProject) {
+      const tClarify = performance.now();
+      if (emit) emit({ type: 'tool.start', spanId: 'sp_clarify', tool: 'clarify_detect', args: { question: effectiveQuestion, role, asOf: effectiveDate } });
       const candidates = detectClarify(store, { question: effectiveQuestion, role, asOf: effectiveDate, baseHits: hits, allowedProjects: projects });
+      if (emit) {
+        emit({
+          type: 'tool.end',
+          spanId: 'sp_clarify',
+          tool: 'clarify_detect',
+          durationMs: Math.round(performance.now() - tClarify),
+          result: { ambiguous: Boolean(candidates?.length), candidates: candidates ?? [], llmCalls: 0 },
+        });
+      }
       if (candidates) {
         const zh = /[\u4e00-\u9fff]/.test(effectiveQuestion);
         const trace = {
@@ -600,6 +880,7 @@ export async function ask(store, {
       playbook: harness.playbook,
       searchMore: (retriever || shown.length < mounted.docs.length) ? runRetrieve : null,
       complete,
+      onEvent: emit,
     });
 
     const trace = {
@@ -610,8 +891,19 @@ export async function ask(store, {
       calls: res.calls + referenceCalls,
     };
     if (record) {
+      const tLedger = performance.now();
+      if (emit) emit({ type: 'tool.start', spanId: 'sp_ledger', tool: 'ledger_write', args: { traceId: trace.trace_id, state: trace.state } });
       recordGap(store, trace);
       appendTrace(store.root, trace);
+      if (emit) {
+        emit({
+          type: 'tool.end',
+          spanId: 'sp_ledger',
+          tool: 'ledger_write',
+          durationMs: Math.round(performance.now() - tLedger),
+          result: { traceId: trace.trace_id, gapTracked: trace.state === 'GAP' },
+        });
+      }
     }
 
     return trace;

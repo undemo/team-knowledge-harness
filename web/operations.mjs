@@ -3,6 +3,8 @@ import {
   createKnowledgeChange, listDocuments, markSignalsProcessed, publishKnowledgeChange, readChange,
   readEvolution, recoverEvolutionStage, recoverKnowledgeChange, revertChange, runEvolution,
 } from './engine.mjs';
+import { workspaceBus } from './events.mjs';
+import { buildRepoMutationPayload } from './repo-view.mjs';
 import { dateField, fail, field, now, today, uid } from './workspaces.mjs';
 
 const titleFor = (item) => item.document?.title ?? {
@@ -90,7 +92,10 @@ export function evolution(ws, actor, project) {
   return { groups, gaps: view.gaps, runs, minUsers: view.minUsers };
 }
 
+export { jobVisible };
+
 function saveArtifact(ws, job, stage, artifact) {
+  const bus = workspaceBus(ws);
   const changeKey = artifact.mergeSha ?? artifact.proposalSha ?? artifact.id;
   const eventKey = [stage, artifact.scope?.project, artifact.scope?.role, artifact.status, changeKey].join('/');
   if (job.events.some((e) => e.eventKey === eventKey)) return;
@@ -101,6 +106,7 @@ function saveArtifact(ws, job, stage, artifact) {
   if (artifact.kind === 'draft' || (artifact.kind === 'strategy' && artifact.status === 'merged')) {
     event.processedSignals = artifact.consideredSignalIds ?? artifact.signalIds;
   }
+  let createdChange = null;
   ws.log.transaction(() => {
     if (artifact.kind === 'draft') {
       event.draftId = artifact.id;
@@ -109,12 +115,36 @@ function saveArtifact(ws, job, stage, artifact) {
     } else if (artifact.status !== 'noop') {
       const id = `${artifact.kind}-${changeKey}`;
       event.changeId = id;
-      ws.log.put('change', { ...artifact, id, title, jobId: job.id, created_at: now() });
+      createdChange = ws.log.put('change', { ...artifact, id, title, jobId: job.id, created_at: now() });
     }
     job.events.push(event);
     job.updated_at = now();
     ws.log.put('job', job);
   });
+  bus.emit('job.stage', {
+    stage,
+    title,
+    status: artifact.status,
+    scope: artifact.scope ?? job.scope ?? null,
+    changeId: event.changeId ?? null,
+    draftId: event.draftId ?? null,
+    mergeSha: artifact.mergeSha ?? null,
+    proposalSha: artifact.proposalSha ?? null,
+    summary: artifact.report?.summary ?? null,
+    impact: artifact.report?.impact ? {
+      reviewed_count: artifact.report.impact.reviewed_count,
+      updated_count: artifact.report.impact.updated?.length ?? 0,
+      awakened_count: artifact.report.impact.awakened?.length ?? 0,
+    } : null,
+  }, { jobId: job.id });
+  if (artifact.mergeSha || artifact.kind === 'draft') {
+    bus.emit('repo.mutated', buildRepoMutationPayload(ws, {
+      beforeSha: artifact.baseSha ?? null,
+      afterSha: ws.store.head(),
+      reason: stage,
+      change: createdChange,
+    }));
+  }
 }
 
 function prepareKnowledge(ws, actor, body) {
@@ -143,8 +173,11 @@ function prepareKnowledge(ws, actor, body) {
 // each completed stage to SQLite so polling does not need to wait for that queue.
 export function jobRunner(catalog, complete) {
   async function execute(ws, job) {
+    const bus = workspaceBus(ws);
     job.status = 'running';
     ws.log.put('job', job);
+    bus.emit('run.started', { kind: job.kind, status: 'running', scope: job.scope ?? null }, { jobId: job.id });
+    const forwardProgress = (ev) => bus.emit(ev.type, { ...ev, scope: ev.scope ?? job.scope ?? null }, { jobId: job.id });
     try {
       if (ws.store.currentBranch() !== 'main') ws.store.checkout('main');
       if (job.kind === 'knowledge') {
@@ -153,6 +186,7 @@ export function jobRunner(catalog, complete) {
           let artifact = job.reviewed && recoverKnowledgeChange(ws.store, job.reviewed);
           if (!artifact) {
             artifact = await publishKnowledgeChange(ws.store, { branch, asOf: job.asOf, complete,
+              onProgress: forwardProgress,
               onReviewed(result) { job.reviewed = result; ws.log.put('job', job); } });
           }
           if (job.draftId) artifact.signalIds = ws.log.get('draft', job.draftId)?.signalIds ?? [];
@@ -187,6 +221,7 @@ export function jobRunner(catalog, complete) {
         }
         await runEvolution(ws.store, {
           id: job.id, scope: job.scope, asOf: job.asOf, complete, knowledgeBranches: proposals.map((j) => j.pr.branch),
+          onProgress: forwardProgress,
           onReviewed(review) {
             job.reviews = { ...job.reviews, [review.branch]: review };
             ws.log.put('job', job);
@@ -211,6 +246,13 @@ export function jobRunner(catalog, complete) {
       if (ws.store.currentBranch() !== 'main') ws.store.checkout('main');
       job.updated_at = now();
       ws.log.put('job', job);
+      bus.emit(job.status === 'done' ? 'run.completed' : 'run.failed', {
+        kind: job.kind,
+        status: job.status,
+        scope: job.scope ?? null,
+        result: job.result ?? null,
+        error: job.error ?? null,
+      }, { jobId: job.id });
     }
   }
   const enqueue = (ws, job) => catalog.enqueue(ws.id, () => execute(ws, job));
@@ -224,10 +266,16 @@ export function jobRunner(catalog, complete) {
     if (kind === 'knowledge') {
       const { pr, draft } = prepareKnowledge(ws, actor, body);
       if (!actor.includeTeam) {
-        return ws.log.transaction(() => {
+        const result = ws.log.transaction(() => {
           ws.log.put('draft', { ...pr, title: pr.document.title, created_at: now(), userId: actor.userId });
           return ws.log.remember(actor.userId, kind, key, { draftId: pr.id, status: 'draft' });
         });
+        workspaceBus(ws).emit('repo.mutated', buildRepoMutationPayload(ws, {
+          beforeSha: pr.baseSha,
+          afterSha: ws.store.head(),
+          reason: 'draft',
+        }));
+        return result;
       }
       job.pr = pr;
       job.scope = pr.scope;
@@ -237,13 +285,14 @@ export function jobRunner(catalog, complete) {
       job.scope = body.scope === 'workspace' ? null : { project: body.project || null, role: actor.role };
       if (job.scope) requireScope(actor, job.scope.project);
     }
-    const response = ws.log.transaction(() => {
-      ws.log.put('job', job);
-      if (job.draftId) ws.log.put('draft', { ...ws.log.get('draft', job.draftId), activeJobId: job.id });
-      return ws.log.remember(actor.userId, kind, key, { runId: job.id });
-    });
-    enqueue(ws, job);
-    return response;
+  const response = ws.log.transaction(() => {
+    ws.log.put('job', job);
+    if (job.draftId) ws.log.put('draft', { ...ws.log.get('draft', job.draftId), activeJobId: job.id });
+    return ws.log.remember(actor.userId, kind, key, { runId: job.id });
+  });
+  workspaceBus(ws).emit('run.queued', { kind: job.kind, status: 'queued', scope: job.scope ?? null }, { jobId: job.id });
+  enqueue(ws, job);
+  return response;
   }
 
   function retry(ws, actor, id) {
@@ -290,6 +339,12 @@ export function addCase(ws, actor, turnId) {
   const sha = ws.store.commit('从已核实的问答加入回归用例');
   const change = ws.log.put('change', { id: `verifier-${sha}`, title: '从问答建立回归用例', kind: 'verifier', status: 'committed',
     scope: { project: turn.project, role: actor.role }, baseSha, proposalSha: sha, mergeSha: sha, created_at: now(), cases: [entry] });
+  workspaceBus(ws).emit('repo.mutated', buildRepoMutationPayload(ws, {
+    beforeSha: baseSha,
+    afterSha: sha,
+    reason: 'verifier_case',
+    change,
+  }));
   return { id, changeId: change.id };
 }
 
@@ -304,12 +359,21 @@ export function revert(ws, actor, changeId, key) {
   const result = revertChange(ws.store, { mergeSha: target.mergeSha });
   const sha = result.commit ?? result.mergeSha;
   const id = `revert-${sha}`;
-  return ws.log.transaction(() => {
-    ws.log.put('change', { id, title: `回退 · ${target.title}`, kind: 'revert', status: 'reverted', scope: target.scope,
+  let revertChangeRecord = null;
+  const response = ws.log.transaction(() => {
+    revertChangeRecord = ws.log.put('change', { id, title: `回退 · ${target.title}`, kind: 'revert', status: 'reverted', scope: target.scope,
       baseSha: before, proposalSha: sha, mergeSha: sha, targetId: target.id, created_at: now(),
       reopenedGapIds: result.reopenedGapIds, restoredCaseIds: result.restoredStaleCaseIds });
     ws.log.put('change', { ...target, revertedBy: id });
     return ws.log.remember(actor.userId, 'revert', key, { changeId: id, mergeSha: sha,
       reopenedGapIds: result.reopenedGapIds, restoredCaseIds: result.restoredStaleCaseIds ?? result.restoredCaseIds });
   });
+  workspaceBus(ws).emit('git.op', { op: 'revert', branch: 'main', fromSha: before, toSha: sha, targetSha: target.mergeSha, scope: target.scope ?? null });
+  workspaceBus(ws).emit('repo.mutated', buildRepoMutationPayload(ws, {
+    beforeSha: before,
+    afterSha: sha,
+    reason: 'revert',
+    change: revertChangeRecord,
+  }));
+  return response;
 }

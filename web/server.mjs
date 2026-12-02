@@ -3,10 +3,14 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { actorFor, describe, permits, requireMaintainer, requireScope } from './access.mjs';
-import { evidence, newSession, resumeFeedback, retryFeedback, sendTurn, sessionTurns } from './conversations.mjs';
+import { evidence, executeTurnStream, newSession, prepareTurn, resumeFeedback, retryFeedback, sendTurn, sessionTurns } from './conversations.mjs';
 import { compareVersions } from './engine.mjs';
-import { addCase, documents, evolution, getChange, jobDetails, jobRunner, listChanges, revert } from './operations.mjs';
+import { openSseStream, parseLastEventId, sanitizeEventForActor, workspaceBus } from './events.mjs';
+import { addCase, documents, evolution, getChange, jobDetails, jobRunner, jobVisible, listChanges, revert } from './operations.mjs';
+import { buildRepoTree, readRepoFile } from './repo-view.mjs';
 import { dateField, fail, field, hash, nameField, now, secret, today, uid, workspaceCatalog } from './workspaces.mjs';
+
+const SSE_HANDLED = Symbol('SSE_HANDLED');
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css',
@@ -95,10 +99,135 @@ export async function createWebServer({
     if (!id) fail(404, '请选择工作区。');
     const identities = catalog.identities(visitor, id);
     const ws = catalog.open(id);
-    const actor = actorFor(ws, identities, req.headers['x-workspace-member']);
+    const actor = actorFor(ws, identities, req.headers['x-workspace-member'] || url.searchParams.get('member'));
     const project = url.searchParams.get('project') || undefined;
     if (project) requireScope(actor, project);
     if (method === 'GET' && !resource) return describe(ws, actor, identities);
+
+    // --- Real-time SSE Workspace Bus ---
+    if (method === 'GET' && resource === 'events') {
+      const bus = workspaceBus(ws);
+      const afterSeq = parseLastEventId(req, url);
+      const stream = openSseStream(req, res);
+      const tree = buildRepoTree(ws, actor, { project: project ?? null, asOf: today() });
+      stream.send('workspace.snapshot', {
+        headSha: tree.headSha,
+        branch: tree.branch,
+        logs: tree.logs,
+        seq: bus.currentSeq(),
+      }, bus.currentSeq());
+      const forwardWorkspaceEvent = (item) => {
+        if (item.jobId) {
+          const job = ws.log.get('job', item.jobId);
+          if (!jobVisible(job, actor)) return;
+          if (!['run.queued', 'run.started', 'job.stage', 'run.completed', 'run.failed'].includes(item.event)) return;
+        }
+        const safe = sanitizeEventForActor(item.event, item.data, actor, item.buildForActor);
+        if (safe) stream.send(item.event, safe, item.seq);
+      };
+      for (const item of bus.replayWorkspace(afterSeq)) forwardWorkspaceEvent(item);
+      const unsub = bus.subscribe(forwardWorkspaceEvent);
+      stream.onClose(unsub);
+      return SSE_HANDLED;
+    }
+
+    // --- Real-time SSE Job Run Stream (with SQLite Last-Event-ID replay) ---
+    if (method === 'GET' && resource === 'runs' && item && action === 'stream') {
+      const job = ws.log.get('job', item);
+      if (!jobVisible(job, actor)) fail(404, '找不到可查阅的运行记录。');
+      const bus = workspaceBus(ws);
+      const afterSeq = parseLastEventId(req, url);
+      const stream = openSseStream(req, res);
+      let sawTerminal = false;
+      for (const entry of bus.replayJob(item, afterSeq)) {
+        const safe = sanitizeEventForActor(entry.event, entry.data, actor);
+        if (safe) stream.send(entry.event, safe, entry.seq);
+        if (entry.event === 'run.completed' || entry.event === 'run.failed') sawTerminal = true;
+      }
+      const latest = ws.log.get('job', item);
+      if (!['queued', 'running'].includes(latest.status)) {
+        if (!sawTerminal) {
+          stream.send(latest.status === 'done' ? 'run.completed' : 'run.failed', {
+            runId: item,
+            kind: latest.kind,
+            status: latest.status,
+            result: latest.result ?? null,
+            error: latest.error ?? null,
+          });
+        }
+        stream.close();
+        return SSE_HANDLED;
+      }
+      const unsub = bus.subscribe((envelope) => {
+        if (envelope.jobId !== item) return;
+        const safe = sanitizeEventForActor(envelope.event, envelope.data, actor, envelope.buildForActor);
+        if (safe) stream.send(envelope.event, safe, envelope.seq);
+        if (envelope.event === 'run.completed' || envelope.event === 'run.failed') {
+          unsub();
+          stream.close();
+        }
+      });
+      stream.onClose(unsub);
+      return SSE_HANDLED;
+    }
+
+    // --- Real-time SSE Turn Stream ---
+    if (method === 'POST' && resource === 'turns' && item === 'stream') {
+      const prepared = prepareTurn(ws, actor, body);
+      const stream = openSseStream(req, res);
+      stream.send('turn.queued', { sessionId: prepared.session.id, question: prepared.question, project: prepared.project, asOf: prepared.asOf });
+      catalog.enqueue(id, async () => {
+        try {
+          await executeTurnStream(ws, actor, prepared, complete, stream);
+        } catch (error) {
+          const message = error.status ? error.message : '本次操作未完成。请检查模型连接后重试。';
+          stream.send('turn.error', { message });
+        } finally {
+          stream.close();
+        }
+      });
+      return SSE_HANDLED;
+    }
+
+    // --- Real-time SSE Dual-Channel Comparison Stream ---
+    if (method === 'POST' && resource === 'comparisons' && item === 'stream') {
+      const generic = body.mode === 'generic';
+      if (!generic && body.mode !== 'versions') fail(400, '请选择比较方式。');
+      const change = body.changeId ? getChange(ws, actor, body.changeId) : null;
+      if (!generic && !change) fail(400, '请选择要比较的变更。');
+      if (change?.comparisonAvailable === false) fail(403, '此提案未通过访问权限校验，无法用于版本比较。');
+      const cmpProject = body.project === undefined ? (change?.scope?.project ?? null) : (body.project || null);
+      requireScope(actor, cmpProject);
+      const cmpQuestion = field(body.question, '比较问题', 5000);
+      const cmpDate = dateField(body.asOf ?? today());
+      const stream = openSseStream(req, res);
+      stream.send('comparison.queued', { mode: body.mode, question: cmpQuestion, project: cmpProject, asOf: cmpDate });
+      catalog.enqueue(id, async () => {
+        try {
+          const result = await compareVersions(ws.store, {
+            ...actor,
+            mode: generic ? 'direct' : 'versions',
+            project: cmpProject,
+            question: cmpQuestion,
+            asOf: cmpDate,
+            baseSha: change?.baseSha,
+            proposalSha: change?.mergeSha ?? change?.proposalSha,
+            complete,
+            onSideEvent: (side, ev) => stream.send(ev.type, { ...ev, side }),
+          });
+          const comparison = { ...result, mode: body.mode, id: uid(), created_at: now() };
+          ws.log.put('comparison', { id: comparison.id, userId: actor.userId, scope: result.scope, changeId: change?.id ?? null, result: comparison });
+          stream.send('comparison.done', { comparison });
+        } catch (error) {
+          const message = error.status ? error.message : '对比未完成。请检查模型连接后重试。';
+          stream.send('comparison.error', { message });
+        } finally {
+          stream.close();
+        }
+      });
+      return SSE_HANDLED;
+    }
+
     if (method === 'GET' && resource === 'runs' && item) return jobDetails(ws, actor, item);
     if (method === 'POST' && resource === 'invitations') {
       requireMaintainer(actor);
@@ -109,11 +238,28 @@ export async function createWebServer({
     if (method === 'POST' && resource === 'runs' && action === 'retry') return jobs.retry(ws, actor, item);
 
     return catalog.enqueue(id, async () => {
+      if (method === 'GET' && resource === 'repo-tree') {
+        return buildRepoTree(ws, actor, {
+          project: project ?? null,
+          asOf: dateField(url.searchParams.get('asOf') ?? today()),
+          ref: url.searchParams.get('ref') || 'main',
+        });
+      }
+      if (method === 'GET' && resource === 'repo-file') {
+        return readRepoFile(ws, actor, {
+          filePath: url.searchParams.get('path') || null,
+          docId: url.searchParams.get('docId') || null,
+          ref: url.searchParams.get('ref') || 'main',
+          asOf: dateField(url.searchParams.get('asOf') ?? today()),
+        });
+      }
       if (resource === 'projects' && method === 'POST') {
         if (!actor.includeTeam) fail(403, '需要负责人或维护者创建项目。');
         const name = nameField(body.name, '项目名称');
         if (ws.log.get('project', name)) fail(409, '项目名称已被使用。');
-        return ws.log.put('project', { id: name, name, visibility: body.visibility === 'private' ? 'private' : 'team', owner: actor.userId });
+        const created = ws.log.put('project', { id: name, name, visibility: body.visibility === 'private' ? 'private' : 'team', owner: actor.userId });
+        workspaceBus(ws).emit('repo.mutated', { headSha: ws.store.head(), reason: 'project_created', project: created.visibility === 'private' ? name : null });
+        return created;
       }
       if (resource === 'sessions') {
         if (method === 'POST' && !item) return newSession(ws, actor);
@@ -161,7 +307,11 @@ export async function createWebServer({
   const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://localhost');
-      if (url.pathname.startsWith('/api/')) return json(res, 200, await dispatch(req, res, url));
+      if (url.pathname.startsWith('/api/')) {
+        const result = await dispatch(req, res, url);
+        if (result !== SSE_HANDLED) json(res, 200, result);
+        return;
+      }
       if (vite) return vite.middlewares(req, res, () => serveBuild(url, res, outDir));
       serveBuild(url, res, outDir);
     } catch (error) {

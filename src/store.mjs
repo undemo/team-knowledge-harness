@@ -425,6 +425,25 @@ export function openWorkspace(dir) {
     return [...new Set(projects)].sort();
   };
 
+  const countMdInDir = (relDir, predicate = null) => {
+    const abs = path.join(root, relDir);
+    if (!fs.existsSync(abs)) return 0;
+    let count = 0;
+    for (const entry of fs.readdirSync(abs, { withFileTypes: true })) {
+      const rel = `${relDir}/${entry.name}`;
+      if (entry.isDirectory()) count += countMdInDir(rel, predicate);
+      else if (entry.isFile() && entry.name.endsWith('.md')) {
+        if (!predicate) count += 1;
+        else {
+          try {
+            if (predicate(parseDoc(fs.readFileSync(path.join(root, rel), 'utf8')), rel)) count += 1;
+          } catch { /* ignore malformed files during summary count */ }
+        }
+      }
+    }
+    return count;
+  };
+
   const mountKnowledge = ({
     project = null,
     role = DEFAULT_ROLE,
@@ -438,7 +457,45 @@ export function openWorkspace(dir) {
             .filter((d) => !d.project || d.project === project)
         : []),
     ];
-    return { query: { project, role, asOf }, ...resolveMountedDocs(candidates, asOf) };
+    const resolved = resolveMountedDocs(candidates, asOf);
+
+    const draftCount = countMdInDir('kb', (d) => d.status !== 'approved');
+    let otherProjectCount = 0;
+    const projectsRoot = path.join(root, 'kb/projects');
+    if (fs.existsSync(projectsRoot)) {
+      for (const entry of fs.readdirSync(projectsRoot, { withFileTypes: true })) {
+        if (entry.isDirectory() && entry.name !== project) {
+          otherProjectCount += countMdInDir(`kb/projects/${entry.name}`, (d) => d.status === 'approved');
+        }
+      }
+    }
+    if (role !== DEFAULT_ROLE && project) {
+      otherProjectCount += countMdInDir(`kb/overlays/${role}`, (d) => d.status === 'approved' && Boolean(d.project) && d.project !== project);
+    }
+    let restrictedRoleCount = 0;
+    const overlaysRoot = path.join(root, 'kb/overlays');
+    if (fs.existsSync(overlaysRoot)) {
+      for (const entry of fs.readdirSync(overlaysRoot, { withFileTypes: true })) {
+        if (entry.isDirectory() && entry.name !== DEFAULT_ROLE && entry.name !== role) {
+          restrictedRoleCount += countMdInDir(`kb/overlays/${entry.name}`, (d) => d.status === 'approved');
+        }
+      }
+    }
+    const approvedCandidates = candidates.filter((d) => d.status === 'approved');
+    const scheduledCount = approvedCandidates.filter((d) => d.valid_from > asOf).length;
+    const expiredCount = approvedCandidates.filter((d) => Boolean(d.valid_to) && d.valid_to < asOf).length;
+
+    return {
+      query: { project, role, asOf },
+      ...resolved,
+      blockedSummary: {
+        draft: draftCount,
+        restrictedRole: restrictedRoleCount,
+        otherProject: otherProjectCount,
+        scheduled: scheduledCount,
+        expired: expiredCount,
+      },
+    };
   };
 
   const readHarness = (name, ref = null) => validateHarness(name, JSON.parse(ref

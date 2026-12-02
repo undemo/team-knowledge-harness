@@ -40,6 +40,7 @@ function journal(root) {
     PRAGMA journal_mode=WAL;
     CREATE TABLE IF NOT EXISTS records (type TEXT, id TEXT, data TEXT NOT NULL, PRIMARY KEY(type, id));
     CREATE TABLE IF NOT EXISTS requests (member TEXT, kind TEXT, key TEXT, data TEXT NOT NULL, PRIMARY KEY(member,kind,key));
+    CREATE TABLE IF NOT EXISTS job_events (job_id TEXT NOT NULL, seq INTEGER NOT NULL, event TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY(job_id, seq));
   `);
   const put = db.prepare('INSERT INTO records VALUES (?, ?, ?) ON CONFLICT(type,id) DO UPDATE SET data=excluded.data');
   const get = db.prepare('SELECT data FROM records WHERE type=? AND id=?');
@@ -48,6 +49,9 @@ function journal(root) {
   const latestComparison = db.prepare("SELECT data FROM records WHERE type='comparison' AND data->>'userId'=? AND data->>'changeId' IS ? ORDER BY rowid DESC LIMIT 1");
   const request = db.prepare('SELECT data FROM requests WHERE member=? AND kind=? AND key=?');
   const remember = db.prepare('INSERT OR REPLACE INTO requests VALUES (?,?,?,?)');
+  const putJobEvent = db.prepare('INSERT OR REPLACE INTO job_events VALUES (?,?,?,?)');
+  const getJobEvents = db.prepare('SELECT seq, event, data FROM job_events WHERE job_id=? AND seq>? ORDER BY seq');
+  const getMaxSeq = db.prepare('SELECT COALESCE(MAX(seq), 0) AS max_seq FROM job_events');
   return {
     get: (type, id) => JSON.parse(get.get(type, id)?.data ?? 'null'),
     all: (type) => all.all(type).map((row) => JSON.parse(row.data)),
@@ -59,6 +63,15 @@ function journal(root) {
       if (key) remember.run(member, kind, key, JSON.stringify(result));
       return result;
     },
+    maxEventSeq: () => Number(getMaxSeq.get()?.max_seq ?? 0),
+    appendJobEvent(jobId, seq, event, data) {
+      putJobEvent.run(jobId, seq, event, JSON.stringify(data));
+    },
+    listJobEvents: (jobId, afterSeq = 0) => getJobEvents.all(jobId, afterSeq).map((row) => ({
+      seq: row.seq,
+      event: row.event,
+      data: JSON.parse(row.data),
+    })),
     transaction(fn) {
       db.exec('BEGIN IMMEDIATE');
       try { const result = fn(); db.exec('COMMIT'); return result; }

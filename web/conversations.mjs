@@ -2,6 +2,8 @@ import { askTurn, classifyTurn, readEvidence, readEvolution } from './engine.mjs
 import { loadGaps } from '../src/awake.mjs';
 import { loadTraces } from '../src/signals.mjs';
 import { displayMember, permits, requireScope } from './access.mjs';
+import { workspaceBus } from './events.mjs';
+import { buildRepoMutationPayload } from './repo-view.mjs';
 import { dateField, fail, field, now, today, uid } from './workspaces.mjs';
 
 export function newSession(ws, actor) {
@@ -96,6 +98,106 @@ export async function sendTurn(ws, actor, body, complete) {
   });
   if (previous) await classify(ws, previous, turn, complete);
   return visibleTurn(ws, turn);
+}
+
+export function prepareTurn(ws, actor, body) {
+  const session = ws.log.get('session', field(body.sessionId, '会话编号'));
+  if (!session || session.userId !== actor.userId) fail(403, '请在自己的对话中提问。');
+  const question = field(body.question, '问题', 5000);
+  const asOf = dateField(body.asOf ?? today());
+  const project = body.project || null;
+  requireScope(actor, project);
+  const key = field(body.requestId ?? uid(), '请求编号');
+  const cached = ws.log.recalled(actor.userId, 'turn', key);
+  if (cached?.sessionId && (cached.sessionId !== session.id || cached.question !== question || cached.project !== project || cached.asOf !== asOf)) {
+    fail(409, '这个请求编号已用于另一个问题。');
+  }
+  return { session, question, asOf, project, key, resetContext: Boolean(body.resetContext) };
+}
+
+export async function executeTurnStream(ws, actor, prepared, complete, stream) {
+  const { session, question, asOf, project, key, resetContext } = prepared;
+  const bus = workspaceBus(ws);
+  const cached = ws.log.recalled(actor.userId, 'turn', key);
+  const finished = cached && ws.log.get('turn', cached.id);
+  if (finished) {
+    const feedbackGroups = readEvolution(ws.store, { ...actor, includeTeam: false }).groups;
+    stream.send('turn.done', { turn: visibleTurn(ws, finished, feedbackGroups) });
+    return;
+  }
+  const last = cached ? (cached.prevId && ws.log.get('turn', cached.prevId)) : ws.log.turns(session.id).at(-1);
+  const previous = !resetContext && last?.as_of === asOf && permits(actor, last.trace) &&
+    (last.trace.project === project || (!project && last.trace.state === 'CLARIFY')) ? last : null;
+  const reservation = cached ?? { id: `tr_${uid()}`, sessionId: session.id, question, project, asOf, prevId: previous?.id };
+  if (!cached) ws.log.remember(actor.userId, 'turn', key, reservation);
+
+  stream.send('turn.started', { traceId: reservation.id, sessionId: session.id, question, project, asOf });
+
+  const savedTrace = cached && loadTraces(ws.store.root).find((trace) => trace.trace_id === cached.id &&
+    trace.user_id === actor.userId && trace.session_id === session.id);
+  const trace = savedTrace || await askTurn(ws.store, {
+    question, asOf, project, sessionId: session.id, role: actor.role, traceId: reservation.id,
+    userId: actor.userId, previousTrace: previous?.trace ?? null, allowedProjects: actor.allowedProjects, complete,
+    onEvent: (ev) => stream.send(ev.type, ev),
+  });
+
+  const citationTitles = {};
+  for (const docId of new Set([...(trace.citations ?? []), ...(trace.retrieved_doc_ids ?? []), ...(trace.page_in_doc_ids ?? [])])) {
+    const doc = readEvidence(ws.store, { trace, docId, ...actor });
+    if (doc) citationTitles[docId] = doc.title;
+  }
+  trace.citation_titles = citationTitles;
+  if (trace.state === 'GAP') {
+    trace.gap_id = loadGaps(ws.store.root).findLast((gap) => gap.project === trace.project && gap.role === trace.role &&
+      gap.status === 'open' && gap.question === trace.question)?.gap_id;
+  }
+  const turn = { id: trace.trace_id, question, sessionId: session.id, userId: actor.userId,
+    as_of: trace.as_of, project: trace.project, trace };
+  ws.log.transaction(() => {
+    if (previous && !trace.clarified_from) ws.log.put('turn', { ...previous, nextId: turn.id, feedback: { status: 'pending', label: '正在整理反馈' } });
+    ws.log.put('turn', turn);
+    ws.log.put('session', { ...session, title: session.title || question.slice(0, 42), updated_at: now() });
+    ws.log.remember(actor.userId, 'turn', key, reservation);
+  });
+
+  stream.send('turn.done', { turn: visibleTurn(ws, turn) });
+  if (trace.state === 'GAP' || trace.state === 'RESOLVED') {
+    bus.emit('repo.mutated', buildRepoMutationPayload(ws, {
+      beforeSha: trace.revision,
+      afterSha: trace.revision,
+      reason: 'ledger',
+    }));
+  }
+
+  if (previous && !trace.clarified_from) {
+    const tSig = performance.now();
+    stream.send('tool.start', {
+      spanId: 'sp_signal',
+      tool: 'signal_classify',
+      args: { previousTraceId: previous.id, nextTraceId: turn.id },
+    });
+    await classify(ws, previous, turn, complete);
+    const feedbackGroups = readEvolution(ws.store, { ...actor, includeTeam: false }).groups;
+    const updatedPrev = visibleTurn(ws, previous, feedbackGroups);
+    stream.send('tool.end', {
+      spanId: 'sp_signal',
+      tool: 'signal_classify',
+      durationMs: Math.round(performance.now() - tSig),
+      result: { feedback: updatedPrev.feedback },
+    });
+    stream.send('signal.captured', {
+      previousTurnId: previous.id,
+      turnId: turn.id,
+      feedback: updatedPrev.feedback,
+    });
+    if (updatedPrev.feedback?.type && updatedPrev.feedback.type !== 'NEUTRAL') {
+      bus.emit('repo.mutated', buildRepoMutationPayload(ws, {
+        beforeSha: trace.revision,
+        afterSha: trace.revision,
+        reason: 'signal',
+      }));
+    }
+  }
 }
 
 export async function retryFeedback(ws, actor, id, complete) {
