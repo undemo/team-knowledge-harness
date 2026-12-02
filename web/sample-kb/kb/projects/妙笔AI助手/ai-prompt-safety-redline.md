@@ -13,7 +13,7 @@ owner: AI安全策略-方知微
 
 ## 适用范围
 
-适用于妙笔AI助手全端对话、多文档解析、联网搜索（Web Search）、知识库 RAG 及 Function Calling / Agent 工具调用全链路。任何新模型、提示词模板或工具插件上线前均须通过本安全红线红队测试（Red-Teaming）。
+适用于妙笔AI助手全端对话、多文档解析、联网搜索（Web Search）、知识库 RAG 及 Function Calling / Agent 工具调用全流程。任何新模型、提示词模板或工具插件上线前均须通过本安全红线红队测试（Red-Teaming）。
 
 ## 一、高危攻击场景与强制防御红线
 
