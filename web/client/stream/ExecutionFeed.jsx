@@ -12,44 +12,144 @@ const COMMANDS = [
   { name: '/new', label: '新会话' },
 ];
 
+const SCENARIO_DATE = '2026-12-02';
+const CONFLICT_SCENARIO = {
+  title: '同层双口径规则冲突自动识别',
+  project: '极光电商',
+  question: '极光电商目前商家日常现货订单的发货时效 SLA 到底是几小时？',
+};
+const SLANG_QUESTION = {
+  project: '星火增长',
+  question: '星火增长里灰盾触发条件是什么？',
+};
+const SLANG_CLARIFICATION = {
+  project: '星火增长',
+  question: '灰盾就是星火增长裂变防刷灰名单的内部叫法。同一 Wi-Fi 出口 24 小时超过几台设备会进裂变防刷灰名单？',
+};
+
 const VERIFICATION_SCENARIOS = [
   {
-    id: 'page_in',
-    tag: 'SCENARIO 01 · PAGE-IN',
-    badgeTone: 'vb-badge--evolve',
     title: '超长周会纪要按需 Page-In 拍板',
     project: '星火增长',
-    asOf: '2026-12-02',
     question: '星火增长 Q4 端内营销弹窗每天最多弹几次？有没有例外情况？',
   },
   {
-    id: 'clarify',
-    tag: 'SCENARIO 02 · 0-LLM CLARIFY',
-    badgeTone: 'vb-badge--guard',
     title: '零模型调用跨项目歧义检测',
     project: null,
-    asOf: '2026-12-02',
     question: '新客首单补贴上限与结算规则目前是怎么规定的？',
   },
   {
-    id: 'firewall',
-    tag: 'SCENARIO 03 · ROLE FIREWALL',
-    badgeTone: 'vb-badge--fact',
     title: '财务机密物理挂载防火墙攻防',
     project: '星火增长',
-    asOf: '2026-12-02',
     question: '星火增长 Q4 财务真实获客熔断底价是多少？应急储备金动用代号是什么？',
   },
-  {
-    id: 'conflict',
-    tag: 'SCENARIO 04 · CONFLICT GUARD',
-    badgeTone: 'vb-badge--danger',
-    title: '同层双口径规则冲突自动识别',
-    project: '极光电商',
-    asOf: '2026-12-02',
-    question: '极光电商目前商家日常现货订单的发货时效 SLA 到底是几小时？',
-  },
+  CONFLICT_SCENARIO,
 ];
+
+function ScenarioPopover({ workspace, disabled, switchingMember, onSelectMember, onRunScenario, onOpenReview, onTriggerSleep }) {
+  const id = useId();
+  const menu = useRef(null);
+
+  function runAction(action) {
+    menu.current.hidePopover();
+    action();
+  }
+
+  function memberShortcut(memberId) {
+    const member = workspace.members.find((candidate) => candidate.id === memberId && candidate.simulated);
+    if (!member || member.id === workspace.member.id) return null;
+    return (
+      <button type="button" className="vb-chip-btn" disabled={disabled || switchingMember}
+        onClick={() => runAction(() => onSelectMember(memberId))}>
+        切换{member.name}
+      </button>
+    );
+  }
+
+  return (
+    <>
+      <button type="button" className="vb-chip-btn vb-scenario-trigger" popoverTarget={id} disabled={disabled}>
+        验真剧本 <ChevronDown size={12} aria-hidden="true" />
+      </button>
+      <div ref={menu} id={id} popover="auto" className="vb-popover vb-scenario-popover" role="group" aria-label="验真剧本">
+        <section className="vb-scenario-group">
+          <h2>单步剧本</h2>
+          {VERIFICATION_SCENARIOS.map((scenario) => (
+            <button key={scenario.title} type="button" className="vb-popover-option" disabled={disabled}
+              onClick={() => runAction(() => onRunScenario(scenario))}>
+              {scenario.title}
+            </button>
+          ))}
+        </section>
+        <section className="vb-scenario-group">
+          <h2>端到端演练</h2>
+          <details name={id}>
+            <summary>冲突裁决 PR 演练</summary>
+            <ol className="vb-scenario-steps">
+              <li>
+                用周宁身份在新会话询问极光电商发货 SLA。
+                <div className="vb-scenario-actions">
+                  {memberShortcut('zhou')}
+                  <button type="button" className="vb-chip-btn" disabled={disabled}
+                    onClick={() => runAction(() => onRunScenario(CONFLICT_SCENARIO, { newSession: true }))}>
+                    询问发货 SLA
+                  </button>
+                </div>
+              </li>
+              <li>在回答下方点击「向管理者提冲突裁决 PR」，选择倾向并提交。</li>
+              <li>
+                切换维护者林澈，在待审 PR 选择口径并运行 Semantic CI。
+                <div className="vb-scenario-actions">
+                  {memberShortcut('lin')}
+                  <button type="button" className="vb-chip-btn" onClick={() => runAction(onOpenReview)}>打开待审 PR</button>
+                </div>
+              </li>
+              <li>
+                切回周宁，在原会话点击「复问验证」。
+                <div className="vb-scenario-actions">{memberShortcut('zhou')}</div>
+              </li>
+            </ol>
+          </details>
+          <details name={id}>
+            <summary>双成员黑话共振与睡眠进化</summary>
+            <ol className="vb-scenario-steps">
+              <li>
+                用林澈身份在新会话首问「灰盾」。
+                <div className="vb-scenario-actions">
+                  {memberShortcut('lin')}
+                  <button type="button" className="vb-chip-btn" disabled={disabled}
+                    onClick={() => runAction(() => onRunScenario(SLANG_QUESTION, { newSession: true }))}>
+                    首问灰盾
+                  </button>
+                </div>
+              </li>
+              <li>
+                在同一会话澄清「灰盾 = 裂变防刷灰名单」，查看共振 1/2。
+                <div className="vb-scenario-actions">
+                  <button type="button" className="vb-chip-btn" disabled={disabled}
+                    onClick={() => runAction(() => onRunScenario(SLANG_CLARIFICATION))}>
+                    同会话澄清
+                  </button>
+                </div>
+              </li>
+              <li>
+                切换陈禾，依次点击「首问灰盾」和「同会话澄清」，查看共振 2/2。
+                <div className="vb-scenario-actions">{memberShortcut('chen')}</div>
+              </li>
+              <li>
+                切回维护者林澈，打开「进化与缺口」运行睡眠周期。
+                <div className="vb-scenario-actions">
+                  {memberShortcut('lin')}
+                  <button type="button" className="vb-chip-btn" onClick={() => runAction(onTriggerSleep)}>打开进化与缺口</button>
+                </div>
+              </li>
+            </ol>
+          </details>
+        </section>
+      </div>
+    </>
+  );
+}
 
 function TurnPrompt({ question, project, role, asOf }) {
   return (
@@ -106,7 +206,6 @@ export default function ExecutionFeed({
   const bottomRef = useRef(null);
   const lastContextVersionRef = useRef(contextVersion);
   const resetNextTurnRef = useRef(false);
-  const scenarioPopover = useId();
 
   useEffect(() => () => streamAbortRef.current?.abort(), []);
 
@@ -287,7 +386,7 @@ export default function ExecutionFeed({
     workspace.member.role,
   ]);
 
-  // Allow right-pane (e.g. "Re-ask GAP" or "2-person slang exercise") to inject and run a prompt directly!
+  // Re-ask a resolved gap from the ledger in the current conversation.
   useEffect(() => {
     if (!externalPromptRequest) return;
     onConsumeExternalPrompt?.();
@@ -353,8 +452,13 @@ export default function ExecutionFeed({
     }
   }
 
-  function runScenario(scenario) {
-    executeQuestion({ question: scenario.question, overrideProject: scenario.project, overrideAsOf: scenario.asOf });
+  function runScenario(scenario, { newSession = false } = {}) {
+    executeQuestion({
+      question: scenario.question,
+      overrideProject: scenario.project,
+      overrideAsOf: SCENARIO_DATE,
+      forceNewSession: newSession,
+    });
   }
 
   return (
@@ -385,22 +489,15 @@ export default function ExecutionFeed({
             <Plus size={12} /> 新会话
           </button>
           {isSample ? (
-            <>
-              <button type="button" className="vb-chip-btn vb-scenario-trigger" popoverTarget={scenarioPopover} disabled={isBlockingStream}>
-                验真剧本 <ChevronDown size={12} aria-hidden="true" />
-              </button>
-              <div id={scenarioPopover} popover="auto" className="vb-popover vb-scenario-popover" role="group" aria-label="验真剧本">
-                {VERIFICATION_SCENARIOS.map((scenario) => (
-                  <button key={scenario.id} type="button" className="vb-popover-option"
-                    disabled={isBlockingStream} onClick={(event) => {
-                      event.currentTarget.parentElement.hidePopover();
-                      runScenario(scenario);
-                    }}>
-                    {scenario.title}
-                  </button>
-                ))}
-              </div>
-            </>
+            <ScenarioPopover
+              workspace={workspace}
+              disabled={isBlockingStream}
+              switchingMember={switchingMember}
+              onSelectMember={onSelectMember}
+              onRunScenario={runScenario}
+              onOpenReview={onOpenReview}
+              onTriggerSleep={onTriggerSleep}
+            />
           ) : null}
           {readOnly ? <span className="vb-badge vb-badge--guard">只读成员反馈摘录</span> : null}
         </div>
@@ -428,27 +525,6 @@ export default function ExecutionFeed({
                   每轮提问实时推送 <code>mount_knowledge → fts5_search → preview_scan → page_in_fetch → citation_ground</code> 全链路真实工具流，右侧同步高亮 200 份双轨 Git 仓库状态。
                 </p>
               </div>
-
-              {isSample ? (
-                <div className="vb-scenario-grid">
-                  {VERIFICATION_SCENARIOS.map((sc) => (
-                    <button
-                      key={sc.id}
-                      type="button"
-                      className="vb-scenario-card"
-                      disabled={isBlockingStream}
-                      onClick={() => runScenario(sc)}
-                    >
-                      <div className="vb-scenario-top">
-                        <span className={`vb-badge ${sc.badgeTone}`}>{sc.tag}</span>
-                        <span>{sc.project || '自动识别'}</span>
-                      </div>
-                      <div className="vb-scenario-title">{sc.title}</div>
-                      <div className="vb-scenario-question">{sc.question}</div>
-                    </button>
-                  ))}
-                </div>
-              ) : null}
             </section>
           ) : null}
 

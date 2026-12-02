@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from 'react';
 import {
-  Building2, Check, ChevronDown, FolderTree, GitBranch, GitCompareArrows, GitPullRequest, History, Layers3, Moon,
+  Building2, Check, ChevronDown, GitBranch, GitPullRequest, History, Layers3, Moon,
   PanelRightClose, PanelRightOpen, Sparkles, Sun, UserCog,
 } from 'lucide-react';
 import { resolveMountedDocs } from '../../src/knowledge-versions.mjs';
@@ -14,6 +14,19 @@ import { useWorkspace } from './workspace';
 
 const GitCiPane = lazy(() => import('./inspector/GitCiPane'));
 const ComparePane = lazy(() => import('./inspector/ComparePane'));
+
+const INSPECTOR_TABS = [
+  ['repo', '知识仓'],
+  ['review', '待审 PR'],
+  ['evolution', '进化与缺口'],
+  ['versions', '版本与对照'],
+];
+
+const VERSION_VIEWS = [
+  ['timeline', '提交与 Diff'],
+  ['live_run', '实时 CI 流'],
+  ['compare', '双流对照 Arena'],
+];
 
 const THEME_KEY = 'evo.verbose.theme.v1';
 
@@ -189,7 +202,7 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
   const [editorRequest, setEditorRequest] = useState(null);
   const [activeRunId, setActiveRunId] = useState(null);
   const [selectedChangeId, setSelectedChangeId] = useState(null);
-  const [gitSubView, setGitSubView] = useState('timeline'); // 'timeline' | 'signals' | 'live_run'
+  const [versionView, setVersionView] = useState('timeline');
   const [compareSeed, setCompareSeed] = useState(null);
   const [externalPromptRequest, setExternalPromptRequest] = useState(null);
 
@@ -356,14 +369,22 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
 
   const handleRunStarted = useCallback((runId) => {
     setInspectorOpen(true);
-    setInspectorTab('git');
-    setGitSubView('live_run');
+    setInspectorTab('versions');
+    setVersionView('live_run');
     setActiveRunId(runId);
+  }, []);
+
+  const handleInspectChange = useCallback((changeId) => {
+    setInspectorOpen(true);
+    setInspectorTab('versions');
+    setVersionView('timeline');
+    if (changeId) setSelectedChangeId(changeId);
   }, []);
 
   const handleOpenCompare = useCallback((seed) => {
     setInspectorOpen(true);
-    setInspectorTab('compare');
+    setInspectorTab('versions');
+    setVersionView('compare');
     setCompareSeed({
       mode: seed?.changeId ? 'versions' : 'generic',
       changeId: seed?.changeId ?? null,
@@ -376,9 +397,24 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
 
   const handleTriggerSleepView = useCallback(() => {
     setInspectorOpen(true);
-    setInspectorTab('git');
-    setGitSubView('signals');
+    setInspectorTab('evolution');
   }, []);
+
+  function handleInspectorTabKey(event) {
+    const current = INSPECTOR_TABS.findIndex(([tab]) => tab === inspectorTab);
+    const last = INSPECTOR_TABS.length - 1;
+    const next = {
+      ArrowLeft: current === 0 ? last : current - 1,
+      ArrowRight: current === last ? 0 : current + 1,
+      Home: 0,
+      End: last,
+    }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    const [tab] = INSPECTOR_TABS[next];
+    setInspectorTab(tab);
+    event.currentTarget.querySelector(`#inspector-tab-${tab}`).focus();
+  }
 
   async function selectMember(nextId) {
     setSwitchingMember(true);
@@ -396,6 +432,16 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
 
   const readySignals = live.repoTree?.logs?.readyClustersCount ?? 0;
   const openGaps = live.repoTree?.logs?.openGapsCount ?? 0;
+  const tabCounts = {
+    repo: live.repoTree ? <span className="vb-tab-count">{live.repoTree.kb.visibleCount}</span> : null,
+    review: draftsCount > 0 ? <span className="vb-badge vb-badge--guard">{draftsCount}</span> : null,
+    evolution: (
+      <>
+        {readySignals > 0 ? <span className="vb-badge vb-badge--evolve">{readySignals} 就绪</span> : null}
+        {openGaps > 0 ? <span className="vb-badge vb-badge--guard">{openGaps} 缺口</span> : null}
+      </>
+    ),
+  };
   const sseLive = live.sseStatus === 'live';
   const reconnecting = live.sseStatus === 'reconnecting';
   const headVersion = `main@${live.headSha ? live.headSha.slice(0, 7) : 'loading'}`;
@@ -429,11 +475,7 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
             type="button"
             className="vb-head-pill"
             title={sseLive ? `实时总线已连接 · ${headVersion}` : '打开双轨 Git 提交与 CI 视图'}
-            onClick={() => {
-              setInspectorOpen(true);
-              setInspectorTab('git');
-              setGitSubView('timeline');
-            }}
+            onClick={() => handleInspectChange()}
           >
             {sseLive ? <span className="vb-sse-dot vb-sse-dot--live" aria-hidden="true" /> : <GitBranch size={12} aria-hidden="true" />}
             <span>{headVersion}</span>
@@ -474,7 +516,7 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
         {/* Right Global Triggers */}
         <div className="vb-topbar-group">
           {draftsCount > 0 ? <button type="button" className="vb-chip-btn vb-chip-btn--guard" onClick={openReview}>
-            <GitPullRequest size={13} /> 待审 PR ({draftsCount})
+            <GitPullRequest size={13} /> 待审 PR {draftsCount}
           </button> : null}
           {readySignals > 0 ? (
             <button
@@ -549,17 +591,10 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
             onOpenEditor={handleOpenEditor}
             onCompareGeneric={handleOpenCompare}
             onTriggerSleep={handleTriggerSleepView}
-            onInspectSignalTarget={(fb) => {
-              setInspectorOpen(true);
-              setInspectorTab('git');
-              if (fb.changeId) {
-                setSelectedChangeId(fb.changeId);
-                setGitSubView('timeline');
-              } else if (fb.draftId) {
-                openReview();
-              } else {
-                setGitSubView('signals');
-              }
+            onInspectSignalTarget={({ changeId, draftId }) => {
+              if (changeId) handleInspectChange(changeId);
+              else if (draftId) openReview();
+              else handleTriggerSleepView();
             }}
             externalPromptRequest={externalPromptRequest}
             onConsumeExternalPrompt={() => setExternalPromptRequest(null)}
@@ -578,63 +613,37 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
               aria-orientation="vertical"
             />
             <aside className="vb-right-pane">
-              <div className="vb-inspector-tabs">
-                <div className="vb-tab-list" role="tablist">
+              <div className="vb-inspector-tabs" role="tablist" aria-label="仓库检视器" onKeyDown={handleInspectorTabKey}>
+                {INSPECTOR_TABS.map(([tab, label]) => (
                   <button
+                    key={tab}
+                    id={`inspector-tab-${tab}`}
                     type="button"
                     role="tab"
-                    aria-selected={inspectorTab === 'repo'}
-                    className={`vb-tab-btn ${inspectorTab === 'repo' ? 'vb-tab-btn--active' : ''}`}
-                    onClick={() => setInspectorTab('repo')}
+                    aria-selected={inspectorTab === tab}
+                    aria-controls="inspector-panel"
+                    tabIndex={inspectorTab === tab ? 0 : -1}
+                    className="vb-tab-btn"
+                    onClick={() => setInspectorTab(tab)}
                   >
-                    <FolderTree size={13} />
-                    <span>Repo Tree</span>
-                    {live.repoTree ? (
-                      <span className="vb-mono" style={{ fontSize: '10.5px', color: 'var(--ink-muted)' }}>
-                        {live.repoTree.kb.visibleCount}
-                      </span>
-                    ) : null}
+                    {label}
+                    {tabCounts[tab]}
                   </button>
-
-                  <button type="button" role="tab" aria-selected={inspectorTab === 'review'}
-                    className={`vb-tab-btn ${inspectorTab === 'review' ? 'vb-tab-btn--active' : ''}`} onClick={openReview}>
-                    <GitPullRequest size={13} /> 待审 PR
-                    {draftsCount > 0 ? <span className="vb-badge vb-badge--guard">({draftsCount})</span> : null}
-                  </button>
-
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={inspectorTab === 'git'}
-                    className={`vb-tab-btn ${inspectorTab === 'git' ? 'vb-tab-btn--active' : ''}`}
-                    onClick={() => setInspectorTab('git')}
-                  >
-                    <GitBranch size={13} />
-                    <span>Git & CI</span>
-                    {(readySignals > 0 || openGaps > 0) ? (
-                      <span
-                        className={`vb-badge ${readySignals > 0 ? 'vb-badge--evolve' : 'vb-badge--guard'}`}
-                        style={{ height: '16px', padding: '0 4px' }}
-                      >
-                        {readySignals > 0 ? `${readySignals}就绪` : `${openGaps}缺口`}
-                      </span>
-                    ) : null}
-                  </button>
-
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={inspectorTab === 'compare'}
-                    className={`vb-tab-btn ${inspectorTab === 'compare' ? 'vb-tab-btn--active' : ''}`}
-                    onClick={() => setInspectorTab('compare')}
-                  >
-                    <GitCompareArrows size={13} />
-                    <span>Compare</span>
-                  </button>
-                </div>
+                ))}
               </div>
 
-              <div className="vb-inspector-body">
+              <div className="vb-inspector-body" id="inspector-panel" role="tabpanel" aria-labelledby={`inspector-tab-${inspectorTab}`}>
+                {inspectorTab === 'versions' ? (
+                  <div className="vb-version-toolbar">
+                    <div className="vb-version-segments" role="group" aria-label="版本与对照视图">
+                      {VERSION_VIEWS.map(([view, label]) => (
+                        <button key={view} type="button" aria-pressed={versionView === view} onClick={() => setVersionView(view)}>
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
                 {inspectorTab === 'repo' ? (
                   <RepoTreePane
                     key={memberId}
@@ -661,36 +670,31 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
                       onProjectChange(createdName);
                       live.refreshTree();
                     }}
-                    onInspectChange={(changeId) => {
-                      setSelectedChangeId(changeId);
-                      setInspectorTab('git');
-                      setGitSubView('timeline');
-                    }}
+                    onInspectChange={handleInspectChange}
                   />
                 ) : inspectorTab === 'review' ? (
                   <PrReviewPane key={memberId} queue={reviewQueue} workspace={workspace} api={api} onOpenEditor={handleOpenEditor}
                     onSelectDoc={handleSelectDocFromStream} onRefresh={live.refreshTree} />
                 ) : (
                   <Suspense fallback={<div style={{ padding: '16px' }}><Loading>加载面板…</Loading></div>}>
-                    {inspectorTab === 'git' ? (
+                    {inspectorTab === 'evolution' || versionView !== 'compare' ? (
                       <GitCiPane
                         key={memberId}
                         workspace={workspace}
                         api={api}
                         project={project}
                         asOf={asOf}
-                        subView={gitSubView}
-                        onChangeSubView={setGitSubView}
+                        subView={inspectorTab === 'evolution' ? 'signals' : versionView}
                         activeRunId={activeRunId}
                         onSelectRun={setActiveRunId}
+                        onRunStarted={handleRunStarted}
                         selectedChangeId={selectedChangeId}
                         onSelectChange={setSelectedChangeId}
+                        onInspectChange={handleInspectChange}
                         changeVersion={live.changeVersion}
-                        gitOps={live.gitOps}
                         onRefreshWorkspace={live.refreshTree}
                         onOpenCompare={handleOpenCompare}
                         onOpenEditor={handleOpenEditor}
-                        onSelectMember={actions.selectMember}
                         onSendPrompt={(req) => setExternalPromptRequest(req)}
                       />
                     ) : (

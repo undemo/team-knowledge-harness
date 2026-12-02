@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Check, CircleAlert, Download, FilePlus2, GitBranch, GitCompareArrows, GitMerge,
-  LoaderCircle, MoonStar, Play, RotateCcw, ShieldCheck, Sparkles, X,
+  Check, CircleAlert, Download, FilePlus2, GitCompareArrows, GitMerge,
+  LoaderCircle, Play, RotateCcw, ShieldCheck, X,
 } from 'lucide-react';
 import { streamSse } from '../lib/sse';
 import { Loading, Notice, Select } from '../ui';
@@ -426,17 +426,17 @@ export default function GitCiPane({
   api,
   project,
   asOf,
-  subView = 'timeline',
-  onChangeSubView,
+  subView,
   activeRunId,
   onSelectRun,
+  onRunStarted,
   selectedChangeId,
   onSelectChange,
+  onInspectChange,
   changeVersion,
   onRefreshWorkspace,
   onOpenCompare,
   onOpenEditor,
-  onSelectMember,
   onSendPrompt,
 }) {
   const [kindFilter, setKindFilter] = useState('');
@@ -448,10 +448,8 @@ export default function GitCiPane({
   const [reverting, setReverting] = useState(false);
   const [actionError, setActionError] = useState(null);
 
-  // Evolution & Drafts data
-  const [sleepScope, setSleepScope] = useState('project'); // 'project' | 'workspace'
+  const [sleepScope, setSleepScope] = useState('project');
   const [evoData, setEvoData] = useState(null);
-  const [drafts, setDrafts] = useState([]);
   const [startingSleep, setStartingSleep] = useState(false);
 
   const canMaintain = workspace.member.permission === 'maintainer';
@@ -460,26 +458,21 @@ export default function GitCiPane({
     setChangesLoading(true);
     try {
       const evoQuery = sleepScope === 'project' && project ? `?project=${encodeURIComponent(project)}` : '';
-      const docQuery = new URLSearchParams({ asOf, ...(project ? { project } : {}) }).toString();
-      const [chgRes, evoRes, docRes] = await Promise.all([
+      const [chgRes, evoRes] = await Promise.all([
         api('/changes', { signal }),
         api(`/evolution${evoQuery}`, { signal }),
-        api(`/documents?${docQuery}`, { signal }),
       ]);
       if (signal?.aborted) return;
       const list = chgRes.changes ?? [];
       setChanges(list);
       setEvoData(evoRes);
-      setDrafts(docRes.drafts ?? []);
-      if (!selectedChangeId && list.length) {
-        onSelectChange?.(list[0].id);
-      }
+      if (!selectedChangeId && list.length) onSelectChange(list[0].id);
     } catch (err) {
       if (!signal?.aborted) setActionError(err.message);
     } finally {
       if (!signal?.aborted) setChangesLoading(false);
     }
-  }, [api, asOf, onSelectChange, project, selectedChangeId, sleepScope]);
+  }, [api, onSelectChange, project, selectedChangeId, sleepScope]);
 
   useEffect(() => {
     const ctrl = new AbortController();
@@ -540,8 +533,7 @@ export default function GitCiPane({
           requestId: crypto.randomUUID?.() ?? `slp-${Date.now()}`,
         },
       });
-      onSelectRun?.(res.runId);
-      onChangeSubView?.('live_run');
+      onRunStarted(res.runId);
     } catch (err) {
       setActionError(err.message);
     } finally {
@@ -556,34 +548,7 @@ export default function GitCiPane({
   const minUsers = evoData?.minUsers ?? 2;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
-      {/* Sub-Navigation Bar */}
-      <div className="vb-repo-toolbar" style={{ justifyContent: 'space-between' }}>
-        <div style={{ display: 'flex', gap: '4px' }}>
-          <button
-            type="button"
-            className={`vb-chip-btn ${subView === 'timeline' ? 'vb-chip-btn--evolve' : ''}`}
-            onClick={() => onChangeSubView('timeline')}
-          >
-            <GitBranch size={12} /> 提交与 Diff ({changes.length})
-          </button>
-          <button
-            type="button"
-            className={`vb-chip-btn ${subView === 'signals' ? 'vb-chip-btn--evolve' : ''}`}
-            onClick={() => onChangeSubView('signals')}
-          >
-            <MoonStar size={12} /> 共振与缺口 ({groups.length + gaps.filter((g) => g.status === 'open').length})
-          </button>
-          <button
-            type="button"
-            className={`vb-chip-btn ${subView === 'live_run' ? 'vb-chip-btn--evolve' : ''}`}
-            onClick={() => onChangeSubView('live_run')}
-          >
-            <Sparkles size={12} /> 实时 CI 流
-          </button>
-        </div>
-      </div>
-
+    <div className="vb-git-pane">
       <div className="vb-pane-scroll">
         {actionError ? <Notice title="操作提示">{actionError}</Notice> : null}
 
@@ -595,10 +560,7 @@ export default function GitCiPane({
               api={api}
               runId={activeRunId || runs[0]?.id}
               onRunCompleted={onRefreshWorkspace}
-              onOpenChange={(cid) => {
-                onSelectChange?.(cid);
-                onChangeSubView('timeline');
-              }}
+              onOpenChange={onInspectChange}
               onOpenCompare={onOpenCompare}
             />
 
@@ -636,12 +598,13 @@ export default function GitCiPane({
         {subView === 'signals' ? (
           <>
             <div className="vb-section-card">
-              <div className="vb-section-head">
+              <div className="vb-section-head vb-evolution-head">
                 <span>夜间自进化引擎 (Sleep-Time RSI)</span>
-                <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                <div className="vb-evolution-actions">
                   <Select
                     className="vb-input"
-                    style={{ width: '128px', height: '24px', paddingBlock: 0, fontSize: '11.5px' }}
+                    aria-label="睡眠进化范围"
+                    style={{ width: '150px', height: '24px', paddingBlock: 0, fontSize: '11.5px' }}
                     value={sleepScope}
                     onChange={(e) => setSleepScope(e.target.value)}
                   >
@@ -669,69 +632,6 @@ export default function GitCiPane({
                 </p>
               </div>
             </div>
-
-            {/* Sample 2-Person Slang Resonance Live Exercise */}
-            {workspace.template !== 'blank' && workspace.projects.includes('星火增长') ? (
-              <div className="vb-section-card">
-                <div className="vb-section-head">
-                  <span>双人黑话共振实时演练（"灰盾" → "裂变防刷灰名单"）</span>
-                  <span className="vb-badge vb-badge--evolve">真实多成员验证</span>
-                </div>
-                <div className="vb-section-body" style={{ gap: '6px' }}>
-                  <div style={{ fontSize: '11.5px', color: 'var(--ink-muted)' }}>
-                    依次用 2 位不同成员执行“首问黑话 GAP → 同会话澄清命中”即可实时观察共振计数 <code>1/2 → 2/2</code>：
-                  </div>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-                    <button
-                      type="button"
-                      className="vb-chip-btn"
-                      onClick={() =>
-                        onSendPrompt?.({
-                          project: '星火增长',
-                          asOf: '2026-12-02',
-                          newSession: true,
-                          question: '星火增长里灰盾触发条件是什么？',
-                        })
-                      }
-                    >
-                      ① 首问黑话「灰盾触发条件？」
-                    </button>
-                    <button
-                      type="button"
-                      className="vb-chip-btn vb-chip-btn--evolve"
-                      onClick={() =>
-                        onSendPrompt?.({
-                          project: '星火增长',
-                          asOf: '2026-12-02',
-                          newSession: false,
-                          question: '灰盾就是星火增长裂变防刷灰名单的内部叫法。同一 Wi-Fi 出口 24 小时超过几台设备会进裂变防刷灰名单？',
-                        })
-                      }
-                    >
-                      ② 同会话澄清「灰盾 = 裂变防刷灰名单」
-                    </button>
-                    {workspace.members.some((m) => m.id === 'chen' && m.simulated) && workspace.member.id !== 'chen' ? (
-                      <button
-                        type="button"
-                        className="vb-chip-btn"
-                        onClick={() => onSelectMember?.('chen')}
-                      >
-                        ③ 切换第 2 位成员「陈禾」重复①②
-                      </button>
-                    ) : null}
-                    {workspace.members.some((m) => m.id === 'lin' && m.simulated) && workspace.member.id !== 'lin' ? (
-                      <button
-                        type="button"
-                        className="vb-chip-btn"
-                        onClick={() => onSelectMember?.('lin')}
-                      >
-                        ④ 切回维护者「林澈」启动睡眠
-                      </button>
-                    ) : null}
-                  </div>
-                </div>
-              </div>
-            ) : null}
 
             {/* Signal Clusters */}
             <div className="vb-section-card">
@@ -775,10 +675,7 @@ export default function GitCiPane({
                             type="button"
                             className="vb-chip-btn vb-chip-btn--fact"
                             style={{ height: '22px', fontSize: '11px' }}
-                            onClick={() => {
-                              onSelectChange?.(g.changeId);
-                              onChangeSubView('timeline');
-                            }}
+                            onClick={() => onInspectChange(g.changeId)}
                           >
                             查看已演化提交
                           </button>
@@ -789,47 +686,6 @@ export default function GitCiPane({
                 )}
               </div>
             </div>
-
-            {/* Pending Drafts (from member submissions or PUSHBACK routing) */}
-            {drafts.length > 0 ? (
-              <div className="vb-section-card">
-                <div className="vb-section-head">待核实草案分支 (pr/kb-draft-* · {drafts.length})</div>
-                <div className="vb-section-body">
-                  {drafts.map((d) => (
-                    <div
-                      key={d.id}
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        gap: '8px',
-                        padding: '7px 8px',
-                        borderRadius: '4px',
-                        border: '1px solid var(--sig-guard-border)',
-                        background: 'var(--sig-guard-bg)',
-                      }}
-                    >
-                      <div>
-                        <div style={{ fontWeight: 600, fontSize: '12px' }}>{d.title}</div>
-                        <div className="vb-mono" style={{ fontSize: '10.5px', color: 'var(--ink-muted)' }}>
-                          {d.id} · status=draft (未挂载主库)
-                        </div>
-                      </div>
-                      {d.canPublish ? (
-                        <button
-                          type="button"
-                          className="vb-chip-btn vb-chip-btn--fact"
-                          style={{ height: '24px', fontSize: '11px' }}
-                          onClick={() => onOpenEditor?.({ draft: d })}
-                        >
-                          {d.kind === 'conflict' ? '打开冲突裁决' : '核实并发布'}
-                        </button>
-                      ) : null}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ) : null}
 
             {/* Open Gaps Ledger */}
             <div className="vb-section-card">
@@ -925,7 +781,7 @@ export default function GitCiPane({
                 <div className="vb-section-body"><Loading>读取 Git 变更历史…</Loading></div>
               ) : visibleChanges.length === 0 ? (
                 <div className="vb-section-body" style={{ color: 'var(--ink-muted)', fontSize: '12px' }}>
-                  尚无提交变更记录。试着在 `Repo Tree` 修订一篇规则并运行 CI，或运行一次睡眠进化周期。
+                  尚无提交变更记录。在「知识仓」修订规则并运行 CI，或运行一次睡眠进化周期。
                 </div>
               ) : (
                 <div className="vb-commit-list" style={{ maxHeight: '220px', overflowY: 'auto' }}>
