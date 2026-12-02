@@ -1,16 +1,17 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Building2, ChevronDown, FolderTree, GitBranch, GitCompareArrows, Layers3, Moon, MoonStar,
   PanelRightClose, PanelRightOpen, Sun, UserCog,
 } from 'lucide-react';
 import WorkspaceDialog, { permissionLabels } from './WorkspaceDialog';
-import ComparePane from './inspector/ComparePane';
-import GitCiPane from './inspector/GitCiPane';
 import RepoTreePane from './inspector/RepoTreePane';
 import { useLiveWorkspace } from './lib/useLiveWorkspace';
 import ExecutionFeed from './stream/ExecutionFeed';
 import { Button, Loading, Notice } from './ui';
 import { useWorkspace } from './workspace';
+
+const GitCiPane = lazy(() => import('./inspector/GitCiPane'));
+const ComparePane = lazy(() => import('./inspector/ComparePane'));
 
 const THEME_KEY = 'evo.verbose.theme.v1';
 
@@ -475,36 +476,40 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
                       setGitSubView('timeline');
                     }}
                   />
-                ) : inspectorTab === 'git' ? (
-                  <GitCiPane
-                    workspace={workspace}
-                    api={actions.api}
-                    project={project}
-                    asOf={asOf}
-                    subView={gitSubView}
-                    onChangeSubView={setGitSubView}
-                    activeRunId={activeRunId}
-                    onSelectRun={setActiveRunId}
-                    selectedChangeId={selectedChangeId}
-                    onSelectChange={setSelectedChangeId}
-                    changeVersion={live.changeVersion}
-                    gitOps={live.gitOps}
-                    onRefreshWorkspace={live.refreshTree}
-                    onOpenCompare={handleOpenCompare}
-                    onOpenEditor={handleOpenEditor}
-                    onSelectMember={actions.selectMember}
-                    onSendPrompt={(req) => setExternalPromptRequest(req)}
-                  />
                 ) : (
-                  <ComparePane
-                    workspace={workspace}
-                    api={actions.api}
-                    project={project}
-                    asOf={asOf}
-                    seed={compareSeed}
-                    changeVersion={live.changeVersion}
-                    onSelectDoc={handleSelectDocFromStream}
-                  />
+                  <Suspense fallback={<div style={{ padding: '16px' }}><Loading>加载面板…</Loading></div>}>
+                    {inspectorTab === 'git' ? (
+                      <GitCiPane
+                        workspace={workspace}
+                        api={actions.api}
+                        project={project}
+                        asOf={asOf}
+                        subView={gitSubView}
+                        onChangeSubView={setGitSubView}
+                        activeRunId={activeRunId}
+                        onSelectRun={setActiveRunId}
+                        selectedChangeId={selectedChangeId}
+                        onSelectChange={setSelectedChangeId}
+                        changeVersion={live.changeVersion}
+                        gitOps={live.gitOps}
+                        onRefreshWorkspace={live.refreshTree}
+                        onOpenCompare={handleOpenCompare}
+                        onOpenEditor={handleOpenEditor}
+                        onSelectMember={actions.selectMember}
+                        onSendPrompt={(req) => setExternalPromptRequest(req)}
+                      />
+                    ) : (
+                      <ComparePane
+                        workspace={workspace}
+                        api={actions.api}
+                        project={project}
+                        asOf={asOf}
+                        seed={compareSeed}
+                        changeVersion={live.changeVersion}
+                        onSelectDoc={handleSelectDocFromStream}
+                      />
+                    )}
+                  </Suspense>
                 )}
               </div>
             </aside>

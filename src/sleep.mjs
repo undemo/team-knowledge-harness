@@ -621,16 +621,22 @@ export async function proposeHarnessPatch(store, {
         args: { bucket: b.bucket, repairCount: b.repair.length, advanceCount: b.advance.length, minUsers },
       });
     }
-    const res = await complete(REFLECT_CURATE_SYSTEM_PROMPT, JSON.stringify(payload), emit ? {
-      purpose: 'sleep_reflect_curate',
-      onDelta: (delta) => emit({
+    let sawReflectDelta = false;
+    const handleReflectDelta = emit ? (delta) => {
+      sawReflectDelta = true;
+      emit({
         type: 'llm.delta',
         spanId: reflectSpan,
         purpose: 'sleep_reflect_curate',
         scope: { project: b.project, role: b.role },
         rawDelta: delta,
-      }),
+      });
+    } : undefined;
+    const res = await complete(REFLECT_CURATE_SYSTEM_PROMPT, JSON.stringify(payload), handleReflectDelta ? {
+      purpose: 'sleep_reflect_curate',
+      onDelta: handleReflectDelta,
     } : undefined);
+    if (emit && !sawReflectDelta && res.text) handleReflectDelta(res.text);
     tokens += res.tokens;
     calls += 1;
 

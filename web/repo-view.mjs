@@ -16,11 +16,12 @@ function visibleCiCase(entry, actor) {
   };
 }
 
-function projectScopedHarness(ws, actor, revision) {
-  const retrieval = ws.store.readHarness('retrieval', revision);
-  const rawAliases = ws.store.readHarness('aliases', revision).buckets ?? {};
-  const rawRules = ws.store.readHarness('playbook', revision).rules ?? [];
-  const rawCases = ws.store.readHarness('ci-suite', revision).cases ?? [];
+function projectScopedHarness(ws, actor, revision, isMainTip = false) {
+  const refArg = isMainTip ? undefined : revision;
+  const retrieval = ws.store.readHarness('retrieval', refArg);
+  const rawAliases = ws.store.readHarness('aliases', refArg).buckets ?? {};
+  const rawRules = ws.store.readHarness('playbook', refArg).rules ?? [];
+  const rawCases = ws.store.readHarness('ci-suite', refArg).cases ?? [];
 
   const aliasBuckets = {};
   let aliasCount = 0;
@@ -115,7 +116,8 @@ export function buildRepoTree(ws, actor, { project = null, asOf = today(), ref =
     }
   }
 
-  const harness = projectScopedHarness(ws, actor, revision);
+  const isMainTip = ref === 'main' && ws.store.currentBranch() === 'main';
+  const harness = projectScopedHarness(ws, actor, revision, isMainTip);
   const evo = readEvolution(ws.store, {
     ...actor,
     project: project || undefined,
@@ -195,7 +197,8 @@ export function readRepoFile(ws, actor, { filePath, docId = null, ref = 'main', 
   }
 
   if (Object.values(HARNESS_FILES).includes(filePath)) {
-    const harness = projectScopedHarness(ws, actor, revision);
+    const isMainTip = ref === 'main' && ws.store.currentBranch() === 'main';
+  const harness = projectScopedHarness(ws, actor, revision, isMainTip);
     const contentByPath = {
       [HARNESS_FILES.retrieval]: harness.retrieval,
       [HARNESS_FILES.aliases]: { buckets: harness.aliases.buckets },
