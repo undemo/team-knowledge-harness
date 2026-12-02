@@ -3,6 +3,7 @@ import { ArrowRight, FileText, PencilLine, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Markdown } from './content';
 import { Button, IconButton, Loading, Notice, Tag } from './ui';
+import { roleLabel } from './workflow.jsx';
 
 function Document({ document, onEdit }) {
   const title = document.title ?? document.id;
@@ -18,7 +19,7 @@ function Document({ document, onEdit }) {
           <div><dt>负责人</dt><dd>{document.owner || '未指定'}</dd></div>
           <div><dt>生效日期</dt><dd>{document.valid_from || '—'}</dd></div>
           {document.valid_to ? <div><dt>失效日期</dt><dd>{document.valid_to}</dd></div> : null}
-          {document.role ? <div><dt>可见角色</dt><dd>{document.role === 'team' ? '团队成员' : '财务成员'}</dd></div> : null}
+          {document.role ? <div><dt>可见角色</dt><dd>{roleLabel(document.role)}</dd></div> : null}
           <div><dt>文档 ID</dt><dd><code>{document.id}</code></dd></div>
           {document.sha ? (
             <div><dt>版本</dt><dd><Tag><code title={document.sha}>{document.sha.slice(0, 8)}</code></Tag></dd></div>
@@ -28,7 +29,7 @@ function Document({ document, onEdit }) {
       <div className="evidence-body"><Markdown>{body}</Markdown></div>
       <footer className="evidence-footer">
         <Button variant="primary" onClick={() => onEdit(document)}><PencilLine size={16} /> 修订此资料</Button>
-        {document.id === 'travel-stay-v1' ? (
+        {document.id === 'spark-subsidy-v2' ? (
           <button type="button" className="ui-link" onClick={() => onEdit(document, 'sample')}>
             起草示例修订 <ArrowRight size={15} />
           </button>

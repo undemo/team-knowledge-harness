@@ -1,17 +1,49 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight, ArrowUpRight, BookOpen, Briefcase, CalendarDays, ChevronDown,
-  ClipboardList, FileText, IdCard, Layers3, LoaderCircle, SendHorizontal,
+  FileText, Layers3, LoaderCircle, Scale, SendHorizontal,
 } from 'lucide-react';
 import { Button, EmptyState, Loading, Notice } from './ui';
 import { OutgoingTurn, Turn, useTurns } from './Turns';
 
-const sampleProject = '团队运营';
-const sampleSourceOrder = new Map([['travel-hotel', 0], ['onboarding', 1], ['purchase', 2]]);
+const sampleProject = '星火增长';
+const sampleSourceOrder = new Map([
+  ['new_user_subsidy', 0],
+  ['spark_popup_cap', 1],
+  ['spark_onboarding_72h', 2],
+  ['spark_kol_settlement', 3],
+  ['ab_experiment_sop', 4],
+  ['subsidy_approval_redline', 5],
+]);
 const suggestions = [
-  { title: '差旅报销', question: '上海出差，酒店每晚最多能报销多少？', icon: Briefcase, tone: 'blue' },
-  { title: '新人入职', question: '新人入职第一天要完成哪些流程？', icon: IdCard, tone: 'green' },
-  { title: '采购审批', question: '提交办公采购申请前需要谁审批？', icon: ClipboardList, tone: 'amber' },
+  {
+    title: '现行补贴与版本演进',
+    question: '星火增长现在新客首单补贴上限是多少？一线城市能叠加吗？',
+    project: '星火增长',
+    icon: Briefcase,
+    tone: 'blue',
+  },
+  {
+    title: '长会纪要尾段拍板',
+    question: '星火增长 Q4 端内营销弹窗每天最多弹几次？有没有例外情况？',
+    project: '星火增长',
+    icon: FileText,
+    tone: 'green',
+  },
+  {
+    title: '跨项目同名策略澄清',
+    question: '新客补贴政策目前是怎么规定的？',
+    project: null,
+    icon: Layers3,
+    tone: 'amber',
+  },
+  {
+    title: '双口径规则冲突识别',
+    question: '创作者收到限流扣分通知后，几天内可以提交申诉？',
+    project: '青云创作者',
+    icon: Scale,
+    tone: 'blue',
+  },
 ];
 
 function Hero() {
@@ -98,9 +130,9 @@ function Suggestions({ onAsk, disabled }) {
     <section className="chat-suggestions" aria-labelledby="suggestion-title">
       <h2 id="suggestion-title">试试这些问题</h2>
       <div className="chat-suggestion-grid">
-        {suggestions.map(({ title, question, icon: Icon, tone }) => (
+        {suggestions.map(({ title, question, project, icon: Icon, tone }) => (
           <button className="chat-suggestion" type="button" key={title} disabled={disabled}
-            onClick={() => onAsk(question)}>
+            onClick={() => onAsk(question, project)}>
             <span className={`chat-suggestion-icon chat-suggestion-icon--${tone}`}><Icon size={23} /></span>
             <span className="chat-suggestion-copy"><strong>{title}</strong><span>{question}</span></span>
             <ArrowRight size={17} className="chat-suggestion-arrow" aria-hidden="true" />
@@ -127,7 +159,7 @@ function SourceList({ api, project, asOf, navigate, sample }) {
           (sampleSourceOrder.get(first.rule_key) ?? sampleSourceOrder.size)
           - (sampleSourceOrder.get(second.rule_key) ?? sampleSourceOrder.size)
         ));
-        setSources(latest.slice(0, 4));
+        setSources(latest.slice(0, 6));
         setError(null);
       }
     }).catch((failure) => {
@@ -221,9 +253,9 @@ export default function Chat({
     conversation.send(question, selectedProject, selectedDate, resetContext);
   }
 
-  function askSample(question) {
-    if (project !== sampleProject) onProjectChange(sampleProject);
-    send(question, sampleProject);
+  function askSample(question, targetProject = sampleProject) {
+    if (project !== targetProject) onProjectChange(targetProject);
+    send(question, targetProject);
   }
 
   if (!active) return null;

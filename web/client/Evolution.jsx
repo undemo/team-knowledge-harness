@@ -18,7 +18,7 @@ const feedbackTabs = [
 ];
 
 function SampleExercise({ navigate, scope }) {
-  const project = scope || '团队运营';
+  const project = scope || '星火增长';
   return (
     <section className="ui-card wf-side-card wf-exercise">
       <h2>试一次两位成员的团队叫法</h2>
@@ -28,8 +28,8 @@ function SampleExercise({ navigate, scope }) {
         <li>切换另一位模拟成员，重复这两步。切回维护者后，在团队进化查看独立成员数并运行学习周期。</li>
       </ol>
       <div className="wf-chips">
-        <Button size="sm" onClick={() => navigate('chat', { project, question: '小蓝单每晚限额多少？' })}>填入问题<ArrowRight size={14} /></Button>
-        <Button size="sm" onClick={() => navigate('chat', { project, question: '小蓝单是我们对上海差旅住宿报销的叫法。上海住宿每晚最多能报销多少？' })}>填入澄清<ArrowRight size={14} /></Button>
+        <Button size="sm" onClick={() => navigate('chat', { project, question: '灰盾触发条件是什么？' })}>填入问题<ArrowRight size={14} /></Button>
+        <Button size="sm" onClick={() => navigate('chat', { project, question: '灰盾就是我们对星火增长裂变防刷灰名单的内部叫法。同一 Wi-Fi 出口 24 小时超过几台设备会进裂变防刷灰名单？' })}>填入澄清<ArrowRight size={14} /></Button>
       </div>
       <p className="wf-muted">也可以换成你自己取的叫法。</p>
     </section>
@@ -149,7 +149,7 @@ export default function Evolution({ api, workspace, member, project, navigate, r
               </div>
             ) : !listError ? <EmptyState icon={<Sprout size={24} />} title="暂无团队反馈" description="在团队问答中用自己的话补充一个内部叫法、追问下一步，或指出事实有误。" actions={<Button variant="primary" onClick={() => navigate('chat', { project: scope })}>去团队问答<ArrowRight size={15} /></Button>} /> : null
           ) : null}
-          {tab === 'feedback' && !loading && !listError && workspace?.template === 'sample' && (!scope || scope === '团队运营') ? <SampleExercise navigate={navigate} scope={scope} /> : null}
+          {tab === 'feedback' && !loading && !listError && workspace?.template === 'sample' && (!scope || scope === '星火增长') ? <SampleExercise navigate={navigate} scope={scope} /> : null}
           {tab === 'runs' ? (
             selectedRun || runs.length ? (
               <div className="wf-split">

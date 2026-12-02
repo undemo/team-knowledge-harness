@@ -17,9 +17,11 @@ const editorTabs = [
   { value: 'preview', label: '预览与差异' },
 ];
 
-const travelSample = 'travel-stay-v1';
-const travelSampleDate = '2026-12-01';
-const makeSampleRevision = (doc) => documentText(doc).replace(/500(?=\s*元)/g, '650');
+const travelSample = 'spark-subsidy-v2';
+const travelSampleDate = '2026-12-03';
+const makeSampleRevision = (doc) => documentText(doc)
+  .replace(/12(?=\s*元)/g, '16')
+  .replace(/15(?=\s*元)/g, '19');
 const documentStatus = (doc) => doc.state === 'active' ? 'approved' : (doc.state ?? doc.status);
 
 function KnowledgeList({ documents, drafts, projects, initialProject, navigate, onCreateProject, refresh, canCreateProject }) {
@@ -259,7 +261,7 @@ function KnowledgeEditor({ api, member, projects, project, documents, doc, draft
         <Button variant="ghost" size="sm" className="wf-back" onClick={back}><ArrowLeft size={15} />{doc ? '返回资料' : '返回知识库'}</Button>
       </PageHeader>
       <div className="wf-inner">
-        {params.question || draft || appliedSample ? <div className="wf-form-notice"><Notice tone="info" title={draft?.signalIds?.length ? '需要核实的事实' : appliedSample ? '示例修订' : draft ? '待审核草案' : '待补充依据的问题'}>{draft?.question ?? draft?.topic ?? params.question ?? (appliedSample ? '示例把上海住宿上限改为每晚 650 元。你可以继续编辑或预览差异。' : draft?.signalIds?.length ? documentText(draft.document) : undefined)}{draft?.claimed_fact ? <p>{draft.claimed_fact}</p> : null}</Notice></div> : null}
+        {params.question || draft || appliedSample ? <div className="wf-form-notice"><Notice tone="info" title={draft?.signalIds?.length ? '需要核实的事实' : appliedSample ? '示例修订' : draft ? '待审核草案' : '待补充依据的问题'}>{draft?.question ?? draft?.topic ?? params.question ?? (appliedSample ? '示例把星火增长新客首单基础补贴上限由 12 元上调至 16 元（高线城市叠加后最高 19 元）。你可以继续编辑或预览差异。' : draft?.signalIds?.length ? documentText(draft.document) : undefined)}{draft?.claimed_fact ? <p>{draft.claimed_fact}</p> : null}</Notice></div> : null}
         {error ? <div className="wf-form-notice"><Notice>{error}</Notice></div> : null}
         {receipt ? <div className="wf-form-notice"><Notice tone="success" title="修订已提交，等待负责人确认" actions={<Button onClick={() => navigate('knowledge')}>返回知识库</Button>} /></div> : null}
         <form id="knowledge-editor" className="wf-editor-grid" onSubmit={submit} noValidate>
@@ -269,7 +271,7 @@ function KnowledgeEditor({ api, member, projects, project, documents, doc, draft
               <div className="wf-import">
                 {fileName ? <span className="wf-muted">{fileName}</span> : null}
                 {doc?.id === travelSample && documentStatus(doc) === 'approved' && !appliedSample ? <Button size="sm" onClick={() => {
-                  update('body', form.body.replace(/500(?=\s*元)/g, '650'));
+                  update('body', form.body.replace(/12(?=\s*元)/g, '16').replace(/15(?=\s*元)/g, '19'));
                   if (form.valid_from === localDate()) update('valid_from', travelSampleDate);
                   setAppliedSample(true);
                 }}>填入示例调整</Button> : null}

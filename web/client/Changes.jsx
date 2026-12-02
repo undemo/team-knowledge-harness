@@ -43,7 +43,7 @@ function ChangesList({ api, workspace, route, navigate, project }) {
   const [filter, setFilter] = useState('');
   const [revision, setRevision] = useState(0);
   const { loading, data, error } = usePageResource(api, selectedProject ? `/changes?project=${encodeURIComponent(selectedProject)}` : '/changes', revision);
-  const sampleProject = workspace?.template !== 'blank' && projects.some((item) => projectId(item) === '团队运营');
+  const sampleProject = workspace?.template !== 'blank' && projects.some((item) => projectId(item) === '星火增长');
   const allChanges = data?.changes ?? [];
   const changes = filter ? allChanges.filter((entry) => entry.kind === filter) : allChanges;
   return (
@@ -86,7 +86,7 @@ function ChangesList({ api, workspace, route, navigate, project }) {
           <EmptyState icon={<GitMerge size={24} />} title={allChanges.length ? '没有符合条件的变更' : '还没有变更记录'} description={allChanges.length ? '调整筛选条件可查看其他记录。' : '发布一份资料或运行学习周期后，真实的 Git 变更和校验结果会出现在这里。'} actions={
             allChanges.length ? <Button onClick={() => setFilter('')}>清除类型筛选</Button> : <>
               <Button onClick={() => navigate('knowledge')}>打开知识库<ArrowRight size={15} /></Button>
-              {sampleProject ? <Button variant="primary" onClick={() => navigate('knowledge', { edit: 'revision', documentId: 'travel-stay-v1', sample: '1' })}>起草示例修订</Button> : null}
+              {sampleProject ? <Button variant="primary" onClick={() => navigate('knowledge', { edit: 'revision', documentId: 'spark-subsidy-v2', sample: '1' })}>起草示例修订</Button> : null}
             </>
           } />
         )}

@@ -93,33 +93,44 @@ test('turn retries, evidence and member drafts persist through publication and c
     if (system.includes('impact ranker')) return response({ ranked: [] });
     if (system.includes('通用助手')) return { text: '需要团队资料。', tokens: 9 };
     if (system.includes('implicit feedback classifier')) return response({ type: 'NEUTRAL' });
-    if (prompt.includes('[travel-stay-v1]')) {
-      return response({ action: 'answer', state: 'RESOLVED', answer: '每晚 500 元 [travel-stay-v1]。', citations: ['travel-stay-v1'] });
+    if (prompt.includes('[spark-subsidy-v2]')) {
+      return response({ action: 'answer', state: 'RESOLVED', answer: '基础上限 12 元，高线城市最高 15 元 [spark-subsidy-v2]。', citations: ['spark-subsidy-v2'] });
     }
     return response({ action: 'answer', state: 'GAP', answer: '缺少规则。', citations: [] });
   });
   const owner = app.visitor();
   const ws = (await owner('/api/workspaces', { body: { template: 'sample' } })).workspace;
+  assert.deepEqual(ws.projects, ['星火增长', '青云创作者', '本地团购', '智能客服中台']);
   const call = (route, options) => owner('/api/workspaces/' + ws.id + route, options);
+  const initialDocs = (await call('/documents?asOf=2026-12-02')).documents;
+  const teamDocs = (await call('/documents?asOf=2026-12-02', { member: 'zhou' })).documents;
+  assert.equal(initialDocs.length, 38);
+  assert.equal(teamDocs.length, 35);
+  assert.equal(teamDocs.some((d) => d.role === 'finance' || d.status === 'draft'), false);
+  assert.equal(initialDocs.find((d) => d.id === 'spark-subsidy-v1')?.state, 'superseded');
+  assert.equal(initialDocs.find((d) => d.id === 'spark-subsidy-v2')?.state, 'active');
+  assert.equal(initialDocs.find((d) => d.id === 'spark-subsidy-v3-scheduled')?.state, 'scheduled');
+  assert.equal(initialDocs.find((d) => d.id === 'local-commission-v1')?.state, 'expired');
+
   const session = await call('/sessions', { body: {} });
-  const body = { sessionId: session.id, project: '团队运营', asOf: '2026-12-02', question: '上海酒店住宿费可以报销多少？', requestId: 'q1' };
+  const body = { sessionId: session.id, project: '星火增长', asOf: '2026-12-02', question: '星火增长现在新客首单补贴上限是多少？', requestId: 'q1' };
   const [first, retry] = await Promise.all([call('/turns', { body }), call('/turns', { body })]);
   assert.equal(first.id, retry.id);
-  assert.equal(first.trace.citation_titles['travel-stay-v1'], '差旅住宿报销标准');
+  assert.equal(first.trace.citation_titles['spark-subsidy-v2'], '星火增长｜11 月新客首单补贴策略（现行版）');
   const caseRecord = await call('/cases', { body: { turnId: first.id } });
   assert.deepEqual(await call('/cases', { body: { turnId: first.id } }), caseRecord);
-  const evidencePath = `/traces/${first.id}/evidence/travel-stay-v1`;
+  const evidencePath = `/traces/${first.id}/evidence/spark-subsidy-v2`;
   const source = await call(evidencePath);
-  assert.match(source.body, /500 元/);
-  const form = { project: '团队运营', title: '差旅住宿报销标准', body: '上海酒店住宿每人每晚上限 650 元。',
-    role: 'team', owner: '财务组', valid_from: '2026-12-01', supersedes: ['travel-stay-v1'], rule_key: 'travel-hotel' };
+  assert.match(source.body, /12 元/);
+  const form = { project: '星火增长', title: '星火增长｜12 月新客首单补贴策略调整', body: '星火增长新客首单基础补贴上限上调至 16 元。',
+    role: 'team', owner: '增长运营-陈禾', valid_from: '2026-12-03', supersedes: ['spark-subsidy-v2'], rule_key: 'new_user_subsidy' };
   const draft = await call('/knowledge-changes', { body: form, member: 'zhou' });
   assert.equal(draft.status, 'draft');
-  assert.equal((await call('/documents')).documents.length, 3);
-  const receipt = await call('/knowledge-changes', { body: { ...form, source: '财务组确认的补充通知', draftId: draft.draftId } });
+  assert.equal((await call('/documents?asOf=2026-12-02')).documents.length, 38);
+  const receipt = await call('/knowledge-changes', { body: { ...form, source: '增长周会确认的补充通知', draftId: draft.draftId } });
   const run = await waitForJob(call, receipt.runId);
   assert.equal(run.status, 'done');
-  assert.equal((await call('/documents')).drafts.length, 0);
+  assert.equal((await call('/documents?asOf=2026-12-02')).drafts.length, 0);
   const changeId = run.result.changeIds[0];
   const comparison = await call('/comparisons', { body: { mode: 'versions', changeId, project: form.project, question: body.question } });
   assert.equal(comparison.left.sha, (await call('/changes/' + changeId)).baseSha);
@@ -134,7 +145,7 @@ test('turn retries, evidence and member drafts persist through publication and c
   const reverted = await call('/changes/' + changeId + '/revert', { body: { requestId: 'revert-once' } });
   assert.ok(reverted.mergeSha);
   assert.deepEqual(await call('/changes/' + changeId + '/revert', { body: { requestId: 'revert-once' } }), reverted);
-  assert.equal((await call('/documents')).documents.find((d) => d.id === 'travel-stay-v1').state, 'active');
+  assert.equal((await call('/documents?asOf=2026-12-02')).documents.find((d) => d.id === 'spark-subsidy-v2').state, 'active');
 });
 
 test('a retry after an interrupted turn reuses the recorded engine answer', async (t) => {

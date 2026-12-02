@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { initWorkspace, openWorkspace } from '../src/store.mjs';
-import { members, sampleProject, seedSample } from './fixtures.mjs';
+import { members, sampleProjects, seedSample } from './fixtures.mjs';
 
 export const uid = () => randomUUID();
 export const now = () => new Date().toISOString();
@@ -113,8 +113,10 @@ export function workspaceCatalog(directory) {
         registry.prepare('INSERT INTO spaces VALUES (?,?,?)').run(id, name, template);
         for (const m of members) grant.run(visitor, id, m.id);
         const ws = open(id);
-        const project = template === 'sample' ? sampleProject : '我的项目';
-        ws.log.put('project', { id: project, name: project, visibility: 'team' });
+        const projects = template === 'sample' ? sampleProjects : ['我的项目'];
+        for (const project of projects) {
+          ws.log.put('project', { id: project, name: project, visibility: 'team' });
+        }
         registry.exec('COMMIT');
         return ws;
       } catch (error) { registry.exec('ROLLBACK'); throw error; }
