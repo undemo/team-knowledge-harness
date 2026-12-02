@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Check, ChevronDown, ChevronRight, LoaderCircle, ShieldAlert } from 'lucide-react';
+import { useEffect, useId, useState } from 'react';
+import { Check, ChevronDown, ChevronRight, ChevronUp, LoaderCircle, Shield, ShieldAlert } from 'lucide-react';
 import DepthStrip from './DepthStrip';
 
 export function createInitialLiveTrace(seed = {}) {
@@ -129,16 +129,16 @@ function buildSpansFromStoredTrace(trace) {
       args: { project: trace.project, role: trace.role, asOf: trace.as_of },
       result: {
         revision: trace.revision,
-        mountedCount: trace.mounted_doc_ids?.length ?? 0,
+        mountedCount: trace.state === 'CLARIFY' ? null : trace.mounted_doc_ids?.length,
         project: trace.project,
         role: trace.role,
         asOf: trace.as_of,
       },
     },
     {
-      spanId: 'hist_fts5',
+      spanId: 'hist_retrieved',
       kind: 'tool',
-      tool: 'fts5_search',
+      tool: 'retrieved_docs',
       status: 'done',
       durationMs: null,
       args: { query: trace.question },
@@ -199,12 +199,27 @@ function buildSpansFromStoredTrace(trace) {
     args: {},
     result: {
       state: trace.state,
-      verifiedCitations: trace.citations ?? [],
+      citations: trace.citations ?? [],
       tokens: trace.tokens ?? 0,
       calls: trace.calls ?? 0,
     },
   });
   return spans;
+}
+
+function blockedTotal(summary) {
+  return summary.draft + summary.restrictedRole + summary.otherProject;
+}
+
+function TraceStatusIcon({ running, result, tool, size = 12 }) {
+  if (running) return <LoaderCircle size={size} className="vb-trace-icon vb-trace-icon--evolve vb-spin" aria-hidden="true" />;
+  if (tool === 'mount_knowledge' && result?.blockedSummary && blockedTotal(result.blockedSummary) > 0) {
+    return <Shield size={size} className="vb-trace-icon vb-trace-icon--guard" aria-hidden="true" />;
+  }
+  if (tool === 'citation_ground' && (result?.state === 'GAP' || result?.state === 'CONFLICT')) {
+    return <ShieldAlert size={size} className={`vb-trace-icon vb-trace-icon--${result.state === 'GAP' ? 'guard' : 'danger'}`} aria-hidden="true" />;
+  }
+  return <Check size={size} className="vb-trace-icon vb-trace-icon--fact" aria-hidden="true" />;
 }
 
 function summarizeSpan(span) {
@@ -218,16 +233,17 @@ function summarizeSpan(span) {
   if (!r) return span.status === 'running' ? 'executing…' : '';
   switch (span.tool) {
     case 'mount_knowledge': {
-      const b = r.blockedSummary;
-      const blockedTotal = b
-        ? (b.draft ?? 0) + (b.restrictedRole ?? 0) + (b.otherProject ?? 0)
-        : null;
-      return `${r.mountedCount ?? 0} mounted${r.supersededCount ? ` · ${r.supersededCount} superseded` : ''}${blockedTotal != null ? ` · ${blockedTotal} physically isolated` : ''}`;
+      return `${r.mountedCount == null ? '挂载记录' : `${r.mountedCount} mounted`}${r.supersededCount ? ` · ${r.supersededCount} superseded` : ''}${r.blockedSummary ? ` · ${blockedTotal(r.blockedSummary)} physically isolated` : ''}`;
     }
     case 'followup_rewrite':
       return `contextualized → "${r.rewrittenQuestion ?? ''}"`;
-    case 'fts5_search':
-      return `${r.hitCount ?? 0} hits${r.terms?.length ? ` · terms:[${r.terms.slice(0, 4).join(', ')}]` : ''}`;
+    case 'fts5_search': {
+      const first = r.hits[0];
+      const topTitle = first?.title !== first?.docId ? first?.title : null;
+      return `${r.hitCount} 篇命中${topTitle ? ` · Top1: ${topTitle}` : ''}`;
+    }
+    case 'retrieved_docs':
+      return `${r.hitCount} 篇检索记录`;
     case 'clarify_detect':
       return r.ambiguous
         ? `ambiguous across [${r.candidates.join(', ')}] · 0 LLM calls`
@@ -243,7 +259,7 @@ function summarizeSpan(span) {
     case 'rewrite_search':
       return `query="${r.query}" · +${r.addedIds?.length ?? 0} docs`;
     case 'citation_ground':
-      return `state=${r.state} · ${(r.verifiedCitations ?? []).length} verified citations`;
+      return `state=${r.state} · ${r.citations.length} verified citations`;
     case 'ledger_write':
       return r.traceId ? `traces.jsonl✓${r.gapTracked ? ' · gaps.json✓' : ''}` : '';
     case 'signal_classify':
@@ -297,7 +313,7 @@ function SpanDetail({ span, rawMode, onSelectDoc }) {
     return (
       <div className="vb-span-detail">
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-          <span className="vb-badge vb-badge--fact">mounted: {r.mountedCount}</span>
+          {r.mountedCount != null ? <span className="vb-badge vb-badge--fact">mounted: {r.mountedCount}</span> : null}
           {r.supersededCount ? <span className="vb-badge">superseded: {r.supersededCount}</span> : null}
           {b?.draft ? <span className="vb-badge vb-badge--guard">draft isolated: ×{b.draft}</span> : null}
           {b?.restrictedRole ? <span className="vb-badge vb-badge--guard">role isolated: ×{b.restrictedRole}</span> : null}
@@ -322,9 +338,10 @@ function SpanDetail({ span, rawMode, onSelectDoc }) {
     );
   }
 
-  if (span.tool === 'fts5_search') {
+  if (span.tool === 'fts5_search' || span.tool === 'retrieved_docs') {
     return (
       <div className="vb-span-detail">
+        {r.terms?.length ? <span className="vb-search-terms">分词：{r.terms.join(', ')}</span> : null}
         {r.hits?.length ? (
           <div className="vb-hit-list">
             {r.hits.map((h) => (
@@ -395,9 +412,15 @@ function SpanDetail({ span, rawMode, onSelectDoc }) {
   );
 }
 
-export default function TraceTree({ liveTrace, storedTrace, compact = false, onSelectDoc }) {
+export default function TraceTree({ liveTrace, storedTrace, compact = false, defaultCollapsed = false, collapseVersion, onSelectDoc }) {
   const isRunning = liveTrace?.status === 'running';
-  const spans = liveTrace?.spans?.length ? liveTrace.spans : buildSpansFromStoredTrace(storedTrace);
+  const hasLiveSpans = Boolean(liveTrace?.spans.length);
+  const spans = hasLiveSpans ? liveTrace.spans : buildSpansFromStoredTrace(storedTrace);
+  const rowsId = useId();
+  const [collapseOverride, setCollapseOverride] = useState(null);
+  const collapsed = collapseOverride?.version === collapseVersion && collapseOverride?.defaultCollapsed === defaultCollapsed
+    ? collapseOverride.collapsed
+    : defaultCollapsed;
   const [rawOpen, setRawOpen] = useState(null);
   const rawMode = rawOpen !== null;
   const [manualOpen, setManualOpen] = useState({});
@@ -437,9 +460,21 @@ export default function TraceTree({ liveTrace, storedTrace, compact = false, onS
   const revision = (liveTrace?.revision ?? storedTrace?.revision)?.slice(0, 7);
   const totalTokens = storedTrace?.tokens ?? liveTrace?.tokens ?? 0;
   const totalCalls = storedTrace?.calls ?? liveTrace?.calls ?? 0;
-  const elapsedMs = liveTrace?.startedAt
-    ? (liveTrace.finishedAt ?? nowTick) - liveTrace.startedAt
+  const elapsedMs = hasLiveSpans || isRunning
+    ? Math.max(0, (liveTrace.finishedAt ?? nowTick) - liveTrace.startedAt)
     : null;
+  const mount = liveTrace?.mount ?? spans.find((span) => span.tool === 'mount_knowledge')?.result;
+  const isolated = mount?.blockedSummary ? ` (${blockedTotal(mount.blockedSummary)} 隔离)` : '';
+  const stats = [
+    `${totalCalls} LLM`,
+    `${totalTokens.toLocaleString()} tok`,
+    elapsedMs == null ? null : elapsedMs === 0 ? '<1ms' : `${(elapsedMs / 1000).toFixed(2)}s`,
+  ].filter(Boolean).join(' · ');
+  const summary = [
+    hasLiveSpans ? `${spans.length} 步` : null,
+    mount?.mountedCount == null ? null : `${mount.mountedCount} 挂载${isolated}`,
+    stats,
+  ].filter(Boolean).join(' · ');
 
   function isStandardOpen(span) {
     return manualOpen[span.spanId] ?? (span.status === 'running' || Boolean(recentAutoOpen[span.spanId]));
@@ -457,41 +492,36 @@ export default function TraceTree({ liveTrace, storedTrace, compact = false, onS
   return (
     <div className={`vb-trace ${isRunning ? 'vb-trace--running' : ''}`}>
       <div className="vb-trace-header">
-        <div className="vb-trace-header-left">
-          {isRunning ? (
-            <LoaderCircle size={13} className="vb-spin" style={{ color: 'var(--sig-evolve)' }} />
+        <button type="button" className="vb-trace-toggle" aria-expanded={!collapsed} aria-controls={rowsId}
+          onClick={() => setCollapseOverride({ version: collapseVersion, defaultCollapsed, collapsed: !collapsed })}>
+          <TraceStatusIcon size={13} running={isRunning} />
+          {collapsed ? (
+            <span className="vb-trace-summary" title={summary}>{summary}</span>
           ) : (
-            <Check size={13} style={{ color: 'var(--sig-fact)' }} />
+            <>
+              <span className="vb-trace-heading">
+                <strong>{compact ? 'Trace' : 'Awake Execution Trace'}</strong>
+                {!compact ? <span className="vb-trace-meta">{traceId.slice(0, 13)}</span> : null}
+                {revision ? <span className="vb-badge">@{revision}</span> : null}
+              </span>
+              <span className="vb-trace-meta" title={stats}>{stats}</span>
+            </>
           )}
-          <strong style={{ color: 'var(--ink-primary)' }}>
-            {compact ? 'Trace' : 'Awake Execution Trace'}
-          </strong>
-          {!compact && <span style={{ color: 'var(--ink-muted)' }}>{traceId.slice(0, 13)}</span>}
-          {revision ? <span className="vb-badge">@{revision}</span> : null}
-        </div>
-        <div className="vb-trace-header-right">
-          <span style={{ color: 'var(--ink-muted)' }}>
-            {totalCalls} LLM · {totalTokens.toLocaleString()} tok
-            {elapsedMs != null ? ` · ${(elapsedMs / 1000).toFixed(2)}s` : ''}
-          </span>
-          {!compact ? (
-            <button
-              type="button"
-              className="vb-chip-btn"
-              style={{ height: '21px', padding: '0 6px', fontSize: '10.5px' }}
-              onClick={toggleRawMode}
-            >
-              {rawMode ? '标准视图' : '原始载荷'}
-            </button>
-          ) : null}
-        </div>
+          {collapsed ? <ChevronDown size={13} aria-hidden="true" /> : <ChevronUp size={13} aria-hidden="true" />}
+        </button>
+        {!collapsed && !compact ? (
+          <button type="button" className="vb-chip-btn vb-trace-raw" onClick={toggleRawMode}>
+            {rawMode ? '标准视图' : '原始载荷'}
+          </button>
+        ) : null}
       </div>
 
-      <div className="vb-trace-rows">
-        {spans.map((span, idx) => {
+      <div className="vb-trace-rows" id={rowsId} hidden={collapsed}>
+        {!collapsed ? spans.map((span, idx) => {
           const isLast = idx === spans.length - 1;
           const isOpen = rawOpen?.[span.spanId] ?? isStandardOpen(span);
           const setOpen = rawMode ? setRawOpen : setManualOpen;
+          const desc = summarizeSpan(span);
 
           return (
             <div
@@ -505,15 +535,17 @@ export default function TraceTree({ liveTrace, storedTrace, compact = false, onS
                 onClick={() => setOpen((curr) => ({ ...curr, [span.spanId]: !isOpen }))}
               >
                 <span className="vb-span-branch">{isLast ? '└─' : '├─'}</span>
-                {span.status === 'running' ? (
-                  <LoaderCircle size={12} className="vb-spin" style={{ color: 'var(--sig-evolve)', flexShrink: 0 }} />
-                ) : (
-                  <Check size={12} style={{ color: 'var(--sig-fact)', flexShrink: 0 }} />
-                )}
+                <TraceStatusIcon running={span.status === 'running'} result={span.result} tool={span.tool} />
                 <span className="vb-span-tool">{span.tool}</span>
-                <span className="vb-span-desc">{summarizeSpan(span)}</span>
+                <span className="vb-span-desc" title={desc}>{desc}</span>
+                {span.kind === 'llm' && span.durationMs != null && elapsedMs > 0 ? (
+                  <span className="vb-depth-bar vb-span-timebar" aria-hidden="true">
+                    <span className="vb-depth-fill vb-depth-fill--full"
+                      style={{ width: `${Math.min(100, span.durationMs / elapsedMs * 100)}%` }} />
+                  </span>
+                ) : null}
                 {span.durationMs != null ? (
-                  <span className="vb-span-dur">{span.durationMs}ms</span>
+                  <span className="vb-span-dur">{span.durationMs === 0 ? '<1ms' : `${span.durationMs}ms`}</span>
                 ) : null}
                 {isOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
               </button>
@@ -522,7 +554,7 @@ export default function TraceTree({ liveTrace, storedTrace, compact = false, onS
               ) : null}
             </div>
           );
-        })}
+        }) : null}
       </div>
     </div>
   );

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { FilePlus2, GitCompareArrows, ListChecks, RotateCw, ShieldAlert } from 'lucide-react';
+import { FilePlus2, GitCompareArrows, ListChecks, RotateCw, Shield, ShieldAlert } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
@@ -9,6 +9,14 @@ const STATE_BADGE = {
   GAP: { label: 'GAP · 缺少受权依据', cls: 'vb-badge vb-badge--guard' },
   CONFLICT: { label: 'CONFLICT · 同层规则冲突', cls: 'vb-badge vb-badge--danger' },
 };
+
+function matchingRestrictedRoles(trace, overlays) {
+  if (trace?.state !== 'GAP' || !overlays?.length) return [];
+  const text = `${trace.answer}\n${trace.missing_premise ?? ''}`.normalize('NFKC').toLowerCase();
+  const roleIds = new Set(text.match(/[a-z0-9_-]+/g));
+  return overlays.filter(({ role, count }) => count > 0 &&
+    (roleIds.has(role.toLowerCase()) || (role === 'finance' && text.includes('财务'))));
+}
 
 function renderWithCitations(answerText, citations, citationTitles, onSelectCitation) {
   if (!answerText) return null;
@@ -62,6 +70,10 @@ export default function AnswerBlock({
   isStreaming = false,
   canCurate = false,
   readOnly = false,
+  restrictedOverlays,
+  members,
+  switchingMember,
+  onSelectMember,
   onPickCandidate,
   onSelectDoc,
   onOpenEditor,
@@ -77,6 +89,7 @@ export default function AnswerBlock({
   const citationTitles = trace?.citation_titles ?? {};
   const stateInfo = trace?.state ? STATE_BADGE[trace.state] : null;
   const feedback = turn?.feedback;
+  const restrictedRoles = matchingRestrictedRoles(trace, restrictedOverlays);
 
   if (!text && !isStreaming) return null;
 
@@ -93,14 +106,11 @@ export default function AnswerBlock({
 
   return (
     <div className="vb-answer">
-      {stateInfo ? (
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-          <span className={stateInfo.cls}>{stateInfo.label}</span>
-          {trace.missing_premise ? (
-            <span className="vb-mono" style={{ fontSize: '11.5px', color: 'var(--sig-guard)' }}>
-              缺失前提：{trace.missing_premise}
-            </span>
-          ) : null}
+      {stateInfo ? <div><span className={stateInfo.cls}>{stateInfo.label}</span></div> : null}
+      {trace?.missing_premise ? (
+        <div className="vb-guard-callout">
+          <strong>缺失前提</strong>
+          <div>{trace.missing_premise}</div>
         </div>
       ) : null}
 
@@ -115,6 +125,21 @@ export default function AnswerBlock({
         )}
         {isStreaming ? <span className="vb-stream-cursor" aria-hidden="true" /> : null}
       </div>
+
+      {restrictedRoles.map(({ role, count }) => {
+        const member = !readOnly && members.find((candidate) => candidate.simulated && candidate.role === role);
+        return (
+          <div className="vb-guard-callout vb-permission-gap" key={role}>
+            <span><Shield size={14} aria-hidden="true" /> 当前角色已物理隔离 {count} 份 {role} 文档</span>
+            {member ? (
+              <button type="button" className="vb-chip-btn vb-chip-btn--guard" disabled={switchingMember}
+                onClick={() => onSelectMember(member.id)}>
+                {role === 'finance' ? '切换财务身份核验' : `切换 ${role} 身份核验`}
+              </button>
+            ) : <span>联系权限负责人核验</span>}
+          </div>
+        );
+      })}
 
       {/* CLARIFY candidate quick-select buttons */}
       {!readOnly && trace?.state === 'CLARIFY' && trace.candidates?.length ? (
@@ -155,7 +180,7 @@ export default function AnswerBlock({
             </button>
           ))}
 
-          {!readOnly && (trace.state === 'GAP' || trace.state === 'CONFLICT') ? (
+          {!readOnly && !restrictedRoles.length && (trace.state === 'GAP' || trace.state === 'CONFLICT') ? (
             <button
               type="button"
               className="vb-chip-btn vb-chip-btn--guard"

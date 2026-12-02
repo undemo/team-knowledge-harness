@@ -57,7 +57,10 @@ export default function ExecutionFeed({
   onProjectChange,
   onDateChange,
   api,
+  repoTree,
   markFilesTouched,
+  onSelectMember,
+  switchingMember,
   onSelectDoc,
   onOpenEditor,
   onCompareGeneric,
@@ -74,6 +77,7 @@ export default function ExecutionFeed({
   const [input, setInput] = useState('');
   const [activeStream, setActiveStream] = useState(null);
   const [liveTracesByTurnId, setLiveTracesByTurnId] = useState({});
+  const [traceCollapseVersion, setTraceCollapseVersion] = useState(0);
   const [sendError, setSendError] = useState(null);
 
   const streamAbortRef = useRef(null);
@@ -185,6 +189,7 @@ export default function ExecutionFeed({
     let rollingTrace = createInitialLiveTrace();
     let finalizedTurnId = null;
 
+    setTraceCollapseVersion((version) => version + 1);
     setActiveStream({
       requestId,
       sessionId: targetSessionId,
@@ -400,7 +405,7 @@ export default function ExecutionFeed({
           ) : null}
 
           {/* Completed turns */}
-          {turns.map((turn) => (
+          {turns.map((turn, index) => (
             <article className="vb-turn" key={turn.id}>
               <div className="vb-turn-prompt">
                 <span className="vb-prompt-chevron">&gt;</span>
@@ -415,6 +420,8 @@ export default function ExecutionFeed({
               <TraceTree
                 liveTrace={liveTracesByTurnId[turn.id]}
                 storedTrace={turn.trace}
+                defaultCollapsed={showPendingTurn || index < turns.length - 1}
+                collapseVersion={traceCollapseVersion}
                 onSelectDoc={(sel) =>
                   onSelectDoc?.({ ...sel, ref: turn.trace?.revision ?? 'main', traceId: turn.id })
                 }
@@ -424,6 +431,12 @@ export default function ExecutionFeed({
                 turn={turn}
                 canCurate={canCurate}
                 readOnly={readOnly}
+                restrictedOverlays={repoTree && turn.member.id === workspace.member.id && turn.trace.revision === repoTree.headSha
+                  ? repoTree.kb.blockedGroups.restrictedOverlays
+                  : undefined}
+                members={workspace.members}
+                onSelectMember={onSelectMember}
+                switchingMember={switchingMember}
                 onPickCandidate={(cand) =>
                   executeQuestion({
                     question: cand,
@@ -455,6 +468,7 @@ export default function ExecutionFeed({
 
               <TraceTree
                 liveTrace={activeStream.liveTrace}
+                collapseVersion={traceCollapseVersion}
                 onSelectDoc={(sel) =>
                   onSelectDoc?.({ ...sel, ref: activeStream.liveTrace?.revision ?? 'main' })
                 }

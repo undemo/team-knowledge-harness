@@ -24,27 +24,16 @@ function useTheme() {
   return [theme, () => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))];
 }
 
-function MemberMenu({ workspace, onSelect, onManage }) {
+function MemberMenu({ workspace, switching, onSelect, onManage }) {
   const { member, members } = workspace;
   const id = useId();
   const trigger = useRef(null);
   const menu = useRef(null);
-  const [switching, setSwitching] = useState(false);
-  const [error, setError] = useState(null);
 
   async function selectMember(memberId) {
-    setSwitching(true);
-    setError(null);
-    try {
-      await onSelect(memberId);
-      if (menu.current.matches(':popover-open')) {
-        menu.current.hidePopover();
-        trigger.current.focus();
-      }
-    } catch (failure) {
-      setError(failure.message);
-    } finally {
-      setSwitching(false);
+    if (await onSelect(memberId) && menu.current?.matches(':popover-open')) {
+      menu.current.hidePopover();
+      trigger.current.focus();
     }
   }
 
@@ -67,7 +56,6 @@ function MemberMenu({ workspace, onSelect, onManage }) {
             </button>
           );
         })}
-        {error ? <Notice title="无法切换身份">{error}</Notice> : null}
         <div className="vb-member-menu-footer">
           <button type="button" className="vb-member-option" disabled={switching} onClick={() => {
             menu.current.hidePopover();
@@ -96,6 +84,8 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
 
   const [previousMemberId, setPreviousMemberId] = useState(memberId);
   const [showMemberNotice, setShowMemberNotice] = useState(false);
+  const [switchingMember, setSwitchingMember] = useState(false);
+  const [memberSwitchError, setMemberSwitchError] = useState(null);
   const [newSessions, setNewSessions] = useState([]);
   const [activeSessionId, setActiveSessionId] = useState(workspace.sessions[0]?.id ?? null);
   const sessionCreationRef = useRef(null);
@@ -266,6 +256,20 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
     setGitSubView('signals');
   }, []);
 
+  async function selectMember(nextId) {
+    setSwitchingMember(true);
+    setMemberSwitchError(null);
+    try {
+      await actions.selectMember(nextId);
+      return true;
+    } catch (error) {
+      setMemberSwitchError(error.message);
+      return false;
+    } finally {
+      setSwitchingMember(false);
+    }
+  }
+
   const readySignals = live.repoTree?.logs?.readyClustersCount ?? 0;
   const openGaps = live.repoTree?.logs?.openGapsCount ?? 0;
   const sseLive = live.sseStatus === 'live';
@@ -286,6 +290,7 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
           <button
             type="button"
             className="vb-chip-btn vb-workspace-trigger"
+            disabled={switchingMember}
             onClick={(e) => {
               setDialogTrigger(e.currentTarget);
               setDialogPanel('workspace');
@@ -334,7 +339,7 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
             </Select>
           </label>
 
-          <MemberMenu workspace={workspace} onSelect={actions.selectMember} onManage={(trigger) => {
+          <MemberMenu workspace={workspace} switching={switchingMember} onSelect={selectMember} onManage={(trigger) => {
             setDialogTrigger(trigger);
             setDialogPanel('member');
           }} />
@@ -387,7 +392,11 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
           </button>
         </div>
 
-        {memberNoticeVisible ? (
+        {memberSwitchError ? (
+          <div className="vb-member-notice vb-member-notice--error" role="alert">
+            无法切换身份。{memberSwitchError}
+          </div>
+        ) : memberNoticeVisible ? (
           <div className="vb-member-notice" role="status">
             已切换至 {memberName} · {memberRole}，仓库已重挂载
           </div>
@@ -414,7 +423,10 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
             onProjectChange={onProjectChange}
             onDateChange={onDateChange}
             api={api}
+            repoTree={live.repoTree}
             markFilesTouched={live.markFilesTouched}
+            onSelectMember={selectMember}
+            switchingMember={switchingMember}
             onSelectDoc={handleSelectDocFromStream}
             onOpenEditor={handleOpenEditor}
             onCompareGeneric={handleOpenCompare}
