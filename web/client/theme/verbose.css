@@ -1245,6 +1245,68 @@ pre,
   font-size: 11.5px;
 }
 
+.vb-conflict-review,
+.vb-conflict-form,
+.vb-conflict-source {
+  display: grid;
+  gap: 8px;
+}
+
+.vb-conflict-review > .vb-chip-btn,
+.vb-source-link { justify-self: start; }
+
+.vb-conflict-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.vb-conflict-source {
+  align-content: start;
+  padding: 10px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 6px;
+  background: var(--bg-surface);
+  font-size: 12px;
+}
+
+.vb-conflict-source > div { display: flex; align-items: baseline; gap: 7px; }
+.vb-conflict-source b { color: var(--sig-guard); font-family: var(--font-mono); }
+.vb-conflict-source small,
+.vb-review-source span { color: var(--ink-muted); font-size: 11px; }
+.vb-conflict-source blockquote {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin: 0;
+  color: var(--ink-secondary);
+  line-height: 1.5;
+}
+
+.vb-source-link {
+  padding: 0; border: 0; background: transparent; color: var(--sig-hit);
+  font: inherit; cursor: pointer;
+}
+.vb-source-link:hover { text-decoration: underline; }
+.vb-conflict-form { padding: 9px; border: 1px solid var(--sig-guard-border); border-radius: 6px; }
+.vb-conflict-form input[type=radio] { accent-color: var(--sig-evolve); }
+.vb-review-actions, .vb-review-receipt, .vb-review-empty {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 7px; font-size: 12px;
+}
+.vb-review-receipt { padding: 8px; border-radius: 5px; color: var(--sig-fact); background: var(--sig-fact-bg); }
+.vb-review-empty { color: var(--ink-muted); }
+.vb-review-card h3 { margin: 0; font-size: 14px; }
+.vb-review-source {
+  display: grid; gap: 3px; padding: 7px 9px; text-align: left; font: inherit; font-size: 12px;
+  border: 1px solid var(--border-hairline); border-radius: 4px; background: var(--bg-surface); color: var(--ink-primary); cursor: pointer;
+}
+.vb-review-source:hover { border-color: var(--sig-hit-border); }
+.vb-review-note { margin: 0; padding-inline-start: 8px; border-inline-start: 2px solid var(--sig-guard); white-space: pre-wrap; overflow-wrap: anywhere; }
+@container (max-width: 440px) {
+  .vb-conflict-pair { grid-template-columns: 1fr; }
+}
+
 .vb-case-error {
   color: var(--sig-danger);
   font-size: 11.5px;
@@ -1380,9 +1442,12 @@ pre,
   align-items: center;
   gap: 2px;
   height: 100%;
+  max-width: 100%;
+  overflow-x: auto;
 }
 
 .vb-tab-btn {
+  flex-shrink: 0;
   height: 36px;
   display: inline-flex;
   align-items: center;

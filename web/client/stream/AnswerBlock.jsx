@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Copy, FilePlus2, GitCompareArrows, ListChecks, RotateCw, Shield, ShieldAlert } from 'lucide-react';
+import { Check, Copy, FilePlus2, GitCompareArrows, GitPullRequest, ListChecks, RotateCw, Shield, ShieldAlert } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
@@ -64,6 +64,118 @@ function renderWithCitations(answerText, citations, citationTitles, onSelectCita
   );
 }
 
+function conflictPair(docs) {
+  for (const a of docs) {
+    const b = docs.find((other) => other.id !== a.id && a.rule_key && other.rule_key === a.rule_key &&
+      other.project === a.project && other.role === a.role);
+    if (b) return [a, b];
+  }
+  return docs.slice(0, 2);
+}
+
+function sourceExcerpt(body) {
+  const lines = body.split('\n').map((line) => line.trim()).filter((line) => line && !line.startsWith('#'));
+  return (lines.find((line) => /^\d+[.、]\s*/.test(line)) ?? lines[0] ?? '').replace(/^\d+[.、]\s*/, '').replaceAll('**', '');
+}
+
+function ConflictReview({ turn, api, repoDocs, asOf, queue, readOnly, onSelectDoc, onOpenReview, onRefresh, onReask, busy }) {
+  const { trace } = turn;
+  const [sources, setSources] = useState([]);
+  const [loadError, setLoadError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const [formId, setFormId] = useState(null);
+  const [leaning, setLeaning] = useState('交由管理者裁决');
+  const [note, setNote] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [receipt, setReceipt] = useState(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const base = `/traces/${encodeURIComponent(turn.id)}/evidence/`;
+    Promise.all([...new Set(trace.citations)].map((id) => api(base + encodeURIComponent(id), { signal: controller.signal })))
+      .then((docs) => { if (!controller.signal.aborted) setSources(conflictPair(docs)); })
+      .catch((err) => { if (!controller.signal.aborted) setLoadError(err.message); });
+    return () => controller.abort();
+  }, [api, turn.id, trace.citations, attempt]);
+
+  if (loadError) return <div className="vb-review-actions" role="alert">{loadError}
+    <button type="button" className="vb-chip-btn" onClick={() => { setLoadError(''); setAttempt(attempt + 1); }}>重读冲突原文</button></div>;
+  if (sources.length < 2) return null;
+  const [a, b] = sources;
+  const ids = sources.map((doc) => doc.id);
+  const sameScope = a.project === b.project && a.role === b.role;
+  const ruleKey = a.rule_key || b.rule_key;
+  const merged = sources.every(({ id }) => repoDocs.get(id)?.state === 'superseded') &&
+    [...repoDocs.values()].some((doc) => doc.changeId && doc.valid_from <= asOf && doc.project === a.project &&
+      doc.role === a.role && doc.rule_key === ruleKey && ids.every((id) => doc.supersedes.includes(id)));
+  const pending = queue.drafts?.some((d) => d.kind === 'conflict' && ids.every((id) => d.conflictDocIds.includes(id)));
+  const justSubmitted = receipt && (queue.loading || queue.version === receipt.version);
+
+  async function submit(event) {
+    event.preventDefault();
+    setSaving(true);
+    setError('');
+    try {
+      await api('/knowledge-changes', { method: 'POST', body: {
+        requestId: formId, asDraft: true, kind: 'conflict',
+        title: `冲突裁决 · ${turn.question.slice(0, 150)}`, project: a.project, role: a.role, valid_from: trace.as_of,
+        rule_key: ruleKey, supersedes: ids, conflictDocIds: ids, note: [leaning, note.trim()].filter(Boolean).join(' · '),
+        body: [turn.question, ...sources.map((doc, i) => `${i ? 'B' : 'A'} · ${doc.title}（${doc.id}）`)].join('\n\n'),
+      } });
+      setReceipt({ version: queue.version });
+      setFormId(null);
+      onRefresh();
+    } catch (err) { setError(err.message); }
+    finally { setSaving(false); }
+  }
+
+  function reviewAction() {
+    if (merged) return <div className="vb-review-receipt" role="status"><Check size={14} />
+      该冲突已裁决合入
+      {!readOnly ? <button type="button" className="vb-chip-btn vb-chip-btn--fact" disabled={busy}
+        onClick={() => onReask({ question: turn.question, overrideProject: trace.project, overrideAsOf: asOf })}>复问验证</button> : null}
+    </div>;
+    if (pending || justSubmitted) return <div className="vb-review-receipt" role="status"><Check size={14} />
+      已提交 PR 给管理者（原 Owner + 维护者），等待裁决
+      <button type="button" className="vb-chip-btn vb-chip-btn--fact" onClick={onOpenReview}>查看待审 PR</button>
+    </div>;
+    if (readOnly) return null;
+    if (!sameScope) return <p className="vb-section-note">两份资料的项目或角色范围不同，须分别修订。</p>;
+    if (!formId) return <button type="button" className="vb-chip-btn vb-chip-btn--guard" disabled={queue.loading} onClick={() => {
+      setFormId(crypto.randomUUID?.() ?? `conflict-${turn.id}-${Date.now()}`);
+      setError('');
+    }}><GitPullRequest size={13} /> 向管理者提冲突裁决 PR</button>;
+    return <form className="vb-conflict-form" onSubmit={submit}>
+      <div className="vb-review-actions" role="radiogroup" aria-label="裁决倾向">
+        {['倾向采纳 A', '倾向采纳 B', '交由管理者裁决'].map((value) => <label key={value}>
+          <input type="radio" name={formId} checked={leaning === value} onChange={() => setLeaning(value)} /> {value}
+        </label>)}
+      </div>
+      <label className="vb-label">业务场景（可选）
+        <input className="vb-input" value={note} maxLength={2000} onChange={(e) => setNote(e.target.value)} />
+      </label>
+      <div className="vb-review-actions">
+        <button type="submit" className="vb-chip-btn vb-btn-primary" disabled={saving}>{saving ? '提交中…' : '提交冲突 PR'}</button>
+        <button type="button" className="vb-chip-btn" disabled={saving} onClick={() => setFormId(null)}>取消</button>
+        {error ? <span className="vb-case-error" role="alert">{error}</span> : null}
+      </div>
+    </form>;
+  }
+
+  return <section className="vb-conflict-review" aria-label="冲突来源与裁决">
+    <div className="vb-conflict-pair">{sources.map((doc, i) => (
+      <div key={doc.id} className="vb-conflict-source">
+        <div><b>{i ? 'B' : 'A'}</b><strong>{doc.title}</strong></div>
+        <small>Owner · {doc.owner}　{doc.valid_from} 生效</small>
+        <blockquote>{sourceExcerpt(doc.body)}</blockquote>
+        <button type="button" className="vb-source-link" onClick={() => onSelectDoc(doc.id)}>查看原文</button>
+      </div>
+    ))}</div>
+    {reviewAction()}
+  </section>;
+}
+
 export default function AnswerBlock({
   turn,
   streamingText = '',
@@ -81,6 +193,7 @@ export default function AnswerBlock({
   onAddCase,
   onRetryFeedback,
   onInspectSignalTarget,
+  conflictReview,
 }) {
   const [caseState, setCaseState] = useState({});
   const [copyStatus, setCopyStatus] = useState(null);
@@ -89,6 +202,7 @@ export default function AnswerBlock({
   const trace = turn?.trace;
   const text = trace?.answer ?? streamingText;
   const citations = trace?.citations ?? [];
+  const footerCitations = trace?.state === 'CONFLICT' && citations.length === 2 ? [] : citations;
   const citationTitles = trace?.citation_titles ?? {};
   const stateInfo = trace?.state ? STATE_BADGE[trace.state] : null;
   const feedback = turn?.feedback;
@@ -142,6 +256,10 @@ export default function AnswerBlock({
         {isStreaming ? <span className="vb-stream-cursor" aria-hidden="true" /> : null}
       </div>
 
+      {trace?.state === 'CONFLICT' && citations.length >= 2 ? (
+        <ConflictReview turn={turn} {...conflictReview} readOnly={readOnly} onSelectDoc={selectCitation} />
+      ) : null}
+
       {restrictedRoles.map(({ role, count }) => {
         const member = !readOnly && members.find((candidate) => candidate.simulated && candidate.role === role);
         return (
@@ -176,7 +294,7 @@ export default function AnswerBlock({
       {/* Citation pills & Engineering action bar */}
       {trace && !isStreaming ? (
         <div className="vb-answer-footer">
-          {citations.map((docId, i) => (
+          {footerCitations.map((docId, i) => (
             <button
               key={docId}
               type="button"
@@ -189,7 +307,7 @@ export default function AnswerBlock({
             </button>
           ))}
 
-          {!readOnly && !restrictedRoles.length && (trace.state === 'GAP' || trace.state === 'CONFLICT') ? (
+          {!readOnly && !restrictedRoles.length && (trace.state === 'GAP' || (trace.state === 'CONFLICT' && citations.length < 2)) ? (
             <button
               type="button"
               className="vb-chip-btn vb-chip-btn--guard"

@@ -594,7 +594,7 @@ export default function GitCiPane({
               workspace={workspace}
               api={api}
               runId={activeRunId || runs[0]?.id}
-              onRunCompleted={() => onRefreshWorkspace?.()}
+              onRunCompleted={onRefreshWorkspace}
               onOpenChange={(cid) => {
                 onSelectChange?.(cid);
                 onChangeSubView('timeline');
@@ -822,7 +822,7 @@ export default function GitCiPane({
                           style={{ height: '24px', fontSize: '11px' }}
                           onClick={() => onOpenEditor?.({ draft: d })}
                         >
-                          核实并发布
+                          {d.kind === 'conflict' ? '打开冲突裁决' : '核实并发布'}
                         </button>
                       ) : null}
                     </div>

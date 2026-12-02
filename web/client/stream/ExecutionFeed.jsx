@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ChevronDown, CornerDownLeft, Plus, Square, Terminal, TriangleAlert } from 'lucide-react';
 import { streamSse } from '../lib/sse';
 import { Loading, Notice, Select } from '../ui';
@@ -75,6 +75,9 @@ export default function ExecutionFeed({
   onDateChange,
   api,
   repoTree,
+  reviewQueue,
+  onOpenReview,
+  onRefresh,
   markFilesTouched,
   onSelectMember,
   switchingMember,
@@ -118,6 +121,11 @@ export default function ExecutionFeed({
   const readOnly = Boolean(readOnlyBySession[sessionId]);
   const isSample = workspace.template !== 'blank' && workspace.projects.includes('星火增长');
   const canCurate = workspace.member.permission !== 'member';
+  const repoDocs = useMemo(() => {
+    if (!repoTree) return new Map();
+    const { base, projects, overlays } = repoTree.kb;
+    return new Map([...base, ...projects.flatMap((p) => p.docs), ...overlays.flatMap((o) => o.docs)].map((doc) => [doc.id, doc]));
+  }, [repoTree]);
 
   // Load turns when switching session
   const loadTurns = useCallback(async (targetSessionId, signal) => {
@@ -480,6 +488,8 @@ export default function ExecutionFeed({
                 onAddCase={handleAddCase}
                 onRetryFeedback={handleRetryFeedback}
                 onInspectSignalTarget={onInspectSignalTarget}
+                conflictReview={{ api, repoDocs, asOf: repoTree?.asOf, queue: reviewQueue, onOpenReview, onRefresh,
+                  onReask: executeQuestion, busy: isBlockingStream }}
               />
             </article>
           ))}

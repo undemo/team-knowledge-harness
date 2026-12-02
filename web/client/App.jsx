@@ -1,11 +1,12 @@
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from 'react';
 import {
-  Building2, Check, ChevronDown, FolderTree, GitBranch, GitCompareArrows, History, Layers3, Moon,
+  Building2, Check, ChevronDown, FolderTree, GitBranch, GitCompareArrows, GitPullRequest, History, Layers3, Moon,
   PanelRightClose, PanelRightOpen, Sparkles, Sun, UserCog,
 } from 'lucide-react';
 import { resolveMountedDocs } from '../../src/knowledge-versions.mjs';
 import WorkspaceDialog, { Avatar, permissionLabels } from './WorkspaceDialog';
 import RepoTreePane from './inspector/RepoTreePane';
+import PrReviewPane, { useReviewQueue } from './inspector/PrReviewPane';
 import { useLiveWorkspace } from './lib/useLiveWorkspace';
 import ExecutionFeed from './stream/ExecutionFeed';
 import { Button, Loading, Notice, Select } from './ui';
@@ -181,7 +182,7 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
   const [splitRatio, setSplitRatio] = useState(57);
   const [dragging, setDragging] = useState(false);
   const [inspectorOpen, setInspectorOpen] = useState(true);
-  const [inspectorTab, setInspectorTab] = useState('repo'); // 'repo' | 'git' | 'compare'
+  const [inspectorTab, setInspectorTab] = useState(() => window.location.hash === '#review' ? 'review' : 'repo');
   const [searchFocusRequested, setSearchFocusRequested] = useState(false);
 
   const [selectedFile, setSelectedFile] = useState(null);
@@ -255,6 +256,8 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
     project,
     asOf,
   });
+  const draftsCount = live.repoTree?.logs.draftsCount;
+  const reviewQueue = useReviewQueue(api, asOf, draftsCount, live.changeVersion);
   const dateAnchors = useMemo(() => getDateAnchors(live.repoTree, project, workspace.asOf),
     [live.repoTree, project, workspace.asOf]);
   const memberNoticeVisible = showMemberNotice && Boolean(live.repoTree);
@@ -339,11 +342,17 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
     setSelectedFile({ ...sel, ref: sel.ref ?? 'main' });
   }, []);
 
+  const openReview = useCallback(() => {
+    setInspectorOpen(true);
+    setInspectorTab('review');
+  }, []);
+
   const handleOpenEditor = useCallback((req) => {
+    if (req.draft?.kind === 'conflict' && !req.decision) return openReview();
     setInspectorOpen(true);
     setInspectorTab('repo');
     setEditorRequest(req);
-  }, []);
+  }, [openReview]);
 
   const handleRunStarted = useCallback((runId) => {
     setInspectorOpen(true);
@@ -464,6 +473,9 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
 
         {/* Right Global Triggers */}
         <div className="vb-topbar-group">
+          {draftsCount > 0 ? <button type="button" className="vb-chip-btn vb-chip-btn--guard" onClick={openReview}>
+            <GitPullRequest size={13} /> 待审 PR ({draftsCount})
+          </button> : null}
           {readySignals > 0 ? (
             <button
               type="button"
@@ -527,6 +539,9 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
             onDateChange={onDateChange}
             api={api}
             repoTree={live.repoTree}
+            reviewQueue={reviewQueue}
+            onOpenReview={openReview}
+            onRefresh={live.refreshTree}
             markFilesTouched={live.markFilesTouched}
             onSelectMember={selectMember}
             switchingMember={switchingMember}
@@ -540,6 +555,8 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
               if (fb.changeId) {
                 setSelectedChangeId(fb.changeId);
                 setGitSubView('timeline');
+              } else if (fb.draftId) {
+                openReview();
               } else {
                 setGitSubView('signals');
               }
@@ -577,6 +594,12 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
                         {live.repoTree.kb.visibleCount}
                       </span>
                     ) : null}
+                  </button>
+
+                  <button type="button" role="tab" aria-selected={inspectorTab === 'review'}
+                    className={`vb-tab-btn ${inspectorTab === 'review' ? 'vb-tab-btn--active' : ''}`} onClick={openReview}>
+                    <GitPullRequest size={13} /> 待审 PR
+                    {draftsCount > 0 ? <span className="vb-badge vb-badge--guard">({draftsCount})</span> : null}
                   </button>
 
                   <button
@@ -644,6 +667,9 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
                       setGitSubView('timeline');
                     }}
                   />
+                ) : inspectorTab === 'review' ? (
+                  <PrReviewPane key={memberId} queue={reviewQueue} workspace={workspace} api={api} onOpenEditor={handleOpenEditor}
+                    onSelectDoc={handleSelectDocFromStream} onRefresh={live.refreshTree} />
                 ) : (
                   <Suspense fallback={<div style={{ padding: '16px' }}><Loading>加载面板…</Loading></div>}>
                     {inspectorTab === 'git' ? (

@@ -23,6 +23,11 @@ function getWorkspace(workspaceId, memberId) {
 
 function rememberWorkspace(workspace) {
   const selection = readSelection();
+  const url = new URL(window.location.href);
+  if (url.searchParams.has('workspace') && url.searchParams.get('workspace') !== workspace.id) {
+    url.searchParams.set('workspace', workspace.id);
+    window.history.replaceState(null, '', url);
+  }
   localStorage.setItem(selectionKey, JSON.stringify({
     workspaceId: workspace.id,
     members: { ...selection.members, [workspace.id]: workspace.member.id },
@@ -40,6 +45,8 @@ async function initialize() {
   }
 
   const data = await request('/api/bootstrap');
+  const requested = location.searchParams.get('workspace');
+  if (requested) return { ...data, workspace: await getWorkspace(requested, readSelection().members[requested]) };
   if (!data.workspace) {
     return request('/api/workspaces', { method: 'POST', body: { template: 'sample' } });
   }

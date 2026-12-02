@@ -203,21 +203,24 @@ export default function RepoTreePane({
     }
     if (editorRequest.draft) {
       const d = editorRequest.draft;
-      const cleanBody = (d.document?.body || '').replace(/^#\s+.+\n+/, '');
+      const decision = editorRequest.decision;
+      const doc = d.document;
       setEditor({
         mode: 'draft_publish',
         draftId: d.id,
-        project: d.document?.project ?? project ?? '',
-        role: d.document?.role ?? workspace.member.role,
-        title: d.title || d.document?.title || '核实补充规则',
-        owner: workspace.member.name,
-        valid_from: asOf,
+        project: doc.project ?? '',
+        role: doc.role,
+        title: decision?.title ?? d.title,
+        owner: decision?.owner ?? workspace.member.name,
+        valid_from: decision ? doc.valid_from : asOf,
         valid_to: '',
-        rule_key: d.document?.rule_key || '',
-        supersedes: d.document?.supersedes ?? [],
-        body: cleanBody,
-        source: '',
+        rule_key: doc.rule_key || '',
+        supersedes: doc.supersedes,
+        body: decision?.body ?? doc.body.replace(/^#\s+.+\n+/, ''),
+        source: decision?.source ?? '',
+        decision,
       });
+      if (decision) setDrawerExpanded(true);
       return;
     }
     setEditor({
@@ -782,6 +785,7 @@ export default function RepoTreePane({
                     <Select
                       className="vb-input"
                       value={editor.project}
+                      disabled={Boolean(editor.draftId)}
                       onChange={(e) => setEditor({ ...editor, project: e.target.value })}
                     >
                       <option value="">通用规范 (kb/base)</option>
@@ -795,6 +799,7 @@ export default function RepoTreePane({
                     <Select
                       className="vb-input"
                       value={editor.role}
+                      disabled={Boolean(editor.draftId)}
                       onChange={(e) => setEditor({ ...editor, role: e.target.value })}
                     >
                       {(workspace.member.roles ?? ['team', workspace.member.role])
@@ -833,6 +838,7 @@ export default function RepoTreePane({
                     <input
                       className="vb-input vb-mono"
                       value={editor.rule_key}
+                      readOnly={Boolean(editor.decision)}
                       onChange={(e) => setEditor({ ...editor, rule_key: e.target.value })}
                       placeholder="可选，如 new_user_subsidy"
                     />
@@ -854,6 +860,7 @@ export default function RepoTreePane({
 
                 <label className="vb-label">
                   Markdown 正文
+                  {editor.decision?.fusion ? <span className="vb-section-note">请将下方两份原文整理为统一的执行口径。</span> : null}
                   <textarea
                     className="vb-textarea"
                     required
@@ -863,15 +870,16 @@ export default function RepoTreePane({
                   />
                 </label>
 
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                <div className="vb-review-actions">
                   <span className="vb-mono" style={{ fontSize: '11px', color: 'var(--ink-muted)' }}>
                     {editor.supersedes?.length ? `supersedes: [${editor.supersedes.join(', ')}]` : '新增独立资料'}
                   </span>
-                  <button type="submit" className="vb-chip-btn vb-btn-primary" disabled={submitting}>
+                  <button type="submit" className="vb-chip-btn vb-btn-primary"
+                    disabled={submitting || (editor.decision?.fusion && editor.body.trim() === editor.decision.body.trim())}>
                     <Play size={12} />
                     {submitting
                       ? '创建分支中…'
-                      : isFormalPublisher
+                      : editor.decision ? '运行 Semantic CI 并合入' : isFormalPublisher
                         ? '创建 PR 并运行实时 Semantic CI'
                         : '提交至待核实草案分支'}
                   </button>
