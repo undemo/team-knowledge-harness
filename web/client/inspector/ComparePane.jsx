@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Download, FileText, GitCompareArrows, Play, Square } from 'lucide-react';
+import { Download, FileText, GitCompareArrows, Maximize2, Minimize2, Play, Square } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { streamSse } from '../lib/sse';
@@ -8,6 +8,7 @@ import { Loading, Notice, Select } from '../ui';
 import DiffBlock from './DiffBlock';
 
 const QUANTITY_RE = /(?:[￥¥$€£]\s*[0-9][0-9,，]*(?:\.[0-9]+)?|[0-9][0-9,，]*(?:\.[0-9]+)?\s*(?:工作日|个月|人民币|美元|小时|分钟|秒|元|%|％|天|日|周|月|人|位|份|件|次|[KMG]B\b))/gi;
+const signedTokens = new Intl.NumberFormat('en', { signDisplay: 'exceptZero' });
 
 const normQty = (s) => s.normalize('NFKC').toLowerCase().replace(/[\s,，]/g, '');
 
@@ -60,9 +61,24 @@ function downloadJson(filename, payload) {
   URL.revokeObjectURL(url);
 }
 
-function SideColumn({ title, sha, liveTrace, finalSide, diffQuantities, isRunning, onSelectDoc }) {
+function CompareSummary({ left, right, running }) {
+  const sideValue = (side, value) => value ?? (side ? '未提供' : running ? '待完成' : '未完成');
+  const citationCount = (side) => sideValue(side, side?.citations && `${side.citations.length} 篇`);
+  const tokenDiff = left?.tokens != null && right?.tokens != null ? right.tokens - left.tokens : null;
+  return (
+    <div className="vb-compare-summary">
+      <span><strong>结论</strong> {sideValue(left, left?.state)} → {sideValue(right, right?.state)}</span>
+      <span><strong>引用</strong> {citationCount(left)} → {citationCount(right)}</span>
+      <span><strong>Token 差</strong> {tokenDiff == null ? '—' : signedTokens.format(tokenDiff)}</span>
+    </div>
+  );
+}
+
+function SideColumn({ title, sha, asOf, liveTrace, finalSide, diffQuantities, isRunning, onSelectDoc }) {
   const answer = finalSide?.answer ?? liveTrace?.answerText ?? '';
   const state = finalSide?.state ?? null;
+  const revision = sha ?? liveTrace?.revision;
+  const evidenceDate = finalSide?.as_of ?? liveTrace?.mount?.asOf ?? asOf;
   const docsById = new Map((finalSide?.documents ?? []).map((d) => [d.id, d]));
   const citations = finalSide?.citations ?? [];
 
@@ -93,7 +109,7 @@ function SideColumn({ title, sha, liveTrace, finalSide, diffQuantities, isRunnin
               {state}
             </span>
           ) : null}
-          {sha ? <span className="vb-badge">@{sha.slice(0, 7)}</span> : <span className="vb-badge">0 挂载</span>}
+          {revision ? <span className="vb-badge">@{revision.slice(0, 7)}</span> : null}
         </div>
       </div>
 
@@ -102,7 +118,7 @@ function SideColumn({ title, sha, liveTrace, finalSide, diffQuantities, isRunnin
           <TraceTree
             liveTrace={liveTrace}
             compact
-            onSelectDoc={(sel) => onSelectDoc?.({ ...sel, ref: sha || 'main' })}
+            onSelectDoc={(sel) => onSelectDoc?.({ ...sel, ref: revision, asOf: evidenceDate })}
           />
         ) : null}
 
@@ -121,7 +137,9 @@ function SideColumn({ title, sha, liveTrace, finalSide, diffQuantities, isRunnin
         ) : isRunning ? (
           <Loading>流式执行中…</Loading>
         ) : (
-          <span style={{ color: 'var(--ink-muted)', fontSize: '12px' }}>输入问题运行双流对照后展示实时工具链与回答差异。</span>
+          <span style={{ color: 'var(--ink-muted)', fontSize: '12px' }}>
+            {liveTrace ? '本列未完成。' : '输入问题运行双流对照后展示实时工具链与回答差异。'}
+          </span>
         )}
 
         {finalSide ? (
@@ -139,7 +157,9 @@ function SideColumn({ title, sha, liveTrace, finalSide, diffQuantities, isRunnin
                       onClick={() =>
                         onSelectDoc?.({
                           docId: cid,
-                          ref: finalSide.sha || sha || 'main',
+                          ref: revision,
+                          asOf: evidenceDate,
+                          tail: finalSide.page_in_doc_ids?.includes(cid),
                           title: doc?.title || cid,
                         })
                       }
@@ -152,10 +172,14 @@ function SideColumn({ title, sha, liveTrace, finalSide, diffQuantities, isRunnin
               </div>
             ) : null}
             <div className="vb-mono" style={{ fontSize: '10.5px', color: 'var(--ink-muted)' }}>
-              {finalSide.calls ?? 1} LLM · {(finalSide.tokens ?? 0).toLocaleString()} tok ·{' '}
-              {finalSide.material === 'question_only'
-                ? '仅接收原问题'
-                : `${finalSide.retrieved_doc_ids?.length ?? 0} 检索 / ${finalSide.page_in_doc_ids?.length ?? 0} Page-In`}
+              {[
+                finalSide.calls != null && `${finalSide.calls} LLM`,
+                finalSide.tokens != null && `${finalSide.tokens.toLocaleString()} tok`,
+                finalSide.material === 'question_only'
+                  ? '仅接收原问题'
+                  : finalSide.retrieved_doc_ids && finalSide.page_in_doc_ids &&
+                    `${finalSide.retrieved_doc_ids.length} 检索 / ${finalSide.page_in_doc_ids.length} Page-In`,
+              ].filter(Boolean).join(' · ')}
             </div>
           </div>
         ) : null}
@@ -179,12 +203,14 @@ export default function ComparePane({
   const [cmpProject, setCmpProject] = useState(project || '');
   const [cmpAsOf, setCmpAsOf] = useState(asOf);
   const [question, setQuestion] = useState('');
+  const [wide, setWide] = useState(false);
 
   const [running, setRunning] = useState(false);
   const [error, setError] = useState(null);
-  const [leftTrace, setLeftTrace] = useState(null);
-  const [rightTrace, setRightTrace] = useState(null);
-  const [result, setResult] = useState(null);
+  const [comparison, setComparison] = useState(null);
+  const requestChangeId = mode === 'versions' ? changeId : '';
+  const comparisonKey = `${mode}:${requestChangeId}`;
+  const { result, leftTrace, rightTrace } = comparison?.key === comparisonKey ? comparison : {};
 
   const abortRef = useRef(null);
 
@@ -198,9 +224,7 @@ export default function ComparePane({
         if (ctrl.signal.aborted) return;
         const eligible = (res.changes ?? []).filter((c) => c.baseSha && (c.mergeSha || c.proposalSha));
         setChanges(eligible);
-        if (!changeId && eligible.length) {
-          setChangeId(eligible[0].id);
-        }
+        if (eligible.length) setChangeId((current) => current || eligible[0].id);
       })
       .catch(() => {});
     return () => ctrl.abort();
@@ -222,20 +246,20 @@ export default function ComparePane({
 
   // Load saved comparison record when mode/changeId changes
   useEffect(() => {
+    if (mode === 'versions' && !requestChangeId) return undefined;
     const ctrl = new AbortController();
-    const qs = mode === 'versions' && changeId ? `?changeId=${encodeURIComponent(changeId)}` : '';
-    if (mode === 'versions' && !changeId) return undefined;
+    const qs = requestChangeId ? `?changeId=${encodeURIComponent(requestChangeId)}` : '';
     api(`/comparisons${qs}`, { signal: ctrl.signal })
       .then((res) => {
-        if (ctrl.signal.aborted || running) return;
-        if (res.comparison && res.comparison.mode === mode) {
-          setResult(res.comparison);
-          if (!question && res.comparison.question) setQuestion(res.comparison.question);
-        }
+        if (ctrl.signal.aborted || abortRef.current || res.comparison?.mode !== mode) return;
+        setComparison((current) => current?.key === comparisonKey && current.leftTrace
+          ? current
+          : { key: comparisonKey, result: res.comparison });
+        setQuestion((current) => current || res.comparison.question);
       })
       .catch(() => {});
     return () => ctrl.abort();
-  }, [api, mode, changeId]);
+  }, [api, comparisonKey, mode, requestChangeId]);
 
   // When selecting a change, align scope & future valid_from if applicable
   useEffect(() => {
@@ -267,12 +291,11 @@ export default function ComparePane({
     abortRef.current = ctrl;
     setRunning(true);
     setError(null);
-    setResult(null);
 
     let lState = createInitialLiveTrace({ traceId: 'left' });
     let rState = createInitialLiveTrace({ traceId: 'right' });
-    setLeftTrace(lState);
-    setRightTrace(rState);
+    let completedResult = null;
+    setComparison({ key: comparisonKey, leftTrace: lState, rightTrace: rState });
 
     try {
       await streamSse(`/api/workspaces/${encodeURIComponent(workspace.id)}/comparisons/stream`, {
@@ -289,37 +312,37 @@ export default function ComparePane({
         onEvent({ event, data }) {
           if (data?.side === 'left') {
             lState = applyTraceEvent(lState, event, data);
-            setLeftTrace(lState);
-            return;
-          }
-          if (data?.side === 'right') {
+          } else if (data?.side === 'right') {
             rState = applyTraceEvent(rState, event, data);
-            setRightTrace(rState);
-            return;
-          }
-          if (event === 'comparison.done') {
+          } else if (event === 'comparison.done') {
             lState = applyTraceEvent(lState, 'comparison.done', data);
             rState = applyTraceEvent(rState, 'comparison.done', data);
-            setLeftTrace(lState);
-            setRightTrace(rState);
-            setResult(data.comparison);
+            completedResult = data.comparison;
+          } else {
+            if (event === 'comparison.error') setError(data.message || '对比未完成');
             return;
           }
-          if (event === 'comparison.error') {
-            setError(data.message || '对比未完成');
-          }
+          setComparison({ key: comparisonKey, leftTrace: lState, rightTrace: rState, result: completedResult });
         },
       });
     } catch (err) {
       if (err?.name !== 'AbortError') setError(err.message);
     } finally {
+      if (!completedResult) {
+        const failure = { message: ctrl.signal.aborted ? '已停止' : '对比未完成' };
+        setComparison({
+          key: comparisonKey,
+          leftTrace: applyTraceEvent(lState, 'comparison.error', failure),
+          rightTrace: applyTraceEvent(rState, 'comparison.error', failure),
+        });
+      }
       setRunning(false);
       if (abortRef.current === ctrl) abortRef.current = null;
     }
   }
 
-  const leftQuantities = result ? extractQuantities(result.left?.answer) : null;
-  const rightQuantities = result ? extractQuantities(result.right?.answer) : null;
+  const leftQuantities = result?.left?.answer ? extractQuantities(result.left.answer) : null;
+  const rightQuantities = result?.right?.answer ? extractQuantities(result.right.answer) : null;
   const leftDiffSet = leftQuantities && rightQuantities
     ? new Set([...leftQuantities].filter((q) => !rightQuantities.has(q)))
     : null;
@@ -334,23 +357,33 @@ export default function ComparePane({
   ];
 
   return (
-    <div className="vb-pane-scroll">
+    <div className={`vb-pane-scroll${wide ? ' vb-compare-pane--wide' : ''}`}>
       <div className="vb-section-card">
         <div className="vb-section-head">
           <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
             <GitCompareArrows size={13} style={{ color: 'var(--sig-evolve)' }} />
             <span>双 SSE 通道并行对照 Arena (record=false 零账本污染)</span>
           </span>
-          {result ? (
+          <div className="vb-compare-actions">
             <button
               type="button"
-              className="vb-chip-btn"
-              style={{ height: '22px', fontSize: '11px' }}
-              onClick={() => downloadJson(`comparison-${result.id}.json`, result)}
+              className="vb-chip-btn vb-arena-toggle"
+              aria-pressed={wide}
+              onClick={() => setWide((current) => !current)}
             >
-              <Download size={11} /> 导出 JSON
+              {wide ? <Minimize2 size={11} /> : <Maximize2 size={11} />}
+              {wide ? '退出宽屏 Arena' : '宽屏 Arena'}
             </button>
-          ) : null}
+            {result ? (
+              <button
+                type="button"
+                className="vb-chip-btn"
+                onClick={() => downloadJson(`comparison-${result.id}.json`, result)}
+              >
+                <Download size={11} /> 导出 JSON
+              </button>
+            ) : null}
+          </div>
         </div>
 
         <form className="vb-section-body" onSubmit={handleRun}>
@@ -470,14 +503,19 @@ export default function ComparePane({
 
       {error ? <Notice title="对比未完成">{error}</Notice> : null}
 
+      {running || comparison?.key === comparisonKey ? (
+        <CompareSummary left={result?.left} right={result?.right} running={running} />
+      ) : null}
+
       {/* Parallel Side-by-Side Live Execution Trees + Answers */}
       <div className="vb-compare-split">
         <SideColumn
           title={mode === 'generic' ? 'LEFT · 通用模型 (无挂载)' : 'LEFT · 变更前 (baseSha)'}
-          sha={mode === 'generic' ? null : (result?.left?.sha ?? selectedChange?.baseSha ?? null)}
+          sha={mode === 'generic' ? null : (result?.left?.sha ?? selectedChange?.baseSha)}
+          asOf={result?.asOf ?? cmpAsOf}
           liveTrace={leftTrace}
           finalSide={result?.left}
-          diffQuantities={mode === 'versions' ? leftDiffSet : null}
+          diffQuantities={leftDiffSet}
           isRunning={running}
           onSelectDoc={onSelectDoc}
         />
@@ -485,9 +523,10 @@ export default function ComparePane({
         <SideColumn
           title={mode === 'generic' ? 'RIGHT · EvoHarness' : 'RIGHT · 变更后 (mergeSha)'}
           sha={result?.right?.sha ?? (mode === 'versions' ? (selectedChange?.mergeSha ?? selectedChange?.proposalSha) : null)}
+          asOf={result?.asOf ?? cmpAsOf}
           liveTrace={rightTrace}
           finalSide={result?.right}
-          diffQuantities={mode === 'versions' ? rightDiffSet : null}
+          diffQuantities={rightDiffSet}
           isRunning={running}
           onSelectDoc={onSelectDoc}
         />

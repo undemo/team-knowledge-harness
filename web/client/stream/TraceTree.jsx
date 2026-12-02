@@ -251,8 +251,8 @@ function summarizeSpan(span) {
     case 'preview_scan': {
       const docs = r.docs ?? [];
       const trunc = docs.filter((d) => d.truncated).length;
-      const full = docs.filter((d) => d.fullText).length;
-      return `${docs.length} docs scanned · ${trunc} truncated${full ? ` · ${full} full page-in` : ''}`;
+      const full = docs.filter((d) => d.full).length;
+      return `${docs.length} docs scanned · ${trunc} truncated${full ? ` · ${full} full` : ''}`;
     }
     case 'page_in_fetch':
       return `expanded ${(r.expandedIds ?? []).join(', ') || '0 docs'}`;
@@ -374,7 +374,7 @@ function SpanDetail({ span, rawMode, onSelectDoc }) {
     return (
       <div className="vb-span-detail">
         {(r.docs ?? []).map((doc) => (
-          <DepthStrip key={doc.docId} doc={doc} onSelectDoc={onSelectDoc} />
+          <DepthStrip key={doc.id} doc={doc} onSelectDoc={onSelectDoc} />
         ))}
       </div>
     );
@@ -392,7 +392,12 @@ function SpanDetail({ span, rawMode, onSelectDoc }) {
               <button
                 type="button"
                 className="vb-doc-link"
-                onClick={() => onSelectDoc?.({ docId: f.docId, path: f.path, title: f.title })}
+                onClick={() => onSelectDoc?.({
+                  docId: f.docId,
+                  path: f.path,
+                  title: f.title,
+                  tail: span.tool === 'page_in_fetch',
+                })}
               >
                 {f.docId}
               </button>

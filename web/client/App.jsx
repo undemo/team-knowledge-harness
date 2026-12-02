@@ -216,12 +216,7 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
   const handleSelectDocFromStream = useCallback((sel) => {
     setInspectorOpen(true);
     setInspectorTab('repo');
-    setSelectedFile({
-      docId: sel.docId ?? null,
-      path: sel.path ?? null,
-      ref: sel.ref ?? 'main',
-      title: sel.title ?? sel.docId ?? sel.path,
-    });
+    setSelectedFile({ ...sel, ref: sel.ref ?? 'main' });
   }, []);
 
   const handleOpenEditor = useCallback((req) => {
@@ -404,11 +399,8 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
       </header>
 
       {/* Split-Screen Live Workbench */}
-      <div className="vb-workbench" ref={workbenchRef}>
-        <section
-          className="vb-left-pane"
-          style={{ flex: inspectorOpen ? `0 0 ${splitRatio}%` : '1 1 100%' }}
-        >
+      <div className="vb-workbench" ref={workbenchRef} style={{ '--vb-split-ratio': `${splitRatio}%` }}>
+        <section className="vb-left-pane">
           <ExecutionFeed
             key={memberId}
             workspace={workspace}

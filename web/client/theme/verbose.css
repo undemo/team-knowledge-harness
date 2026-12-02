@@ -480,6 +480,7 @@ pre,
 }
 
 .vb-left-pane {
+  flex: 1 1 100%;
   min-width: 360px;
   height: 100%;
   display: flex;
@@ -1230,6 +1231,26 @@ pre,
 }
 
 /* RepoTreePane */
+.vb-repo-pane,
+.vb-repo-content {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.vb-repo-pane {
+  height: 100%;
+}
+
+.vb-repo-content {
+  flex: 1;
+  min-height: 0;
+}
+
+.vb-repo-content[hidden] {
+  display: none;
+}
+
 .vb-repo-toolbar {
   display: flex;
   align-items: center;
@@ -1474,14 +1495,33 @@ pre,
 
 /* Bottom File Drawer / Editor inside Right Pane */
 .vb-file-drawer {
-  height: 52%;
-  min-height: 220px;
   flex-shrink: 0;
   border-top: 1px solid var(--border-strong);
   background: var(--bg-canvas);
   display: flex;
   flex-direction: column;
   overflow: hidden;
+}
+
+.vb-file-resizer {
+  display: grid;
+  flex: 0 0 10px;
+  place-items: center;
+  background: var(--bg-elevated);
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+.vb-file-resizer::before {
+  content: '';
+  width: 28px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--border-strong);
+}
+
+.vb-file-resizer:is(:hover, :focus-visible)::before {
+  background: var(--sig-evolve);
 }
 
 .vb-file-drawer-head {
@@ -1496,11 +1536,53 @@ pre,
   font-size: 11.5px;
 }
 
+.vb-file-drawer-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vb-file-drawer-actions {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 4px;
+}
+
+.vb-file-drawer-actions .vb-chip-btn {
+  height: 22px;
+  font-size: 11px;
+}
+
+.vb-file-drawer-actions .vb-drawer-icon {
+  padding: 0 5px;
+}
+
 .vb-file-drawer-body {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   padding: 12px;
+}
+
+.vb-file-prose {
+  overflow-wrap: anywhere;
+}
+
+.vb-file-prose img {
+  max-width: 100%;
+}
+
+.vb-file-prose pre,
+.vb-file-prose table {
+  display: block;
+  overflow-x: auto;
+}
+
+.vb-file-prose :is(th, td) {
+  padding: 4px 8px;
+  border: 1px solid var(--border-hairline);
 }
 
 .vb-code-block {
@@ -1745,6 +1827,42 @@ pre,
 }
 
 /* Compare Dual-Stream Arena */
+.vb-compare-actions,
+.vb-compare-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+
+.vb-compare-actions {
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.vb-compare-actions .vb-chip-btn {
+  height: 22px;
+  font-size: 11px;
+}
+
+.vb-arena-toggle[aria-pressed='true'] {
+  color: var(--sig-evolve);
+  border-color: var(--sig-evolve-border);
+  background: var(--sig-evolve-bg);
+}
+
+.vb-compare-summary {
+  padding: 7px 10px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 6px;
+  color: var(--ink-secondary);
+  background: var(--bg-canvas);
+  font-size: 12px;
+}
+
+.vb-compare-summary strong {
+  color: var(--ink-primary);
+}
+
 .vb-compare-split {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2042,7 +2160,17 @@ pre,
 
 @media (width > 960px) {
   .vb-left-pane:has(+ .vb-resizer) {
+    flex: 0 0 var(--vb-split-ratio);
     max-width: calc(100% - var(--vb-inspector-min) - var(--vb-resizer-width));
+  }
+
+  .vb-workbench:has(.vb-compare-pane--wide) .vb-left-pane {
+    flex-basis: 30%;
+    min-width: 0;
+  }
+
+  .vb-workbench:has(.vb-compare-pane--wide) .vb-resizer {
+    display: none;
   }
 }
 
@@ -2050,11 +2178,12 @@ pre,
   .vb-workbench {
     flex-direction: column;
   }
-  .vb-resizer {
+  .vb-resizer,
+  .vb-arena-toggle {
     display: none;
   }
   .vb-left-pane {
-    flex: 1 !important;
+    flex: 1;
   }
   .vb-left-pane,
   .vb-right-pane {

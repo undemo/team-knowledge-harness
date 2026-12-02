@@ -93,6 +93,16 @@ export default function AnswerBlock({
 
   if (!text && !isStreaming) return null;
 
+  function selectCitation(docId) {
+    onSelectDoc?.({
+      docId,
+      ref: trace.revision,
+      asOf: trace.as_of,
+      tail: trace.page_in_doc_ids?.includes(docId),
+      title: citationTitles[docId] ?? docId,
+    });
+  }
+
   async function handleAddCase() {
     if (!turn?.id || caseState === 'saving') return;
     setCaseState('saving');
@@ -115,14 +125,7 @@ export default function AnswerBlock({
       ) : null}
 
       <div className="vb-answer-prose">
-        {renderWithCitations(text, citations, citationTitles, (docId) =>
-          onSelectDoc?.({
-            docId,
-            ref: trace?.revision ?? 'main',
-            title: citationTitles?.[docId] ?? docId,
-            traceId: turn?.id,
-          })
-        )}
+        {renderWithCitations(text, citations, citationTitles, selectCitation)}
         {isStreaming ? <span className="vb-stream-cursor" aria-hidden="true" /> : null}
       </div>
 
@@ -166,14 +169,7 @@ export default function AnswerBlock({
               type="button"
               className="vb-chip-btn"
               style={{ height: '24px', fontSize: '11.5px' }}
-              onClick={() =>
-                onSelectDoc?.({
-                  docId,
-                  ref: trace.revision ?? 'main',
-                  title: citationTitles[docId] ?? docId,
-                  traceId: turn.id,
-                })
-              }
+              onClick={() => selectCitation(docId)}
             >
               <span className="vb-mono" style={{ color: 'var(--sig-fact)', fontWeight: 600 }}>[{i + 1}]</span>
               <span>{citationTitles[docId] ?? docId}</span>

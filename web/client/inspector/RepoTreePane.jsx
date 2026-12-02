@@ -1,7 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  ChevronDown, ChevronRight, Edit3, FileCode2, FilePlus2, FileText, Folder, FolderPlus, Lock, LockOpen, Play, X,
+  ChevronDown, ChevronRight, Edit3, FileCode2, FilePlus2, FileText, Folder, FolderPlus, Lock, LockOpen,
+  Maximize2, Minimize2, Play, X,
 } from 'lucide-react';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import { Loading, Notice, Select } from '../ui';
 import DiffBlock from './DiffBlock';
 
@@ -12,6 +15,22 @@ const DOC_STATE_META = {
 };
 
 const compactChars = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
+
+function findTextMatch(element, terms) {
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  const needles = terms.map((term) => term.replace(/[.*+?^$\{\}()|[\]\\]/g, '\\$&'));
+  const pattern = new RegExp(needles.join('|'), 'iu');
+  while (walker.nextNode()) {
+    const text = walker.currentNode;
+    const offset = text.data.search(pattern);
+    if (offset < 0) continue;
+    const range = new Range();
+    range.setStart(text, offset);
+    range.collapse(true);
+    return range.getBoundingClientRect();
+  }
+  return null;
+}
 
 function PulseBadge({ pulse }) {
   if (!pulse) return null;
@@ -60,14 +79,25 @@ export default function RepoTreePane({
     logs: true,
   });
   const [openProjects, setOpenProjects] = useState({});
-  const [fileContent, setFileContent] = useState(null);
-  const [fileLoading, setFileLoading] = useState(false);
-  const [fileError, setFileError] = useState(null);
+  const [fileRead, setFileRead] = useState(null);
+  const [sourceSelection, setSourceSelection] = useState(null);
+  const [drawerHeight, setDrawerHeight] = useState(52);
+  const [drawerExpanded, setDrawerExpanded] = useState(false);
+  const paneRef = useRef(null);
+  const drawerBody = useRef(null);
+  const fileText = useRef(null);
 
   // Editor state: null | { mode: 'create' | 'revise' | 'draft_publish', ...fields }
   const [editor, setEditor] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitNotice, setSubmitNotice] = useState(null);
+
+  const fileAsOf = selectedFile?.asOf ?? asOf;
+  const fileResponse = fileRead && fileRead.selection === selectedFile && fileRead.asOf === fileAsOf ? fileRead : null;
+  const fileContent = fileResponse?.content;
+  const showSource = sourceSelection === selectedFile;
+  const editing = editor !== null;
+  const treeReady = Boolean(repoTree);
 
   // New project mini-form
   const [showNewProject, setShowNewProject] = useState(false);
@@ -95,32 +125,34 @@ export default function RepoTreePane({
     }
   }, [pulses, repoTree]);
 
-  // Load selected file content via /repo-file (or /traces/:id/evidence/:docId when viewing historical pinned ref)
   useEffect(() => {
-    if (!selectedFile) {
-      setFileContent(null);
-      return undefined;
-    }
+    if (!selectedFile) return undefined;
     const ctrl = new AbortController();
-    setFileLoading(true);
-    setFileError(null);
-    const params = new URLSearchParams({ asOf });
+    const params = new URLSearchParams({ asOf: fileAsOf });
     if (selectedFile.ref) params.set('ref', selectedFile.ref);
     if (selectedFile.docId) params.set('docId', selectedFile.docId);
     if (selectedFile.path) params.set('path', selectedFile.path);
 
     api(`/repo-file?${params.toString()}`, { signal: ctrl.signal })
       .then((res) => {
-        if (!ctrl.signal.aborted) setFileContent(res);
+        if (!ctrl.signal.aborted) setFileRead({ selection: selectedFile, asOf: fileAsOf, content: res });
       })
       .catch((err) => {
-        if (!ctrl.signal.aborted) setFileError(err);
-      })
-      .finally(() => {
-        if (!ctrl.signal.aborted) setFileLoading(false);
+        if (!ctrl.signal.aborted) setFileRead({ selection: selectedFile, asOf: fileAsOf, error: err });
       });
     return () => ctrl.abort();
-  }, [api, asOf, selectedFile]);
+  }, [api, fileAsOf, selectedFile]);
+
+  useLayoutEffect(() => {
+    if (editing || !treeReady || !fileContent) return;
+    const body = drawerBody.current;
+    const match = fileText.current && selectedFile.terms?.length
+      ? findTextMatch(fileText.current, selectedFile.terms)
+      : null;
+    body.scrollTop = match
+      ? body.scrollTop + match.top - body.getBoundingClientRect().top - 12
+      : selectedFile.tail ? body.scrollHeight : 0;
+  }, [editing, fileContent, selectedFile, showSource, treeReady]);
 
   // Handle external editor request (from AnswerBlock GAP/CONFLICT or /publish or draft promotion)
   useEffect(() => {
@@ -203,6 +235,10 @@ export default function RepoTreePane({
 
   const canCreateProject = workspace.member.permission !== 'member';
   const isFormalPublisher = workspace.member.permission !== 'member';
+
+  function resizeDrawer(height) {
+    setDrawerHeight(Math.round(Math.min(88, Math.max(28, height))));
+  }
 
   function renderDocument(doc) {
     const pulse = pulses[doc.path] || pulses[doc.id];
@@ -337,8 +373,8 @@ export default function RepoTreePane({
   ].filter((group) => group.count > 0);
   const mountCurrent = repoTree.activeScope.project === project && repoTree.asOf === asOf;
 
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
+  const tree = (
+    <>
       {/* Top Filter & Quick Create Bar */}
       <div className="vb-repo-toolbar">
         <input
@@ -639,35 +675,76 @@ export default function RepoTreePane({
           </div>
         ) : null}
       </div>
+    </>
+  );
 
-      {/* Bottom Split Drawer: In-Place Markdown Editor OR Source File Inspector */}
+  return (
+    <div className="vb-repo-pane" ref={paneRef}>
+      <div className="vb-repo-content" hidden={(editor || selectedFile) && drawerExpanded}>{tree}</div>
+
       {(editor || selectedFile) ? (
-        <div className="vb-file-drawer">
+        <div className="vb-file-drawer" style={{ height: drawerExpanded ? '100%' : `${drawerHeight}%` }}>
+          {!drawerExpanded ? (
+            <div
+              className="vb-file-resizer"
+              role="separator"
+              aria-label="调整文档抽屉高度"
+              aria-orientation="horizontal"
+              aria-valuemin={28}
+              aria-valuemax={88}
+              aria-valuenow={drawerHeight}
+              tabIndex={0}
+              onPointerDown={(event) => {
+                if (event.button === 0) event.currentTarget.setPointerCapture(event.pointerId);
+              }}
+              onPointerMove={(event) => {
+                if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+                const rect = paneRef.current.getBoundingClientRect();
+                resizeDrawer(((rect.bottom - event.clientY) / rect.height) * 100);
+              }}
+              onKeyDown={(event) => {
+                const height = { ArrowUp: drawerHeight + 4, ArrowDown: drawerHeight - 4, Home: 28, End: 88 }[event.key];
+                if (height === undefined) return;
+                event.preventDefault();
+                resizeDrawer(height);
+              }}
+            />
+          ) : null}
           <div className="vb-file-drawer-head">
-            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            <span className="vb-file-drawer-title">
               {editor
                 ? editor.mode === 'revise'
                   ? `修订资料 · 替代 ${editor.targetDocId}`
                   : editor.mode === 'draft_publish'
                     ? `核实并发布草案 · ${editor.draftId}`
                     : '新建知识资料 (Knowledge PR)'
-                : `${selectedFile.path || selectedFile.docId} @${(fileContent?.sha || selectedFile.ref || 'main').slice(0, 7)}`}
+                : `${fileContent?.path || selectedFile.path || selectedFile.docId} @${(fileContent?.sha || selectedFile.ref || 'main').slice(0, 7)}`}
             </span>
-            <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+            <div className="vb-file-drawer-actions">
               {!editor && fileContent?.kind === 'markdown' ? (
-                <button
-                  type="button"
-                  className="vb-chip-btn vb-chip-btn--evolve"
-                  style={{ height: '22px', fontSize: '11px' }}
-                  onClick={() => startReviseCurrentDoc(fileContent.document)}
-                >
-                  <Edit3 size={11} /> 就地发起修订
-                </button>
+                <>
+                  <div className="vb-tree-switch" role="group" aria-label="Markdown 查看方式">
+                    <button type="button" className="vb-chip-btn" aria-pressed={!showSource} onClick={() => setSourceSelection(null)}>渲染</button>
+                    <button type="button" className="vb-chip-btn" aria-pressed={showSource} onClick={() => setSourceSelection(selectedFile)}>源码</button>
+                  </div>
+                  <button type="button" className="vb-chip-btn vb-chip-btn--evolve" onClick={() => startReviseCurrentDoc(fileContent.document)}>
+                    <Edit3 size={11} /> 就地发起修订
+                  </button>
+                </>
               ) : null}
               <button
                 type="button"
-                className="vb-chip-btn"
-                style={{ height: '22px', padding: '0 5px' }}
+                className="vb-chip-btn vb-drawer-icon"
+                aria-label={drawerExpanded ? '还原抽屉高度' : '展开至整栏'}
+                title={drawerExpanded ? '还原抽屉高度' : '展开至整栏'}
+                onClick={() => setDrawerExpanded((expanded) => !expanded)}
+              >
+                {drawerExpanded ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
+              </button>
+              <button
+                type="button"
+                className="vb-chip-btn vb-drawer-icon"
+                aria-label={editor ? '关闭编辑器' : '关闭文档抽屉'}
                 onClick={() => {
                   if (editor) setEditor(null);
                   else onSelectFile(null);
@@ -678,7 +755,7 @@ export default function RepoTreePane({
             </div>
           </div>
 
-          <div className="vb-file-drawer-body">
+          <div className="vb-file-drawer-body" ref={drawerBody}>
             {editor ? (
               <form className="vb-form" onSubmit={handlePublishSubmit}>
                 <div className="vb-form-grid">
@@ -782,10 +859,10 @@ export default function RepoTreePane({
                   </button>
                 </div>
               </form>
-            ) : fileLoading ? (
+            ) : !fileResponse ? (
               <Loading>读取版本文件…</Loading>
-            ) : fileError ? (
-              <Notice title="无法读取该文件">{fileError.message}</Notice>
+            ) : fileResponse.error ? (
+              <Notice title="无法读取该文件">{fileResponse.error.message}</Notice>
             ) : fileContent?.kind === 'markdown' ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
@@ -801,7 +878,15 @@ export default function RepoTreePane({
                     <span className="vb-badge">supersedes: {fileContent.document.supersedes.join(', ')}</span>
                   ) : null}
                 </div>
-                <pre className="vb-code-block">{fileContent.document.body}</pre>
+                <div ref={fileText}>
+                  {showSource ? (
+                    <pre className="vb-code-block">{fileContent.document.body}</pre>
+                  ) : (
+                    <div className="vb-answer-prose vb-file-prose">
+                      <ReactMarkdown remarkPlugins={[remarkGfm]}>{fileContent.document.body}</ReactMarkdown>
+                    </div>
+                  )}
+                </div>
               </div>
             ) : fileContent?.kind === 'json' ? (
               <pre className="vb-code-block">{JSON.stringify(fileContent.content, null, 2)}</pre>

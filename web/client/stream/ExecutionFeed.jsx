@@ -423,7 +423,7 @@ export default function ExecutionFeed({
                 defaultCollapsed={showPendingTurn || index < turns.length - 1}
                 collapseVersion={traceCollapseVersion}
                 onSelectDoc={(sel) =>
-                  onSelectDoc?.({ ...sel, ref: turn.trace?.revision ?? 'main', traceId: turn.id })
+                  onSelectDoc?.({ ...sel, ref: turn.trace.revision, asOf: turn.as_of })
                 }
               />
 
@@ -470,7 +470,11 @@ export default function ExecutionFeed({
                 liveTrace={activeStream.liveTrace}
                 collapseVersion={traceCollapseVersion}
                 onSelectDoc={(sel) =>
-                  onSelectDoc?.({ ...sel, ref: activeStream.liveTrace?.revision ?? 'main' })
+                  onSelectDoc?.({
+                    ...sel,
+                    ref: activeStream.liveTrace?.revision,
+                    asOf: activeStream.liveTrace?.mount?.asOf ?? activeStream.asOf,
+                  })
                 }
               />
 
