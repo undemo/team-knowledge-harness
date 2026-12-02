@@ -1,0 +1,245 @@
+import { useState } from 'react';
+import { FilePlus2, GitCompareArrows, ListChecks, RotateCw, ShieldAlert } from 'lucide-react';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+
+const STATE_BADGE = {
+  RESOLVED: { label: 'RESOLVED · 已核实回答', cls: 'vb-badge vb-badge--fact' },
+  CLARIFY: { label: 'CLARIFY · 0-LLM 跨项目澄清', cls: 'vb-badge vb-badge--guard' },
+  GAP: { label: 'GAP · 缺少受权依据', cls: 'vb-badge vb-badge--guard' },
+  CONFLICT: { label: 'CONFLICT · 同层规则冲突', cls: 'vb-badge vb-badge--danger' },
+};
+
+function renderWithCitations(answerText, citations, citationTitles, onSelectCitation) {
+  if (!answerText) return null;
+  if (!citations?.length) {
+    return (
+      <ReactMarkdown remarkPlugins={[remarkGfm]}>
+        {answerText}
+      </ReactMarkdown>
+    );
+  }
+
+  // Replace [doc-id] with markdown link tokens (#cite:index:docId) so ReactMarkdown renders inline buttons cleanly
+  const indexById = new Map(citations.map((id, idx) => [id, idx + 1]));
+  const transformed = answerText.replace(/\[([A-Za-z0-9_-]{3,80})\]/g, (full, id) => {
+    const num = indexById.get(id);
+    if (!num) return full;
+    return `[${num}](#cite:${encodeURIComponent(id)})`;
+  });
+
+  return (
+    <ReactMarkdown
+      remarkPlugins={[remarkGfm]}
+      components={{
+        a({ href, children }) {
+          if (href?.startsWith('#cite:')) {
+            const docId = decodeURIComponent(href.slice(6));
+            const title = citationTitles?.[docId] ?? docId;
+            return (
+              <button
+                type="button"
+                className="vb-cite-chip"
+                title={`点击在右栏定位原文：${title} (${docId})`}
+                onClick={() => onSelectCitation?.(docId)}
+              >
+                [{children}]
+              </button>
+            );
+          }
+          return <a href={href} target="_blank" rel="noreferrer">{children}</a>;
+        },
+      }}
+    >
+      {transformed}
+    </ReactMarkdown>
+  );
+}
+
+export default function AnswerBlock({
+  turn,
+  streamingText = '',
+  isStreaming = false,
+  canCurate = false,
+  readOnly = false,
+  onPickCandidate,
+  onSelectDoc,
+  onOpenEditor,
+  onCompareGeneric,
+  onAddCase,
+  onRetryFeedback,
+  onInspectSignalTarget,
+}) {
+  const [caseState, setCaseState] = useState(null);
+  const trace = turn?.trace;
+  const text = trace?.answer ?? streamingText;
+  const citations = trace?.citations ?? [];
+  const citationTitles = trace?.citation_titles ?? {};
+  const stateInfo = trace?.state ? STATE_BADGE[trace.state] : null;
+  const feedback = turn?.feedback;
+
+  if (!text && !isStreaming) return null;
+
+  async function handleAddCase() {
+    if (!turn?.id || caseState === 'saving') return;
+    setCaseState('saving');
+    try {
+      await onAddCase?.(turn.id);
+      setCaseState('saved');
+    } catch {
+      setCaseState('error');
+    }
+  }
+
+  return (
+    <div className="vb-answer">
+      {stateInfo ? (
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+          <span className={stateInfo.cls}>{stateInfo.label}</span>
+          {trace.missing_premise ? (
+            <span className="vb-mono" style={{ fontSize: '11.5px', color: 'var(--sig-guard)' }}>
+              缺失前提：{trace.missing_premise}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+
+      <div className="vb-answer-prose">
+        {renderWithCitations(text, citations, citationTitles, (docId) =>
+          onSelectDoc?.({
+            docId,
+            ref: trace?.revision ?? 'main',
+            title: citationTitles?.[docId] ?? docId,
+            traceId: turn?.id,
+          })
+        )}
+        {isStreaming ? <span className="vb-stream-cursor" aria-hidden="true" /> : null}
+      </div>
+
+      {/* CLARIFY candidate quick-select buttons */}
+      {!readOnly && trace?.state === 'CLARIFY' && trace.candidates?.length ? (
+        <div className="vb-clarify-candidates">
+          {trace.candidates.map((cand) => (
+            <button
+              key={cand}
+              type="button"
+              className="vb-chip-btn vb-chip-btn--evolve"
+              onClick={() => onPickCandidate?.(cand)}
+            >
+              切换至「{cand}」继续追问
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      {/* Citation pills & Engineering action bar */}
+      {trace && !isStreaming ? (
+        <div className="vb-answer-footer">
+          {citations.map((docId, i) => (
+            <button
+              key={docId}
+              type="button"
+              className="vb-chip-btn"
+              style={{ height: '24px', fontSize: '11.5px' }}
+              onClick={() =>
+                onSelectDoc?.({
+                  docId,
+                  ref: trace.revision ?? 'main',
+                  title: citationTitles[docId] ?? docId,
+                  traceId: turn.id,
+                })
+              }
+            >
+              <span className="vb-mono" style={{ color: 'var(--sig-fact)', fontWeight: 600 }}>[{i + 1}]</span>
+              <span>{citationTitles[docId] ?? docId}</span>
+            </button>
+          ))}
+
+          {!readOnly && (trace.state === 'GAP' || trace.state === 'CONFLICT') ? (
+            <button
+              type="button"
+              className="vb-chip-btn vb-chip-btn--guard"
+              style={{ height: '24px', fontSize: '11.5px' }}
+              onClick={() =>
+                onOpenEditor?.({
+                  mode: trace.state === 'CONFLICT' && citations[0] ? 'revise' : 'create',
+                  docId: citations[0] ?? null,
+                  project: trace.project,
+                  suggestedTitle: trace.state === 'GAP' ? `${trace.project || '通用'}｜补充规则说明` : undefined,
+                })
+              }
+            >
+              <FilePlus2 size={12} />
+              {trace.state === 'CONFLICT' ? '发起修订消解冲突' : '补充受权资料'}
+            </button>
+          ) : null}
+
+          {!readOnly ? (
+            <button
+              type="button"
+              className="vb-chip-btn"
+              style={{ height: '24px', fontSize: '11.5px' }}
+              onClick={() =>
+                onCompareGeneric?.({
+                  question: trace.question || turn.question,
+                  project: trace.project ?? null,
+                  asOf: trace.as_of,
+                })
+              }
+            >
+              <GitCompareArrows size={12} />
+              对比通用模型
+            </button>
+          ) : null}
+
+          {!readOnly && canCurate && trace.state === 'RESOLVED' && citations.length > 0 ? (
+            <button
+              type="button"
+              className="vb-chip-btn"
+              style={{ height: '24px', fontSize: '11.5px' }}
+              disabled={caseState === 'saving' || caseState === 'saved'}
+              onClick={handleAddCase}
+            >
+              <ListChecks size={12} />
+              {caseState === 'saved' ? '已写入 ci-suite.json' : caseState === 'saving' ? '写入中…' : '加入 CI 回归题'}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Real-time Async Implicit Feedback Signal Ribbon */}
+      {feedback && feedback.type !== 'NEUTRAL' ? (
+        <div className={`vb-signal-ribbon vb-signal-ribbon--${feedback.type || 'pending'}`}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+            {feedback.type === 'PUSHBACK' ? <ShieldAlert size={13} /> : null}
+            <strong>signal_classify:</strong>
+            <span>{feedback.type || feedback.status}</span>
+            <span>· {feedback.label}</span>
+          </span>
+          <span style={{ display: 'inline-flex', gap: '6px' }}>
+            {feedback.status === 'failed' && !readOnly ? (
+              <button
+                type="button"
+                className="vb-chip-btn"
+                style={{ height: '20px', fontSize: '10.5px' }}
+                onClick={() => onRetryFeedback?.(turn.id)}
+              >
+                <RotateCw size={11} /> 重试分类
+              </button>
+            ) : null}
+            {(feedback.changeId || feedback.draftId || feedback.type) ? (
+              <button
+                type="button"
+                className="vb-chip-btn"
+                style={{ height: '20px', fontSize: '10.5px' }}
+                onClick={() => onInspectSignalTarget?.(feedback)}
+              >
+                在右栏检视流向
+              </button>
+            ) : null}
+          </span>
+        </div>
+      ) : null}
+    </div>
+  );
+}

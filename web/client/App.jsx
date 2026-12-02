@@ -1,312 +1,571 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  BookOpen, Building2, ChevronDown, GitPullRequest, History, MessageCircleMore, Plus, Sprout,
+  Building2, ChevronDown, FolderTree, GitBranch, GitCompareArrows, Layers3, Moon, MoonStar,
+  PanelRightClose, PanelRightOpen, Sun, UserCog,
 } from 'lucide-react';
-import Chat from './Chat';
-import Evidence from './Evidence';
-import WorkspaceDialog, { Avatar, permissionLabels } from './WorkspaceDialog';
-import { ZhixuMark } from './content';
-import { getRouteLink, readRoute } from './routes';
+import WorkspaceDialog, { permissionLabels } from './WorkspaceDialog';
+import ComparePane from './inspector/ComparePane';
+import GitCiPane from './inspector/GitCiPane';
+import RepoTreePane from './inspector/RepoTreePane';
+import { useLiveWorkspace } from './lib/useLiveWorkspace';
+import ExecutionFeed from './stream/ExecutionFeed';
 import { Button, Loading, Notice } from './ui';
 import { useWorkspace } from './workspace';
 
-const navigation = [
-  { page: 'chat', label: '团队问答', icon: MessageCircleMore },
-  { page: 'knowledge', label: '知识库', icon: BookOpen },
-  { page: 'evolution', label: '团队进化', icon: Sprout },
-  { page: 'changes', label: '变更与回归', icon: GitPullRequest },
-];
+const THEME_KEY = 'evo.verbose.theme.v1';
 
-const workflowPages = {
-  knowledge: lazy(() => import('./Knowledge')),
-  evolution: lazy(() => import('./Evolution')),
-  changes: lazy(() => import('./Changes')),
-};
-
-function useRoute() {
-  const [route, setRoute] = useState(readRoute);
+function useTheme() {
+  const [theme, setTheme] = useState(() => localStorage.getItem(THEME_KEY) || 'dark');
   useEffect(() => {
-    const update = () => setRoute(readRoute());
-    window.addEventListener('hashchange', update);
-    return () => window.removeEventListener('hashchange', update);
-  }, []);
-  const navigate = useCallback((page, params) => {
-    const hash = getRouteLink(page, params);
-    if (window.location.hash !== hash) {
-      window.location.hash = hash;
-      setRoute(readRoute());
-    }
-  }, []);
-  return { route, navigate };
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem(THEME_KEY, theme);
+  }, [theme]);
+  return [theme, () => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))];
 }
 
-function useNarrowDrawer() {
-  const [narrow, setNarrow] = useState(() => window.matchMedia('(max-width: 1100px)').matches);
-  useEffect(() => {
-    const query = window.matchMedia('(max-width: 1100px)');
-    const handleChange = (event) => setNarrow(event.matches);
-    query.addEventListener('change', handleChange);
-    return () => query.removeEventListener('change', handleChange);
-  }, []);
-  return narrow;
-}
+function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
+  const [dialogPanel, setDialogPanel] = useState(null);
+  const [dialogTrigger, setDialogTrigger] = useState(null);
 
-function Brand({ href }) {
-  return (
-    <a className="app-brand" href={href} aria-label="知序团队问答首页">
-      <ZhixuMark />
-      <span><strong>知序</strong><small>EvoHarness</small></span>
-    </a>
-  );
-}
-
-function Sidebar({ workspace, page, sessions, sessionId, ownSessionId, openPanel }) {
-  const { member } = workspace;
-  const chatLink = getRouteLink('chat', { sessionId: ownSessionId });
-  return (
-    <aside className="shell-sidebar">
-      <Brand href={chatLink} />
-      <button className="shell-workspace" type="button" aria-haspopup="dialog"
-        onClick={(event) => openPanel('workspace', event.currentTarget)}>
-        <Building2 size={19} aria-hidden="true" />
-        <span>{workspace.name}</span>
-        <ChevronDown size={16} aria-hidden="true" />
-      </button>
-      <nav className="shell-nav" aria-label="工作区导航">
-        {navigation.map(({ page: target, label, icon: Icon }) => (
-          <a key={target} href={target === 'chat' ? chatLink : getRouteLink(target)}
-            aria-current={page === target ? 'page' : undefined}>
-            <Icon size={19} aria-hidden="true" />
-            <span>{label}</span>
-          </a>
-        ))}
-      </nav>
-      {sessions.length ? (
-        <nav className="shell-history" aria-label="最近会话">
-          <h2>最近会话</h2>
-          {sessions.slice(0, 8).map((session) => (
-            <a key={session.id} href={getRouteLink('chat', { sessionId: session.id })} title={session.title}
-              aria-current={session.id === sessionId && page === 'chat' ? 'true' : undefined}>
-              <MessageCircleMore size={15} aria-hidden="true" />
-              <span>{session.title || '新会话'}</span>
-            </a>
-          ))}
-        </nav>
-      ) : null}
-      <div className="shell-member">
-        <button type="button" aria-haspopup="dialog" aria-label={`工作区成员，当前为${member.name}`}
-          onClick={(event) => openPanel('member', event.currentTarget)}>
-          <Avatar member={member} />
-          <span className="shell-member-copy">
-            <strong>{member.name}</strong>
-            <small className="shell-member-desktop-context">
-              {permissionLabels[member.permission]}{member.simulated ? ' · 模拟成员' : ''}
-            </small>
-            <small className="shell-member-mobile-context">
-              {member.simulated ? '模拟成员' : permissionLabels[member.permission]}
-            </small>
-          </span>
-          <ChevronDown size={16} aria-hidden="true" />
-        </button>
-      </div>
-    </aside>
-  );
-}
-
-function MobileHistory({ sessions, sessionId }) {
-  if (!sessions.length) return null;
-  return (
-    <details className="shell-mobile-history">
-      <summary aria-label="最近会话" title="最近会话"><History size={17} /></summary>
-      <nav aria-label="最近会话">
-        {sessions.slice(0, 8).map((session) => (
-          <a key={session.id} href={getRouteLink('chat', { sessionId: session.id })}
-            aria-current={session.id === sessionId ? 'true' : undefined}
-            onClick={(event) => { event.currentTarget.closest('details').open = false; }}>
-            {session.title || '新会话'}
-          </a>
-        ))}
-      </nav>
-    </details>
-  );
-}
-
-function WorkspaceApp({ workspace, workspaces, actions, route, navigate }) {
-  const { member } = workspace;
-  const [panel, setPanel] = useState(null);
-  const [trigger, setTrigger] = useState(null);
-  const [evidence, setEvidence] = useState(null);
   const [{ project, asOf, contextVersion }, setScope] = useState({
-    project: workspace.projects[0] ?? null, asOf: workspace.asOf, contextVersion: 0,
+    project: workspace.projects[0] ?? null,
+    asOf: workspace.asOf,
+    contextVersion: 0,
   });
+
   const [newSessions, setNewSessions] = useState([]);
-  const [activeSession, setActiveSession] = useState(workspace.sessions[0]?.id ?? null);
-  const [creatingSession, setCreatingSession] = useState(false);
-  const [sessionError, setSessionError] = useState(null);
-  const sessionCreation = useRef(null);
-  const narrowDrawer = useNarrowDrawer();
-  const sessions = useMemo(() => [...new Map([...workspace.sessions, ...newSessions]
-    .map((session) => [session.id, session])).values()]
-    .sort((first, second) => (second.updated_at ?? '').localeCompare(first.updated_at ?? '')),
-  [newSessions, workspace.sessions]);
-  const inChat = route.page === 'chat';
-  const sessionId = (inChat ? route.params.sessionId : null) || activeSession;
-  const requestedProject = route.params.project;
-  const canSetRequestedProject = workspace.projects.includes(requestedProject);
-  const currentPage = navigation.find((item) => item.page === route.page);
-  const Workflow = workflowPages[route.page];
-  const chatRoute = inChat ? route : { page: 'chat', params: {} };
+  const [activeSessionId, setActiveSessionId] = useState(workspace.sessions[0]?.id ?? null);
+  const sessionCreationRef = useRef(null);
+
+  // Split layout & Inspector state
+  const [splitRatio, setSplitRatio] = useState(57);
+  const [dragging, setDragging] = useState(false);
+  const [inspectorOpen, setInspectorOpen] = useState(true);
+  const [inspectorTab, setInspectorTab] = useState('repo'); // 'repo' | 'git' | 'compare'
+
+  const [selectedFile, setSelectedFile] = useState(null);
+  const [editorRequest, setEditorRequest] = useState(null);
+  const [activeRunId, setActiveRunId] = useState(null);
+  const [selectedChangeId, setSelectedChangeId] = useState(null);
+  const [gitSubView, setGitSubView] = useState('timeline'); // 'timeline' | 'signals' | 'live_run'
+  const [compareSeed, setCompareSeed] = useState(null);
+  const [externalPromptRequest, setExternalPromptRequest] = useState(null);
+
+  const workbenchRef = useRef(null);
+
+  const sessions = useMemo(
+    () =>
+      [...new Map([...workspace.sessions, ...newSessions].map((s) => [s.id, s])).values()].sort(
+        (a, b) => (b.updated_at ?? '').localeCompare(a.updated_at ?? '')
+      ),
+    [workspace.sessions, newSessions]
+  );
+
+  const live = useLiveWorkspace({
+    workspace,
+    api: actions.api,
+    project,
+    asOf,
+  });
 
   const onProjectChange = useCallback((next, { keepContext = false } = {}) => {
-    setScope((scope) => next === scope.project ? scope : {
-      ...scope, project: next, contextVersion: scope.contextVersion + Number(!keepContext),
-    });
+    const normalized = next || null;
+    setScope((curr) =>
+      curr.project === normalized
+        ? curr
+        : { ...curr, project: normalized, contextVersion: curr.contextVersion + Number(!keepContext) }
+    );
   }, []);
 
   const onDateChange = useCallback((next, { keepContext = false } = {}) => {
-    setScope((scope) => next === scope.asOf ? scope : {
-      ...scope, asOf: next, contextVersion: scope.contextVersion + Number(!keepContext),
-    });
+    if (!next) return;
+    setScope((curr) =>
+      curr.asOf === next
+        ? curr
+        : { ...curr, asOf: next, contextVersion: curr.contextVersion + Number(!keepContext) }
+    );
   }, []);
 
+  // Resizable split drag handler
   useEffect(() => {
-    if (canSetRequestedProject) onProjectChange(requestedProject);
-  }, [requestedProject, canSetRequestedProject, onProjectChange]);
+    if (!dragging) return undefined;
+    function onMove(e) {
+      const rect = workbenchRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const pct = ((e.clientX - rect.left) / rect.width) * 100;
+      setSplitRatio(Math.min(72, Math.max(38, pct)));
+    }
+    function onUp() {
+      setDragging(false);
+    }
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+    return () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+  }, [dragging]);
 
-  useEffect(() => {
-    if (inChat && sessionId && sessions.some((session) => session.id === sessionId)) setActiveSession(sessionId);
-  }, [inChat, sessionId, sessions]);
+  const createSession = useCallback(() => {
+    if (sessionCreationRef.current) return sessionCreationRef.current;
+    sessionCreationRef.current = actions
+      .api('/sessions', { method: 'POST', body: {} })
+      .then((s) => {
+        const enriched = { ...s, updated_at: new Date().toISOString() };
+        setNewSessions((curr) => [enriched, ...curr]);
+        setActiveSessionId(s.id);
+        return enriched;
+      })
+      .finally(() => {
+        sessionCreationRef.current = null;
+      });
+    return sessionCreationRef.current;
+  }, [actions]);
 
-  const closeEvidence = useCallback(() => setEvidence(null), []);
-  const openEvidence = useCallback((selection) => {
-    setEvidence({ ...selection, trigger: document.activeElement });
-  }, []);
-
-  useLayoutEffect(() => {
-    window.scrollTo(0, 0);
-  }, [route.page]);
-
-  useLayoutEffect(() => {
-    closeEvidence();
-  }, [route.page, sessionId, closeEvidence]);
-
-  const navigateFromPage = useCallback((page, params) => {
-    closeEvidence();
-    navigate(page, params);
-  }, [navigate, closeEvidence]);
-
-  function openPanel(next, source) {
-    setTrigger(source);
-    setPanel(next);
-  }
-
-  function switchWorkspace() {
-    setPanel(null);
-    navigate('chat');
-  }
-
-  function createSession() {
-    if (sessionCreation.current) return sessionCreation.current;
-    setCreatingSession(true);
-    setSessionError(null);
-    sessionCreation.current = actions.api('/sessions', { method: 'POST', body: {} }).then((session) => {
-      setNewSessions((current) => [{ ...session, updated_at: new Date().toISOString() }, ...current]);
-      setActiveSession(session.id);
-      if (readRoute().page === 'chat') navigate('chat', { sessionId: session.id });
-      return session;
-    }).finally(() => {
-      sessionCreation.current = null;
-      setCreatingSession(false);
-    });
-    return sessionCreation.current;
-  }
-
-  function startSession() {
-    closeEvidence();
-    createSession().catch(setSessionError);
-  }
-
-  function noteTurn(id, turn) {
-    setNewSessions((current) => {
-      const session = sessions.find((item) => item.id === id);
-      const update = {
-        ...session,
-        id,
-        title: session?.title && session.title !== '新会话' ? session.title : turn.question.slice(0, 45),
+  const handleSessionTurnRecorded = useCallback((sid, turn) => {
+    setNewSessions((curr) => {
+      const existing = sessions.find((s) => s.id === sid);
+      const updated = {
+        ...existing,
+        id: sid,
+        title: existing?.title && existing.title !== '新会话' ? existing.title : turn.question.slice(0, 42),
         updated_at: turn.trace?.ts ?? new Date().toISOString(),
       };
-      return [update, ...current.filter((item) => item.id !== id)];
+      return [updated, ...curr.filter((s) => s.id !== sid)];
     });
-  }
+  }, [sessions]);
 
-  const pageProps = {
-    workspace, member, project, asOf, onProjectChange, api: actions.api, navigate: navigateFromPage,
-    onWorkspaceChange: actions.refresh, onEvidence: openEvidence,
-  };
+  const handleSelectDocFromStream = useCallback((sel) => {
+    setInspectorOpen(true);
+    setInspectorTab('repo');
+    setSelectedFile({
+      docId: sel.docId ?? null,
+      path: sel.path ?? null,
+      ref: sel.ref ?? 'main',
+      title: sel.title ?? sel.docId ?? sel.path,
+    });
+  }, []);
+
+  const handleOpenEditor = useCallback((req) => {
+    setInspectorOpen(true);
+    setInspectorTab('repo');
+    setEditorRequest(req);
+  }, []);
+
+  const handleRunStarted = useCallback((runId) => {
+    setInspectorOpen(true);
+    setInspectorTab('git');
+    setGitSubView('live_run');
+    setActiveRunId(runId);
+  }, []);
+
+  const handleOpenCompare = useCallback((seed) => {
+    setInspectorOpen(true);
+    setInspectorTab('compare');
+    setCompareSeed({
+      mode: seed?.changeId ? 'versions' : 'generic',
+      changeId: seed?.changeId ?? null,
+      question: seed?.question ?? '',
+      project: seed?.project !== undefined ? seed.project : project,
+      asOf: seed?.asOf ?? asOf,
+      ts: Date.now(),
+    });
+  }, [asOf, project]);
+
+  const handleTriggerSleepView = useCallback(() => {
+    setInspectorOpen(true);
+    setInspectorTab('git');
+    setGitSubView('signals');
+  }, []);
+
+  const switchableMembers = workspace.members.filter(
+    (m) => m.id === workspace.member.id || m.simulated
+  );
+
+  const readySignals = live.repoTree?.logs?.readyClustersCount ?? 0;
+  const openGaps = live.repoTree?.logs?.openGapsCount ?? 0;
 
   return (
-    <div className={`workspace-shell ${evidence && !narrowDrawer ? 'workspace-shell--with-evidence' : ''}`}>
-      <Sidebar workspace={workspace} page={route.page} sessions={sessions} sessionId={sessionId}
-        ownSessionId={activeSession} openPanel={openPanel} />
-      <div className="shell-main">
-        <header className="shell-toolbar">
-          <div className="shell-breadcrumb"><span>工作台</span><span aria-hidden="true">/</span><strong>{currentPage.label}</strong></div>
-          {inChat ? (
-            <div className="shell-chat-actions">
-              <MobileHistory sessions={sessions} sessionId={sessionId} />
-              <Button className="shell-new-chat" variant="ghost" size="sm" onClick={startSession} disabled={creatingSession}>
-                <Plus size={17} /> {creatingSession ? '正在创建…' : '新建会话'}
-              </Button>
-            </div>
-          ) : null}
-        </header>
-        <main className={`shell-content ${inChat ? 'shell-content--chat' : 'shell-content--workflow'}`}>
-          {sessionError && inChat ? (
-            <Notice title="无法创建会话" actions={<Button size="sm" onClick={startSession}>重试</Button>}>
-              {sessionError.message}
-            </Notice>
-          ) : null}
-          <div hidden={!inChat} className="shell-chat-page">
-            <Chat {...pageProps} route={chatRoute} active={inChat} sessionId={sessionId}
-              createSession={createSession} switchingSession={creatingSession}
-              onTurn={noteTurn} contextVersion={contextVersion} onDateChange={onDateChange}
-              onReturnSession={() => navigate('chat', { sessionId: activeSession })} />
+    <div className="vb-shell">
+      {/* 44px Unified Runtime Status & Control Bar */}
+      <header className="vb-topbar">
+        <div className="vb-topbar-group">
+          <span className="vb-brand">
+            <span className="vb-brand-mark">
+              <Layers3 size={13} strokeWidth={2} />
+            </span>
+            <span>EvoHarness</span>
+          </span>
+
+          <button
+            type="button"
+            className="vb-chip-btn"
+            onClick={(e) => {
+              setDialogTrigger(e.currentTarget);
+              setDialogPanel('workspace');
+            }}
+          >
+            <Building2 size={13} />
+            <span>{workspace.name}</span>
+            <ChevronDown size={12} />
+          </button>
+
+          <button
+            type="button"
+            className="vb-head-pill"
+            title="点击打开双轨 Git 提交与 CI 视图"
+            onClick={() => {
+              setInspectorOpen(true);
+              setInspectorTab('git');
+              setGitSubView('timeline');
+            }}
+          >
+            <GitBranch size={12} style={{ color: 'var(--sig-fact)' }} />
+            <span>main@{live.headSha ? live.headSha.slice(0, 7) : 'loading'}</span>
+          </button>
+
+          <span
+            className={`vb-sse-pill ${
+              live.sseStatus === 'live'
+                ? 'vb-sse-pill--live'
+                : live.sseStatus === 'reconnecting'
+                  ? 'vb-sse-pill--reconnecting'
+                  : ''
+            }`}
+          >
+            <span className="vb-sse-dot" />
+            {live.sseStatus === 'live' ? 'SSE LIVE' : live.sseStatus === 'reconnecting' ? 'RECONNECTING' : 'CONNECTING'}
+          </span>
+        </div>
+
+        {/* Center Inline Scope Switchers */}
+        <div className="vb-topbar-group">
+          <label className="vb-scope-control">
+            <span className="vb-scope-label">项目</span>
+            <select
+              className="vb-scope-select"
+              aria-label="当前项目范围"
+              value={project ?? ''}
+              onChange={(e) => onProjectChange(e.target.value || null)}
+            >
+              <option value="">自动识别 (跨项目)</option>
+              {workspace.projects.map((p) => (
+                <option key={p} value={p}>{p}</option>
+              ))}
+            </select>
+          </label>
+
+          <div className="vb-scope-control">
+            <span className="vb-scope-label">身份</span>
+            {switchableMembers.length > 1 ? (
+              <select
+                className="vb-scope-select"
+                aria-label="快速切换角色身份"
+                value={workspace.member.id}
+                onChange={(e) => actions.selectMember(e.target.value)}
+              >
+                {switchableMembers.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name} · {m.role} ({permissionLabels[m.permission]})
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <span style={{ fontWeight: 500 }}>
+                {workspace.member.name} · {workspace.member.role}
+              </span>
+            )}
+            <button
+              type="button"
+              className="vb-chip-btn"
+              style={{ height: '20px', padding: '0 4px', border: 'none' }}
+              title="成员管理与生成邀请链接"
+              onClick={(e) => {
+                setDialogTrigger(e.currentTarget);
+                setDialogPanel('member');
+              }}
+            >
+              <UserCog size={12} />
+            </button>
           </div>
-          {Workflow ? (
-            <Suspense fallback={<Loading>正在打开{currentPage.label}…</Loading>}>
-              <Workflow {...pageProps} route={route} />
-            </Suspense>
-          ) : null}
-        </main>
+
+          <label className="vb-scope-control">
+            <span className="vb-scope-label">日期</span>
+            <input
+              type="date"
+              className="vb-scope-date"
+              aria-label="业务生效日期"
+              value={asOf}
+              onChange={(e) => onDateChange(e.target.value)}
+            />
+          </label>
+        </div>
+
+        {/* Right Global Triggers */}
+        <div className="vb-topbar-group">
+          <button
+            type="button"
+            className={`vb-chip-btn ${readySignals > 0 ? 'vb-chip-btn--evolve' : ''}`}
+            onClick={handleTriggerSleepView}
+            title="群体反馈共振与夜间自进化周期 (Sleep-Time RSI)"
+          >
+            <MoonStar size={13} />
+            <span>睡眠进化</span>
+            {readySignals > 0 ? <span className="vb-count-badge">{readySignals}</span> : null}
+          </button>
+
+          <button
+            type="button"
+            className="vb-chip-btn"
+            onClick={() => handleOpenCompare({ question: '', project, asOf })}
+            title="打开双 SSE 通道并行对照 Arena"
+          >
+            <GitCompareArrows size={13} />
+            <span>对照</span>
+          </button>
+
+          <button
+            type="button"
+            className="vb-chip-btn"
+            style={{ padding: '0 7px' }}
+            onClick={toggleTheme}
+            aria-label={theme === 'dark' ? '切换浅色模式' : '切换深色模式'}
+            title={theme === 'dark' ? '切换 Crisp Light 浅色台' : '切换 Dark Console 深色台'}
+          >
+            {theme === 'dark' ? <Sun size={13} /> : <Moon size={13} />}
+          </button>
+
+          <button
+            type="button"
+            className="vb-chip-btn"
+            style={{ padding: '0 7px' }}
+            onClick={() => setInspectorOpen((v) => !v)}
+            aria-label={inspectorOpen ? '收起右栏检视器' : '展开右栏检视器'}
+            title={inspectorOpen ? '收起右栏仓库检视器' : '展开右栏仓库检视器'}
+          >
+            {inspectorOpen ? <PanelRightClose size={14} /> : <PanelRightOpen size={14} />}
+          </button>
+        </div>
+      </header>
+
+      {/* Split-Screen Live Workbench */}
+      <div className="vb-workbench" ref={workbenchRef}>
+        <section
+          className="vb-left-pane"
+          style={{ width: inspectorOpen ? `${splitRatio}%` : '100%' }}
+        >
+          <ExecutionFeed
+            workspace={workspace}
+            sessions={sessions}
+            sessionId={activeSessionId}
+            onSelectSession={setActiveSessionId}
+            onCreateSession={createSession}
+            onSessionTurnRecorded={handleSessionTurnRecorded}
+            project={project}
+            asOf={asOf}
+            contextVersion={contextVersion}
+            onProjectChange={onProjectChange}
+            onDateChange={onDateChange}
+            api={actions.api}
+            markFilesTouched={live.markFilesTouched}
+            onSelectDoc={handleSelectDocFromStream}
+            onOpenEditor={handleOpenEditor}
+            onCompareGeneric={handleOpenCompare}
+            onTriggerSleep={handleTriggerSleepView}
+            onInspectSignalTarget={(fb) => {
+              setInspectorOpen(true);
+              setInspectorTab('git');
+              if (fb.changeId) {
+                setSelectedChangeId(fb.changeId);
+                setGitSubView('timeline');
+              } else {
+                setGitSubView('signals');
+              }
+            }}
+            externalPromptRequest={externalPromptRequest}
+            onConsumeExternalPrompt={() => setExternalPromptRequest(null)}
+          />
+        </section>
+
+        {inspectorOpen ? (
+          <>
+            <div
+              className={`vb-resizer ${dragging ? 'vb-resizer--dragging' : ''}`}
+              onMouseDown={() => setDragging(true)}
+              role="separator"
+              aria-orientation="vertical"
+            />
+            <aside
+              className="vb-right-pane"
+              style={{ width: `${100 - splitRatio}%` }}
+            >
+              <div className="vb-inspector-tabs">
+                <div className="vb-tab-list" role="tablist">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={inspectorTab === 'repo'}
+                    className={`vb-tab-btn ${inspectorTab === 'repo' ? 'vb-tab-btn--active' : ''}`}
+                    onClick={() => setInspectorTab('repo')}
+                  >
+                    <FolderTree size={13} />
+                    <span>Repo Tree</span>
+                    {live.repoTree ? (
+                      <span className="vb-mono" style={{ fontSize: '10.5px', color: 'var(--ink-muted)' }}>
+                        {live.repoTree.kb.visibleCount}
+                      </span>
+                    ) : null}
+                  </button>
+
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={inspectorTab === 'git'}
+                    className={`vb-tab-btn ${inspectorTab === 'git' ? 'vb-tab-btn--active' : ''}`}
+                    onClick={() => setInspectorTab('git')}
+                  >
+                    <GitBranch size={13} />
+                    <span>Git & CI</span>
+                    {(readySignals > 0 || openGaps > 0) ? (
+                      <span className="vb-badge vb-badge--evolve" style={{ height: '16px', padding: '0 4px' }}>
+                        {readySignals > 0 ? `${readySignals}就绪` : `${openGaps}缺口`}
+                      </span>
+                    ) : null}
+                  </button>
+
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={inspectorTab === 'compare'}
+                    className={`vb-tab-btn ${inspectorTab === 'compare' ? 'vb-tab-btn--active' : ''}`}
+                    onClick={() => setInspectorTab('compare')}
+                  >
+                    <GitCompareArrows size={13} />
+                    <span>Compare</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="vb-inspector-body">
+                {inspectorTab === 'repo' ? (
+                  <RepoTreePane
+                    workspace={workspace}
+                    api={actions.api}
+                    project={project}
+                    asOf={asOf}
+                    repoTree={live.repoTree}
+                    treeLoading={live.treeLoading}
+                    treeError={live.treeError}
+                    pulses={live.pulses}
+                    lastMutation={live.lastMutation}
+                    onClearMutation={live.clearLastMutation}
+                    selectedFile={selectedFile}
+                    onSelectFile={setSelectedFile}
+                    editorRequest={editorRequest}
+                    onClearEditorRequest={() => setEditorRequest(null)}
+                    onRunStarted={handleRunStarted}
+                    onProjectCreated={async (createdName) => {
+                      await actions.refresh();
+                      onProjectChange(createdName);
+                      live.refreshTree();
+                    }}
+                    onInspectChange={(changeId) => {
+                      setSelectedChangeId(changeId);
+                      setInspectorTab('git');
+                      setGitSubView('timeline');
+                    }}
+                  />
+                ) : inspectorTab === 'git' ? (
+                  <GitCiPane
+                    workspace={workspace}
+                    api={actions.api}
+                    project={project}
+                    asOf={asOf}
+                    subView={gitSubView}
+                    onChangeSubView={setGitSubView}
+                    activeRunId={activeRunId}
+                    onSelectRun={setActiveRunId}
+                    selectedChangeId={selectedChangeId}
+                    onSelectChange={setSelectedChangeId}
+                    changeVersion={live.changeVersion}
+                    gitOps={live.gitOps}
+                    onRefreshWorkspace={live.refreshTree}
+                    onOpenCompare={handleOpenCompare}
+                    onOpenEditor={handleOpenEditor}
+                    onSelectMember={actions.selectMember}
+                    onSendPrompt={(req) => setExternalPromptRequest(req)}
+                  />
+                ) : (
+                  <ComparePane
+                    workspace={workspace}
+                    api={actions.api}
+                    project={project}
+                    asOf={asOf}
+                    seed={compareSeed}
+                    changeVersion={live.changeVersion}
+                    onSelectDoc={handleSelectDocFromStream}
+                  />
+                )}
+              </div>
+            </aside>
+          </>
+        ) : null}
       </div>
-      <Evidence selection={evidence} api={actions.api} onClose={closeEvidence} mobile={narrowDrawer} navigate={navigate} />
-      <WorkspaceDialog panel={panel} workspace={workspace} workspaces={workspaces} actions={actions}
-        trigger={trigger} onClose={() => setPanel(null)} onSwitch={switchWorkspace} />
+
+      <WorkspaceDialog
+        panel={dialogPanel}
+        workspace={workspace}
+        workspaces={workspaces}
+        actions={actions}
+        trigger={dialogTrigger}
+        onClose={() => setDialogPanel(null)}
+        onSwitch={() => setDialogPanel(null)}
+      />
     </div>
   );
 }
 
 export default function App() {
+  const [theme, toggleTheme] = useTheme();
   const { data, error, workspace, actions } = useWorkspace();
-  const { route, navigate } = useRoute();
+
   if (!workspace) {
     const hasInvite = new URLSearchParams(window.location.search).has('join');
     return (
-      <main className="app-opening">
-        <Brand href={getRouteLink('chat')} />
+      <main className="vb-boot">
+        <span className="vb-brand" style={{ fontSize: '15px' }}>
+          <span className="vb-brand-mark">
+            <Layers3 size={15} />
+          </span>
+          <span>EvoHarness Verbose Console</span>
+        </span>
         {error ? (
-          <Notice title={hasInvite ? '无法加入工作区' : '无法打开工作区'} actions={
-            <>
-              {hasInvite ? <Button size="sm" variant="ghost" onClick={actions.discardInvite}>返回自己的工作区</Button> : null}
-              <Button size="sm" onClick={actions.retry}>重试</Button>
-            </>
-          }>{error.message}</Notice>
-        ) : <Loading>{hasInvite ? '正在加入工作区…' : '正在准备你的工作区…'}</Loading>}
+          <Notice
+            title={hasInvite ? '无法加入工作区' : '无法初始化工作区'}
+            actions={
+              <>
+                {hasInvite ? <Button onClick={actions.discardInvite}>返回默认空间</Button> : null}
+                <Button onClick={actions.retry}>重试</Button>
+              </>
+            }
+          >
+            {error.message}
+          </Notice>
+        ) : (
+          <Loading>{hasInvite ? '正在核验成员邀请凭据…' : '正在挂载双轨 Git 仓库…'}</Loading>
+        )}
       </main>
     );
   }
+
   return (
-    <WorkspaceApp key={`${workspace.id}/${workspace.member.id}`} workspace={workspace}
-      workspaces={data.workspaces} actions={actions} route={route} navigate={navigate} />
+    <Workbench
+      key={`${workspace.id}/${workspace.member.id}`}
+      workspace={workspace}
+      workspaces={data.workspaces}
+      actions={actions}
+      theme={theme}
+      toggleTheme={toggleTheme}
+    />
   );
 }
