@@ -97,7 +97,7 @@ test('clarifies within authorized projects, keeps the original date, and resolve
   });
   store.commit('Seed procurement policies');
   const context = { role: 'team', userId: 'a', sessionId: 's', allowedProjects: [project] };
-  const question = '供应商采购申请怎么审核？';
+  const question = '供应商采购申请的审核规则是什么？';
   const never = async () => { throw new Error('CLARIFY should not call the model'); };
   const first = await askTurn(store, { ...context, question, asOf, complete: never });
   assert.equal(first.state, 'CLARIFY');
@@ -106,8 +106,18 @@ test('clarifies within authorized projects, keeps the original date, and resolve
 
   const complete = async (system, prompt) => {
     if (system.includes('Rewrite a follow-up')) {
-      assert.equal(JSON.parse(prompt).followup, '那它呢？');
-      return { text: '供应商采购申请后续怎么办？', tokens: 7 };
+      assert.deepEqual(JSON.parse(prompt), {
+        topic_question: question, previous_project: project, previous_as_of: asOf,
+        requested_as_of: asOf, followup: '那下周一之后呢？',
+      });
+      return { text: JSON.stringify({
+        continues_topic: true, question: '下周一之后供应商采购申请怎么审核？', date: '2026-12-07', relation: 'after',
+      }), tokens: 7 };
+    }
+    if (prompt.includes(`Business date for this answer: ${future}`)) {
+      assert.match(prompt, /\[purchase-future\]/);
+      assert.doesNotMatch(prompt, /purchase-first|purchase-other/);
+      return answer('由负责人签字 [purchase-future]。', ['purchase-future']);
     }
     assert.doesNotMatch(prompt, /purchase-future|purchase-other/);
     return answer('由行政审核 [purchase-first]。', ['purchase-first']);
@@ -117,12 +127,27 @@ test('clarifies within authorized projects, keeps the original date, and resolve
   assert.equal(second.clarified_from, first.trace_id);
   assert.equal(second.question, question);
   assert.equal(second.original_input, project);
-  const third = await askTurn(store, { ...context, project, asOf, question: '那它呢？', previousTrace: second, complete });
-  assert.equal(third.original_input, '那它呢？');
-  assert.equal(third.question, '供应商采购申请后续怎么办？');
+  const third = await askTurn(store, { ...context, asOf, question: '那下周一之后呢？', previousTrace: second, complete });
+  assert.equal(third.original_input, '那下周一之后呢？');
+  assert.equal(third.question, '下周一之后供应商采购申请怎么审核？');
+  assert.equal(third.project, project);
+  assert.equal(third.as_of, future);
+  assert.equal(third.requested_as_of, asOf);
+  assert.equal(third.topic_question, question);
   assert.equal(third.parent_trace_id, second.trace_id);
+  assert.deepEqual(third.citations, ['purchase-future']);
   assert.equal(third.calls, 2);
   assert.equal(third.tokens, 22);
+
+  const newTopic = await askTurn(store, {
+    ...context, project, asOf, question: '那报销标准呢？', previousTrace: third,
+    complete: async (system) => system.includes('Rewrite a follow-up')
+      ? completion({ continues_topic: true, question: `${project}的报销标准是什么？`, date: null })
+      : answer('缺少报销标准。', [], 'GAP'),
+  });
+  assert.equal(newTopic.question, newTopic.original_input);
+  assert.equal(newTopic.as_of, asOf);
+  assert.equal(newTopic.parent_trace_id, undefined);
 });
 
 test('scoped Sleep only consumes matching approved knowledge and fact disputes', async (t) => {
