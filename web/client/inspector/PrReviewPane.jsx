@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Check, Copy, GitPullRequest } from 'lucide-react';
 import { Loading, Notice } from '../ui';
 
-const kinds = { conflict: '冲突裁决', revision: '成员修订', pushback: 'PUSHBACK 异议' };
+const kinds = { conflict: '冲突裁决', revision: '成员修订', pushback: '事实异议' };
 
 export function useReviewQueue(api, asOf, count, version) {
   const [loaded, setLoaded] = useState(null);
@@ -93,7 +93,7 @@ function ReviewCard({ draft, documents, workspace, api, onOpenEditor, onSelectDo
           const index = draft.conflictDocIds.indexOf(doc.id);
           return <button type="button" key={doc.id} className="vb-review-source" onClick={() => onSelectDoc({ docId: doc.id })}>
             <strong>{index >= 0 ? `${String.fromCharCode(65 + index)} · ` : ''}{doc.title}</strong>
-            <span>Owner · {doc.owner}　{doc.valid_from} 生效</span>
+            <span>负责人 · {doc.owner}　{doc.valid_from} 生效</span>
           </button>;
         })}
         {draft.note ? <p className="vb-review-note">{draft.note}</p> : null}
@@ -104,12 +104,12 @@ function ReviewCard({ draft, documents, workspace, api, onOpenEditor, onSelectDo
             </button>
           )) : <button type="button" className="vb-chip-btn vb-chip-btn--fact" onClick={() => onOpenEditor({ draft })}>核实并发布</button>)}
           <button type="button" className="vb-chip-btn" onClick={copySummary}>
-            {copied ? <Check size={12} /> : <Copy size={12} />} {copied ? '已复制' : '复制 @Owner 裁决单'}
+            {copied ? <Check size={12} /> : <Copy size={12} />} {copied ? '已复制' : '复制通知单'}
           </button>
           {draft.canPublish && !confirmReject ? <button type="button" className="vb-chip-btn" onClick={() => setConfirmReject(true)}>驳回</button> : null}
         </div>
         {confirmReject ? <div className="vb-review-actions">
-          <span>驳回这份草案并清理其分支？</span>
+          <span>确定驳回并删除这份草案吗？</span>
           <button type="button" className="vb-chip-btn vb-chip-btn--danger" disabled={rejecting} onClick={reject}>确认驳回</button>
           <button type="button" className="vb-chip-btn" disabled={rejecting} onClick={() => setConfirmReject(false)}>取消</button>
         </div> : null}
@@ -125,6 +125,6 @@ export default function PrReviewPane({ queue, ...props }) {
       <Notice title="无法读取待审 PR" actions={<button className="vb-chip-btn" onClick={props.onRefresh}>重试</button>}>{queue.error.message}</Notice>
     ) : queue.drafts.length ? queue.drafts.map((draft) => (
       <ReviewCard key={draft.id} draft={draft} documents={queue.documents} {...props} />
-    )) : <p className="vb-review-empty"><GitPullRequest size={16} /> 当前没有待审 PR</p>}
+    )) : <p className="vb-review-empty"><GitPullRequest size={16} /> 当前没有待审的变更或裁决</p>}
   </section>;
 }

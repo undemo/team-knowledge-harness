@@ -4,10 +4,16 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
 const STATE_BADGE = {
-  RESOLVED: { label: 'RESOLVED · 已核实回答', cls: 'vb-badge vb-badge--fact' },
-  CLARIFY: { label: 'CLARIFY · 0-LLM 跨项目澄清', cls: 'vb-badge vb-badge--guard' },
-  GAP: { label: 'GAP · 缺少受权依据', cls: 'vb-badge vb-badge--guard' },
-  CONFLICT: { label: 'CONFLICT · 同层规则冲突', cls: 'vb-badge vb-badge--danger' },
+  RESOLVED: { label: '已依据文档回答', cls: 'vb-badge vb-badge--fact' },
+  CLARIFY: { label: '请先确认项目', cls: 'vb-badge vb-badge--guard' },
+  GAP: { label: '现有资料不足', cls: 'vb-badge vb-badge--guard' },
+  CONFLICT: { label: '发现两份口径冲突', cls: 'vb-badge vb-badge--danger' },
+};
+
+const FEEDBACK_KIND_LABEL = {
+  REPAIR: '用语澄清',
+  ADVANCE: '步骤补充',
+  PUSHBACK: '事实异议',
 };
 
 function matchingRestrictedRoles(trace, overlays) {
@@ -100,7 +106,7 @@ function ConflictReview({ turn, api, repoDocs, asOf, queue, readOnly, onSelectDo
   }, [api, turn.id, trace.citations, attempt]);
 
   if (loadError) return <div className="vb-review-actions" role="alert">{loadError}
-    <button type="button" className="vb-chip-btn" onClick={() => { setLoadError(''); setAttempt(attempt + 1); }}>重读冲突原文</button></div>;
+    <button type="button" className="vb-chip-btn" onClick={() => { setLoadError(''); setAttempt(attempt + 1); }}>重新加载原文</button></div>;
   if (sources.length < 2) return null;
   const [a, b] = sources;
   const ids = sources.map((doc) => doc.id);
@@ -134,10 +140,10 @@ function ConflictReview({ turn, api, repoDocs, asOf, queue, readOnly, onSelectDo
     if (merged) return <div className="vb-review-receipt" role="status"><Check size={14} />
       该冲突已裁决合入
       {!readOnly ? <button type="button" className="vb-chip-btn vb-chip-btn--fact" disabled={busy}
-        onClick={() => onReask({ question: turn.question, overrideProject: trace.project, overrideAsOf: asOf })}>复问验证</button> : null}
+        onClick={() => onReask({ question: turn.question, overrideProject: trace.project, overrideAsOf: asOf })}>重新提问验证</button> : null}
     </div>;
     if (pending || justSubmitted) return <div className="vb-review-receipt" role="status"><Check size={14} />
-      已提交 PR 给管理者（原 Owner + 维护者），等待裁决
+      已提交裁决申请给负责人与维护者，等待处理
       <button type="button" className="vb-chip-btn vb-chip-btn--fact" onClick={onOpenReview}>查看待审 PR</button>
     </div>;
     if (readOnly) return null;
@@ -145,18 +151,18 @@ function ConflictReview({ turn, api, repoDocs, asOf, queue, readOnly, onSelectDo
     if (!formId) return <button type="button" className="vb-chip-btn vb-chip-btn--guard" disabled={queue.loading} onClick={() => {
       setFormId(crypto.randomUUID?.() ?? `conflict-${turn.id}-${Date.now()}`);
       setError('');
-    }}><GitPullRequest size={13} /> 向管理者提冲突裁决 PR</button>;
+    }}><GitPullRequest size={13} /> 提交冲突裁决</button>;
     return <form className="vb-conflict-form" onSubmit={submit}>
       <div className="vb-review-actions" role="radiogroup" aria-label="裁决倾向">
         {['倾向采纳 A', '倾向采纳 B', '交由管理者裁决'].map((value) => <label key={value}>
           <input type="radio" name={formId} checked={leaning === value} onChange={() => setLeaning(value)} /> {value}
         </label>)}
       </div>
-      <label className="vb-label">业务场景（可选）
+      <label className="vb-label">补充说明（可选）
         <input className="vb-input" value={note} maxLength={2000} onChange={(e) => setNote(e.target.value)} />
       </label>
       <div className="vb-review-actions">
-        <button type="submit" className="vb-chip-btn vb-btn-primary" disabled={saving}>{saving ? '提交中…' : '提交冲突 PR'}</button>
+        <button type="submit" className="vb-chip-btn vb-btn-primary" disabled={saving}>{saving ? '提交中…' : '提交裁决'}</button>
         <button type="button" className="vb-chip-btn" disabled={saving} onClick={() => setFormId(null)}>取消</button>
         {error ? <span className="vb-case-error" role="alert">{error}</span> : null}
       </div>
@@ -167,7 +173,7 @@ function ConflictReview({ turn, api, repoDocs, asOf, queue, readOnly, onSelectDo
     <div className="vb-conflict-pair">{sources.map((doc, i) => (
       <div key={doc.id} className="vb-conflict-source">
         <div><b>{i ? 'B' : 'A'}</b><strong>{doc.title}</strong></div>
-        <small>Owner · {doc.owner}　{doc.valid_from} 生效</small>
+        <small>负责人 · {doc.owner}　{doc.valid_from} 生效</small>
         <blockquote>{sourceExcerpt(doc.body)}</blockquote>
         <button type="button" className="vb-source-link" onClick={() => onSelectDoc(doc.id)}>查看原文</button>
       </div>
@@ -246,7 +252,7 @@ export default function AnswerBlock({
       {stateInfo ? <div><span className={stateInfo.cls}>{stateInfo.label}</span></div> : null}
       {trace?.missing_premise ? (
         <div className="vb-guard-callout">
-          <strong>缺失前提</strong>
+          <strong>缺少关键前提</strong>
           <div>{trace.missing_premise}</div>
         </div>
       ) : null}
@@ -264,13 +270,13 @@ export default function AnswerBlock({
         const member = !readOnly && members.find((candidate) => candidate.simulated && candidate.role === role);
         return (
           <div className="vb-guard-callout vb-permission-gap" key={role}>
-            <span><Shield size={14} aria-hidden="true" /> 当前角色已物理隔离 {count} 份 {role} 文档</span>
+            <span><Shield size={14} aria-hidden="true" /> 当前身份无权查看 {count} 份 {role === 'finance' ? '财务' : role} 专属文档，已自动隔离</span>
             {member ? (
               <button type="button" className="vb-chip-btn vb-chip-btn--guard" disabled={switchingMember}
                 onClick={() => onSelectMember(member.id)}>
-                {role === 'finance' ? '切换财务身份核验' : `切换 ${role} 身份核验`}
+                {role === 'finance' ? '切换财务身份查看' : `切换 ${role} 身份查看`}
               </button>
-            ) : <span>联系权限负责人核验</span>}
+            ) : <span>请联系对应权限负责人核实</span>}
           </div>
         );
       })}
@@ -285,7 +291,7 @@ export default function AnswerBlock({
               className="vb-chip-btn vb-chip-btn--evolve"
               onClick={() => onPickCandidate?.(cand)}
             >
-              切换至「{cand}」继续追问
+              切换至「{cand}」继续提问
             </button>
           ))}
         </div>
@@ -322,7 +328,7 @@ export default function AnswerBlock({
               }
             >
               <FilePlus2 size={12} />
-              {trace.state === 'CONFLICT' ? '发起修订消解冲突' : '补充受权资料'}
+              {trace.state === 'CONFLICT' ? '修订以解决冲突' : '补充文档'}
             </button>
           ) : null}
 
@@ -340,7 +346,7 @@ export default function AnswerBlock({
               }
             >
               <GitCompareArrows size={12} />
-              对比通用模型
+              对比直接问模型
             </button>
           ) : null}
 
@@ -357,9 +363,9 @@ export default function AnswerBlock({
               onClick={handleAddCase}
             >
               <ListChecks size={12} />
-              {caseState.status === 'saved' ? '已写入 ci-suite.json' :
-                caseState.status === 'saving' ? '写入中…' :
-                caseState.status === 'error' ? '写入失败，重试' : '加入 CI 回归题'}
+              {caseState.status === 'saved' ? '已加入校验题库' :
+                caseState.status === 'saving' ? '保存中…' :
+                caseState.status === 'error' ? '保存失败，重试' : '加入校验题库'}
             </button>
           ) : null}
           {caseState.message ? <span className="vb-case-error" role="alert">{caseState.message}</span> : null}
@@ -371,8 +377,8 @@ export default function AnswerBlock({
         <div className={`vb-signal-ribbon vb-signal-ribbon--${feedback.type || 'pending'}`}>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
             {feedback.type === 'PUSHBACK' ? <ShieldAlert size={13} /> : null}
-            <strong>signal_classify:</strong>
-            <span>{feedback.type || feedback.status}</span>
+            <strong>已记录反馈：</strong>
+            <span>{FEEDBACK_KIND_LABEL[feedback.type] ?? (feedback.type || feedback.status)}</span>
             <span>· {feedback.label}</span>
           </span>
           <span style={{ display: 'inline-flex', gap: '6px' }}>
@@ -383,7 +389,7 @@ export default function AnswerBlock({
                 style={{ height: '20px', fontSize: '10.5px' }}
                 onClick={() => onRetryFeedback?.(turn.id)}
               >
-                <RotateCw size={11} /> 重试分类
+                <RotateCw size={11} /> 重试识别
               </button>
             ) : null}
             {(feedback.changeId || feedback.draftId || feedback.type) ? (
@@ -393,7 +399,7 @@ export default function AnswerBlock({
                 style={{ height: '20px', fontSize: '10.5px' }}
                 onClick={() => onInspectSignalTarget?.(feedback)}
               >
-                在右栏检视流向
+                查看处理去向
               </button>
             ) : null}
           </span>

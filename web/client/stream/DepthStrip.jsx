@@ -20,12 +20,12 @@ export default function DepthStrip({ doc, compact = false, onSelectDoc }) {
   }
 
   if (compact) {
-    const status = pageIn ? 'PAGE-IN 全文' : '截断预览';
+    const status = pageIn ? '已读全文' : '节选预览';
     const showRatio = !pageIn && hasCounts;
     const ratioLabel = showRatio
       ? ` ${compactChars.format(shownChars).toLowerCase()}/${compactChars.format(totalChars).toLowerCase()}`
       : '';
-    const triggerLabel = triggers.length ? `触发词 ${triggers.join('、')}` : '';
+    const triggerLabel = triggers.length ? `关注信号：${triggers.join('、')}` : '';
     const countLabel = showRatio ? ` ${shownChars.toLocaleString()}/${totalChars.toLocaleString()} 字符` : '';
     const tooltip = [title, `${status}${countLabel}`, triggerLabel].filter(Boolean).join(' · ');
     return (
@@ -54,12 +54,12 @@ export default function DepthStrip({ doc, compact = false, onSelectDoc }) {
         </span>
       ) : null}
       {doc.truncated ? (
-        <span className="vb-badge vb-badge--guard">截断预览</span>
+        <span className="vb-badge vb-badge--guard">节选预览</span>
       ) : (
         <span className="vb-badge">{doc.full ? '全文' : '未展开'}</span>
       )}
       {triggers.length ? (
-        <span className="vb-badge vb-badge--evolve" title="命中深尾风险触发词">
+        <span className="vb-badge vb-badge--evolve" title="命中文档末尾重点条款">
           triggers: {triggers.slice(0, 4).join(', ')}
         </span>
       ) : null}

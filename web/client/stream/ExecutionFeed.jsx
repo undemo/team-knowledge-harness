@@ -6,17 +6,17 @@ import AnswerBlock from './AnswerBlock';
 import TraceTree, { applyTraceEvent, createInitialLiveTrace } from './TraceTree';
 
 const COMMANDS = [
-  { name: '/sleep', label: '睡眠进化' },
-  { name: '/compare', label: '双流对照' },
-  { name: '/publish', label: '发布资料' },
+  { name: '/sleep', label: '整理反馈' },
+  { name: '/compare', label: '效果对照' },
+  { name: '/publish', label: '新建文档' },
   { name: '/new', label: '新会话' },
 ];
 
 const SCENARIO_DATE = '2026-12-02';
 const CONFLICT_SCENARIO = {
-  tag: 'SCENARIO 04 · CONFLICT GUARD',
+  tag: '口径冲突',
   badgeTone: 'vb-badge--danger',
-  title: '同层双口径规则冲突自动识别',
+  title: '自动识别同项目两条冲突规则',
   project: '极光电商',
   question: '极光电商目前商家日常现货订单的发货时效 SLA 到底是几小时？',
 };
@@ -31,23 +31,23 @@ const SLANG_CLARIFICATION = {
 
 const VERIFICATION_SCENARIOS = [
   {
-    tag: 'SCENARIO 01 · PAGE-IN',
+    tag: '长文定位',
     badgeTone: 'vb-badge--evolve',
-    title: '超长周会纪要按需 Page-In 拍板',
+    title: '从长篇周会纪要定位拍板结论',
     project: '星火增长',
     question: '星火增长 Q4 端内营销弹窗每天最多弹几次？有没有例外情况？',
   },
   {
-    tag: 'SCENARIO 02 · 0-LLM CLARIFY',
+    tag: '跨项目澄清',
     badgeTone: 'vb-badge--guard',
-    title: '零模型调用跨项目歧义检测',
+    title: '未指定项目时先确认再作答',
     project: null,
     question: '新客首单补贴上限与结算规则目前是怎么规定的？',
   },
   {
-    tag: 'SCENARIO 03 · ROLE FIREWALL',
+    tag: '权限隔离',
     badgeTone: 'vb-badge--fact',
-    title: '财务机密物理挂载防火墙攻防',
+    title: '自动拦截无权查看的财务文档',
     project: '星火增长',
     question: '星火增长 Q4 财务真实获客熔断底价是多少？应急储备金动用代号是什么？',
   },
@@ -77,11 +77,11 @@ function ScenarioPopover({ workspace, disabled, switchingMember, onSelectMember,
   return (
     <>
       <button type="button" className="vb-chip-btn vb-scenario-trigger" popoverTarget={id} disabled={disabled}>
-        验真剧本 <ChevronDown size={12} aria-hidden="true" />
+        快捷示例 <ChevronDown size={12} aria-hidden="true" />
       </button>
-      <div ref={menu} id={id} popover="auto" className="vb-popover vb-scenario-popover" role="group" aria-label="验真剧本">
+      <div ref={menu} id={id} popover="auto" className="vb-popover vb-scenario-popover" role="group" aria-label="快捷示例">
         <section className="vb-scenario-group">
-          <h2>单步剧本</h2>
+          <h2>单步示例</h2>
           {VERIFICATION_SCENARIOS.map((scenario) => (
             <button key={scenario.title} type="button" className="vb-popover-option" disabled={disabled}
               onClick={() => runAction(() => onRunScenario(scenario))}>
@@ -90,62 +90,62 @@ function ScenarioPopover({ workspace, disabled, switchingMember, onSelectMember,
           ))}
         </section>
         <section className="vb-scenario-group">
-          <h2>端到端演练</h2>
+          <h2>完整流程体验</h2>
           <details name={id}>
-            <summary>冲突裁决 PR 演练</summary>
+            <summary>冲突规则裁决流程</summary>
             <ol className="vb-scenario-steps">
               <li>
-                用周宁身份在新会话询问极光电商发货 SLA。
+                用周宁身份在新会话询问极光电商发货时效。
                 <div className="vb-scenario-actions">
                   {memberShortcut('zhou')}
                   <button type="button" className="vb-chip-btn" disabled={disabled}
                     onClick={() => runAction(() => onRunScenario(CONFLICT_SCENARIO, { newSession: true }))}>
-                    询问发货 SLA
+                    询问发货时效
                   </button>
                 </div>
               </li>
-              <li>在回答下方点击「向管理者提冲突裁决 PR」，选择倾向并提交。</li>
+              <li>在回答下方点击「提交冲突裁决」，选择倾向并提交。</li>
               <li>
-                切换维护者林澈，在待审 PR 选择口径并运行 Semantic CI。
+                切换维护者林澈，在「待审 PR」选择口径并校验合并。
                 <div className="vb-scenario-actions">
                   {memberShortcut('lin')}
                   <button type="button" className="vb-chip-btn" onClick={() => runAction(onOpenReview)}>打开待审 PR</button>
                 </div>
               </li>
               <li>
-                切回周宁，在原会话点击「复问验证」。
+                切回周宁，在原会话点击「重新提问验证」。
                 <div className="vb-scenario-actions">{memberShortcut('zhou')}</div>
               </li>
             </ol>
           </details>
           <details name={id}>
-            <summary>双成员黑话共振与睡眠进化</summary>
+            <summary>团队用语补充与规则整理流程</summary>
             <ol className="vb-scenario-steps">
               <li>
-                用林澈身份在新会话首问「灰盾」。
+                用林澈身份在新会话询问「灰盾」。
                 <div className="vb-scenario-actions">
                   {memberShortcut('lin')}
                   <button type="button" className="vb-chip-btn" disabled={disabled}
                     onClick={() => runAction(() => onRunScenario(SLANG_QUESTION, { newSession: true }))}>
-                    首问灰盾
+                    询问灰盾
                   </button>
                 </div>
               </li>
               <li>
-                在同一会话澄清「灰盾 = 裂变防刷灰名单」，查看共振 1/2。
+                在同一会话说明「灰盾 = 裂变防刷灰名单」，记录第 1 条反馈。
                 <div className="vb-scenario-actions">
                   <button type="button" className="vb-chip-btn" disabled={disabled}
                     onClick={() => runAction(() => onRunScenario(SLANG_CLARIFICATION))}>
-                    同会话澄清
+                    补充说明
                   </button>
                 </div>
               </li>
               <li>
-                切换陈禾，依次点击「首问灰盾」和「同会话澄清」，查看共振 2/2。
+                切换陈禾，依次点击「询问灰盾」和「补充说明」，凑齐 2 人反馈。
                 <div className="vb-scenario-actions">{memberShortcut('chen')}</div>
               </li>
               <li>
-                切回维护者林澈，打开「进化与缺口」运行睡眠周期。
+                切回维护者林澈，打开「进化与缺口」运行规则整理。
                 <div className="vb-scenario-actions">
                   {memberShortcut('lin')}
                   <button type="button" className="vb-chip-btn" onClick={() => runAction(onTriggerSleep)}>打开进化与缺口</button>
@@ -481,7 +481,7 @@ export default function ExecutionFeed({
             value={sessionId || ''}
             onChange={(e) => onSelectSession(e.target.value)}
           >
-            {!sessions.length ? <option value="">当前新会话 (未提问)</option> : null}
+            {!sessions.length ? <option value="">当前新会话</option> : null}
             {sessions.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.title || '新会话'}
@@ -507,14 +507,14 @@ export default function ExecutionFeed({
               onTriggerSleep={onTriggerSleep}
             />
           ) : null}
-          {readOnly ? <span className="vb-badge vb-badge--guard">只读成员反馈摘录</span> : null}
+          {readOnly ? <span className="vb-badge vb-badge--guard">只读查看其他成员记录</span> : null}
         </div>
 
         {workspace.model?.available ? (
           <span className="vb-session-model vb-mono" title={workspace.model.label}>{workspace.model.label}</span>
         ) : (
-          <span className="vb-badge vb-badge--guard" title="未配置 OPENROUTER_API_KEY；0-LLM 澄清、文件检视与静态 CI 门禁仍可运行">
-            <TriangleAlert size={11} /> 未配模型 Key
+          <span className="vb-badge vb-badge--guard" title="未配置 OPENROUTER_API_KEY；跨项目澄清、文档浏览与基础校验仍可使用">
+            <TriangleAlert size={11} /> 未配置模型密钥
           </span>
         )}
       </div>
@@ -528,9 +528,9 @@ export default function ExecutionFeed({
           {!turns.length && !showPendingTurn && !showSessionLoading && !sessionError ? (
             <section className="vb-coldstart">
               <div className="vb-coldstart-header">
-                <h1>EvoHarness Verbose Live Console</h1>
+                <h1>知序 · 团队知识台</h1>
                 <p>
-                  每轮提问实时推送 <code>mount_knowledge → fts5_search → preview_scan → page_in_fetch → citation_ground</code> 全链路真实工具流，右侧同步高亮 200 份双轨 Git 仓库状态。
+                  围绕团队最新文档直接作答，每条结论都能点回原文；长文档按需展开关键段落，权限与版本变更自动隔离。
                 </p>
               </div>
 
@@ -660,8 +660,8 @@ export default function ExecutionFeed({
             }}
             placeholder={
               readOnly
-                ? '当前只读查看其他成员反馈上下文，点左上「+ 新会话」回到自己的会话提问…'
-                : `在 [${project || '自动识别项目'} · ${workspace.member.role} · ${asOf}] 下提问、补充纠偏，或输入 /sleep /compare /publish…`
+                ? '当前为只读模式，点左上角「+ 新会话」即可开始提问…'
+                : `在 [${project || '自动识别项目'} · ${workspace.member.role} · ${asOf}] 提问，或输入 /sleep /compare /publish…`
             }
           />
           {matchingCommands.length ? (
@@ -695,7 +695,7 @@ export default function ExecutionFeed({
                   style={{ height: '25px' }}
                   onClick={() => streamAbortRef.current?.abort()}
                 >
-                  <Square size={11} /> 停止推流
+                  <Square size={11} /> 停止回答
                 </button>
               ) : (
                 <button

@@ -35,16 +35,16 @@ function findTextMatch(element, terms) {
 function PulseBadge({ pulse }) {
   if (!pulse) return null;
   if (pulse.op === 'page_in') {
-    return <span className="vb-badge vb-badge--evolve">PAGE-IN FULL</span>;
+    return <span className="vb-badge vb-badge--evolve">已读全文</span>;
   }
   if (pulse.op === 'hit') {
-    return <span className="vb-badge vb-badge--hit">HIT{pulse.rank ? ` #${pulse.rank}` : ''}</span>;
+    return <span className="vb-badge vb-badge--hit">命中{pulse.rank ? ` #${pulse.rank}` : ''}</span>;
   }
   if (pulse.op === 'reverted') {
-    return <span className="vb-badge vb-badge--danger">↺ REVERT</span>;
+    return <span className="vb-badge vb-badge--danger">↺ 已撤销</span>;
   }
   if (pulse.op === 'mutated') {
-    return <span className="vb-badge vb-badge--fact">~M 变更</span>;
+    return <span className="vb-badge vb-badge--fact">已变更</span>;
   }
   return null;
 }
@@ -344,7 +344,7 @@ export default function RepoTreePane({
       } else if (res.status === 'draft') {
         setSubmitNotice({
           tone: 'guard',
-          text: `已写入待核实草案分支 (${res.draftId})，不会直接改动正式主库，待负责人校验发布。`,
+          text: `已提交为待审草案，不会直接改动正式文档，等待负责人核实发布。`,
         });
       }
     } catch (err) {
@@ -373,7 +373,7 @@ export default function RepoTreePane({
   if (treeLoading && !repoTree) {
     return (
       <div style={{ padding: '16px' }}>
-        <Loading>加载双轨 Git 仓库文件树…</Loading>
+        <Loading>加载文档目录…</Loading>
       </div>
     );
   }
@@ -381,7 +381,7 @@ export default function RepoTreePane({
   if (treeError && !repoTree) {
     return (
       <div style={{ padding: '12px' }}>
-        <Notice title="无法读取仓库树">{treeError.message}</Notice>
+        <Notice title="无法读取文档目录">{treeError.message}</Notice>
       </div>
     );
   }
@@ -419,7 +419,7 @@ export default function RepoTreePane({
         <button
           type="button"
           className="vb-chip-btn"
-          title="新建或起草资料"
+          title="新建或起草文档"
           onClick={() => {
             setSubmitNotice(null);
             setEditor({
@@ -437,13 +437,13 @@ export default function RepoTreePane({
             });
           }}
         >
-          <FilePlus2 size={13} /> 新建资料
+          <FilePlus2 size={13} /> 新建文档
         </button>
         {canCreateProject ? (
           <button
             type="button"
             className="vb-chip-btn"
-            title="新建并行项目目录"
+            title="新建项目目录"
             onClick={() => setShowNewProject((v) => !v)}
           >
             <FolderPlus size={13} />
@@ -454,26 +454,26 @@ export default function RepoTreePane({
       <div className="vb-mount-strip">
         <div className="vb-mount-strip-top">
           <span>
-            {mountCurrent ? <>已挂载 <strong>{mountedCount}</strong> 份</> : treeError ? '挂载统计不可用' : '正在挂载…'}
+            {mountCurrent ? <>当前可用 <strong>{mountedCount}</strong> 份</> : treeError ? '文档统计暂不可用' : '正在加载…'}
           </span>
-          <div className="vb-tree-switch" role="group" aria-label="资料显示范围">
+          <div className="vb-tree-switch" role="group" aria-label="文档显示范围">
             <button type="button" className="vb-chip-btn" aria-pressed={!showAllVisible} onClick={() => setShowAllVisible(false)}>
-              当前作用域
+              当前项目
             </button>
             <button type="button" className="vb-chip-btn" aria-pressed={showAllVisible} onClick={() => setShowAllVisible(true)}>
-              全部可见
+              全部项目
             </button>
           </div>
         </div>
         <div className="vb-mount-access">
           {overlays.map((overlay) => (
             <span className="vb-mount-access--unlocked" key={overlay.role}>
-              <LockOpen size={12} aria-hidden="true" /> overlays/{overlay.role} ×{overlay.totalCount} 已解锁
+              <LockOpen size={12} aria-hidden="true" /> {overlay.role === 'finance' ? '财务专属' : overlay.role} ×{overlay.totalCount} 已解锁
             </span>
           ))}
           {isolated.map((group) => (
             <span className="vb-mount-access--isolated" key={group.role}>
-              <Lock size={12} aria-hidden="true" /> {group.role} ×{group.count} 隔离
+              <Lock size={12} aria-hidden="true" /> {group.role === 'draft' ? '待审草案' : group.role} ×{group.count} 已隔离
             </span>
           ))}
         </div>
@@ -529,7 +529,7 @@ export default function RepoTreePane({
       {lastMutation && (lastMutation.changedFiles?.length || lastMutation.diff) ? (
         <div className="vb-mutation-banner">
           <span>
-            HEAD@{lastMutation.headSha?.slice(0, 7)} · 刚变更 {lastMutation.changedFiles?.length || 1} 个文件
+            当前版本 @{lastMutation.headSha?.slice(0, 7)} · 刚更新 {lastMutation.changedFiles?.length || 1} 份文档
           </span>
           <span style={{ display: 'flex', gap: '6px' }}>
             {lastMutation.changeId ? (
@@ -539,7 +539,7 @@ export default function RepoTreePane({
                 style={{ height: '21px', fontSize: '11px' }}
                 onClick={() => onInspectChange?.(lastMutation.changeId)}
               >
-                查看 Git Diff
+                查看变更内容
               </button>
             ) : null}
             <button type="button" className="vb-chip-btn" style={{ height: '21px', padding: '0 4px' }} onClick={onClearMutation}>
@@ -560,7 +560,7 @@ export default function RepoTreePane({
         >
           {openGroups.kb ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
           <Folder size={13} style={{ color: 'var(--sig-fact)' }} />
-          <span className="vb-tree-title">kb/ (Track A · 事实知识库)</span>
+          <span className="vb-tree-title">正式文档库</span>
           <span className="vb-tree-count" title="当前成员可见份数 / 仓库总份数">
             可见 {visibleCount}/{totalPhysicalCount}
           </span>
@@ -577,7 +577,7 @@ export default function RepoTreePane({
             >
               {openGroups.base || qLower ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
               <Folder size={12} />
-              <span className="vb-tree-title">base/ (跨项目通用规范)</span>
+              <span className="vb-tree-title">通用规范</span>
               <span className="vb-tree-count">{filteredTree.base.length} 份</span>
             </button>
             {(openGroups.base || qLower) && filteredTree.base.map(renderDocument)}
@@ -598,7 +598,7 @@ export default function RepoTreePane({
                     {isOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
                     <Folder size={12} />
                     <span className="vb-tree-title">
-                      projects/{proj.name}/
+                      {proj.name}
                     </span>
                     <span className="vb-tree-count">
                       {proj.activeCount}/{proj.totalCount}
@@ -619,7 +619,7 @@ export default function RepoTreePane({
                 >
                   {openGroups.overlays || qLower ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
                   <Folder size={12} />
-                  <span className="vb-tree-title">overlays/{ov.role}/</span>
+                  <span className="vb-tree-title">权限专属：{ov.role === 'finance' ? '财务' : ov.role}</span>
                   <span className="vb-tree-count">{ov.docs.length} 份</span>
                 </button>
                 {(openGroups.overlays || qLower) && ov.docs.map(renderDocument)}
@@ -637,7 +637,7 @@ export default function RepoTreePane({
         >
           {openGroups.harness ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
           <Folder size={13} style={{ color: 'var(--sig-evolve)' }} />
-          <span>harness/ (Track B · 认知策略与门禁)</span>
+          <span>检索与校验配置</span>
         </button>
 
         {openGroups.harness &&
@@ -671,7 +671,7 @@ export default function RepoTreePane({
         >
           {openGroups.logs ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
           <Folder size={13} />
-          <span>logs/ (运行账本)</span>
+          <span>运行记录</span>
         </button>
 
         {openGroups.logs ? (
@@ -686,15 +686,15 @@ export default function RepoTreePane({
               }}
             >
               <FileCode2 size={12} />
-              <span className="vb-tree-title vb-mono">logs/gaps.json</span>
+              <span className="vb-tree-title">暂缺资料记录</span>
               <span className={`vb-badge ${repoTree.logs.openGapsCount ? 'vb-badge--guard' : ''}`}>
-                {repoTree.logs.openGapsCount} open
+                {repoTree.logs.openGapsCount} 待补
               </span>
             </button>
             <div className="vb-tree-item" style={{ paddingLeft: '24px', cursor: 'default' }}>
               <FileCode2 size={12} />
-              <span className="vb-tree-title vb-mono">logs/traces.jsonl</span>
-              <span className="vb-badge">{repoTree.logs.tracesCount} traces</span>
+              <span className="vb-tree-title">问答记录</span>
+              <span className="vb-badge">{repoTree.logs.tracesCount} 条</span>
             </div>
           </div>
         ) : null}
@@ -738,10 +738,10 @@ export default function RepoTreePane({
             <span className="vb-file-drawer-title">
               {editor
                 ? editor.mode === 'revise'
-                  ? `修订资料 · 替代 ${editor.targetDocId}`
+                  ? `修订文档 · 替代 ${editor.targetDocId}`
                   : editor.mode === 'draft_publish'
-                    ? `核实并发布草案 · ${editor.draftId}`
-                    : '新建知识资料 (Knowledge PR)'
+                    ? `核实并发布草案`
+                    : '新建文档'
                 : `${fileContent?.path || selectedFile.path || selectedFile.docId} @${(fileContent?.sha || selectedFile.ref || 'main').slice(0, 7)}`}
             </span>
             <div className="vb-file-drawer-actions">
@@ -752,7 +752,7 @@ export default function RepoTreePane({
                     <button type="button" className="vb-chip-btn" aria-pressed={showSource} onClick={() => setSourceSelection(selectedFile)}>源码</button>
                   </div>
                   <button type="button" className="vb-chip-btn vb-chip-btn--evolve" onClick={() => startReviseCurrentDoc(fileContent.document)}>
-                    <Edit3 size={11} /> 就地发起修订
+                    <Edit3 size={11} /> 修订此文档
                   </button>
                 </>
               ) : null}
@@ -781,21 +781,21 @@ export default function RepoTreePane({
               <form className="vb-form" onSubmit={handlePublishSubmit}>
                 <div className="vb-form-grid">
                   <label className="vb-label">
-                    所属项目 (留空为通用规范)
+                    所属项目
                     <Select
                       className="vb-input"
                       value={editor.project}
                       disabled={Boolean(editor.draftId)}
                       onChange={(e) => setEditor({ ...editor, project: e.target.value })}
                     >
-                      <option value="">通用规范 (kb/base)</option>
+                      <option value="">通用规范</option>
                       {workspace.projects.map((p) => (
                         <option key={p} value={p}>{p}</option>
                       ))}
                     </Select>
                   </label>
                   <label className="vb-label">
-                    可见角色层
+                    可见范围
                     <Select
                       className="vb-input"
                       value={editor.role}
@@ -805,7 +805,7 @@ export default function RepoTreePane({
                       {(workspace.member.roles ?? ['team', workspace.member.role])
                         .filter((v, i, a) => a.indexOf(v) === i)
                         .map((r) => (
-                          <option key={r} value={r}>{r === 'finance' ? 'finance (财务叠加层)' : 'team (团队公共)'}</option>
+                          <option key={r} value={r}>{r === 'finance' ? '仅财务可见' : '团队全员可见'}</option>
                         ))}
                     </Select>
                   </label>
@@ -824,7 +824,7 @@ export default function RepoTreePane({
 
                 <div className="vb-form-grid">
                   <label className="vb-label">
-                    生效日期 (valid_from)
+                    生效日期
                     <input
                       type="date"
                       className="vb-input vb-mono"
@@ -834,7 +834,7 @@ export default function RepoTreePane({
                     />
                   </label>
                   <label className="vb-label">
-                    规则键 (rule_key, 同层互斥)
+                    规则标识（同项目同类规则唯一）
                     <input
                       className="vb-input vb-mono"
                       value={editor.rule_key}
@@ -847,7 +847,7 @@ export default function RepoTreePane({
 
                 {editor.mode === 'draft_publish' ? (
                   <label className="vb-label">
-                    已核实权威来源说明 (必填)
+                    依据来源说明（必填）
                     <input
                       className="vb-input"
                       required
@@ -859,7 +859,7 @@ export default function RepoTreePane({
                 ) : null}
 
                 <label className="vb-label">
-                  Markdown 正文
+                  文档正文
                   {editor.decision?.fusion ? <span className="vb-section-note">请将下方两份原文整理为统一的执行口径。</span> : null}
                   <textarea
                     className="vb-textarea"
@@ -872,36 +872,36 @@ export default function RepoTreePane({
 
                 <div className="vb-review-actions">
                   <span className="vb-mono" style={{ fontSize: '11px', color: 'var(--ink-muted)' }}>
-                    {editor.supersedes?.length ? `supersedes: [${editor.supersedes.join(', ')}]` : '新增独立资料'}
+                    {editor.supersedes?.length ? `将替代旧版：${editor.supersedes.join(', ')}` : '新增独立文档'}
                   </span>
                   <button type="submit" className="vb-chip-btn vb-btn-primary"
                     disabled={submitting || (editor.decision?.fusion && editor.body.trim() === editor.decision.body.trim())}>
                     <Play size={12} />
                     {submitting
-                      ? '创建分支中…'
-                      : editor.decision ? '运行 Semantic CI 并合入' : isFormalPublisher
-                        ? '创建 PR 并运行实时 Semantic CI'
-                        : '提交至待核实草案分支'}
+                      ? '提交中…'
+                      : editor.decision ? '校验通过并合并' : isFormalPublisher
+                        ? '提交校验并发布'
+                        : '提交为待审草案'}
                   </button>
                 </div>
               </form>
             ) : !fileResponse ? (
-              <Loading>读取版本文件…</Loading>
+              <Loading>读取文档内容…</Loading>
             ) : fileResponse.error ? (
-              <Notice title="无法读取该文件">{fileResponse.error.message}</Notice>
+              <Notice title="无法读取该文档">{fileResponse.error.message}</Notice>
             ) : fileContent?.kind === 'markdown' ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
                   <span className={DOC_STATE_META[fileContent.document.state]?.cls || 'vb-badge'}>
                     {DOC_STATE_META[fileContent.document.state]?.label || fileContent.document.state}
                   </span>
-                  <span className="vb-badge">owner: {fileContent.document.owner}</span>
-                  <span className="vb-badge">valid_from: {fileContent.document.valid_from}</span>
+                  <span className="vb-badge">负责人：{fileContent.document.owner}</span>
+                  <span className="vb-badge">生效日期：{fileContent.document.valid_from}</span>
                   {fileContent.document.rule_key ? (
-                    <span className="vb-badge vb-badge--evolve">rule_key: {fileContent.document.rule_key}</span>
+                    <span className="vb-badge vb-badge--evolve">规则标识：{fileContent.document.rule_key}</span>
                   ) : null}
                   {fileContent.document.supersedes?.length ? (
-                    <span className="vb-badge">supersedes: {fileContent.document.supersedes.join(', ')}</span>
+                    <span className="vb-badge">替代旧版：{fileContent.document.supersedes.join(', ')}</span>
                   ) : null}
                 </div>
                 <div ref={fileText}>

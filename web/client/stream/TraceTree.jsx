@@ -266,13 +266,13 @@ function summarizeTrace(spans, liveTrace, storedTrace, elapsed) {
   const savings = candidatePreviewSavings(previews.at(-1));
   const reading = pageInIds
     ? `精读 ${pageInIds.length}${mounted == null ? '' : `/${mounted}`} 篇`
-    : mounted == null ? null : `挂载 ${mounted} 篇`;
+    : mounted == null ? null : `已挂载 ${mounted} 篇`;
   const summary = [
-    isolated == null ? null : `隔离 ${isolated} 份`,
+    isolated == null ? null : `已隔离 ${isolated} 份`,
     reading,
-    savings == null ? null : `候选预览字符节省 ${previewPercent.format(savings)}`,
-    citations ? `溯源 ${citations.length} 条` : null,
-    elapsed ? `耗时 ${elapsed}` : null,
+    savings == null ? null : `按需精读，省去 ${previewPercent.format(savings)} 原文`,
+    citations ? `引用 ${citations.length} 处` : null,
+    elapsed ? `用时 ${elapsed}` : null,
   ].filter(Boolean).join(' · ');
 
   return { summary, depthDocs: readingDepthDocs(previews, pageInIds, pageIn?.files, storedTrace?.citation_titles) };
@@ -567,11 +567,11 @@ export default function TraceTree({ liveTrace, storedTrace, compact = false, col
           onClick={() => setCollapseOverride({ version: collapseVersion, defaultCollapsed, collapsed: !collapsed })}>
           <TraceStatusIcon size={13} running={isRunning} />
           {collapsed ? (
-            <span className="vb-trace-summary" title={summary}>{summary || '执行记录'}</span>
+            <span className="vb-trace-summary" title={summary}>{summary || '检索与推理过程'}</span>
           ) : (
             <>
               <span className="vb-trace-heading">
-                <strong>{compact ? 'Trace' : 'Awake Execution Trace'}</strong>
+                <strong>{compact ? '推理过程' : '检索与推理过程'}</strong>
                 {!compact ? <span className="vb-trace-meta">{traceId.slice(0, 13)}</span> : null}
                 {revision ? <span className="vb-badge">@{revision}</span> : null}
               </span>

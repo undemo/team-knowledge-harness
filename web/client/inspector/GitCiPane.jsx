@@ -8,16 +8,29 @@ import { Loading, Notice, Select } from '../ui';
 import DiffBlock from './DiffBlock';
 
 const KIND_LABELS = {
-  knowledge: { label: 'Track A · 知识合入', badge: 'vb-badge--fact', node: '' },
-  strategy: { label: 'Track B · 策略进化', badge: 'vb-badge--evolve', node: 'vb-commit-node--strategy' },
-  verifier: { label: 'Track B · 回归题共进化', badge: 'vb-badge--hit', node: 'vb-commit-node--strategy' },
-  revert: { label: 'Git Revert · 原子回退', badge: 'vb-badge--danger', node: 'vb-commit-node--revert' },
+  knowledge: { label: '文档更新', badge: 'vb-badge--fact', node: '' },
+  strategy: { label: '规则整理', badge: 'vb-badge--evolve', node: 'vb-commit-node--strategy' },
+  verifier: { label: '校验题库更新', badge: 'vb-badge--hit', node: 'vb-commit-node--strategy' },
+  revert: { label: '撤销变更', badge: 'vb-badge--danger', node: 'vb-commit-node--revert' },
+};
+
+const GROUP_KIND_LABELS = {
+  REPAIR: '用语澄清',
+  ADVANCE: '步骤补充',
+  PUSHBACK: '事实异议',
+};
+
+const RUN_STATUS_LABELS = {
+  connecting: '连接中',
+  running: '进行中',
+  done: '已完成',
+  failed: '未通过',
 };
 
 const GROUP_STATUS_LABELS = {
   eligible: '已达标',
   accumulating: '累积中',
-  used: '已演化',
+  used: '已整理',
   pending_verification: '待核实',
 };
 
@@ -35,20 +48,20 @@ function RevertAction({ reverting, onConfirm }) {
   const [confirming, setConfirming] = useState(false);
   if (confirming) {
     return (
-      <div className="vb-revert-confirm" role="group" aria-label="确认回退">
-        <span>确认回退？</span>
+      <div className="vb-revert-confirm" role="group" aria-label="确认撤销">
+        <span>确定撤销这次变更吗？</span>
         <button type="button" className="vb-chip-btn" onClick={() => setConfirming(false)}>取消</button>
         <button type="button" className="vb-chip-btn vb-chip-btn--danger" disabled={reverting} onClick={() => {
           setConfirming(false);
           onConfirm();
-        }}>确认回退</button>
+        }}>确认撤销</button>
       </div>
     );
   }
   return (
     <button type="button" className="vb-chip-btn vb-chip-btn--danger"
       disabled={reverting} onClick={() => setConfirming(true)}>
-      <RotateCcw size={11} /> {reverting ? '回退中…' : '原子 git revert'}
+      <RotateCcw size={11} /> {reverting ? '撤销中…' : '撤销本次变更'}
     </button>
   );
 }
@@ -140,8 +153,8 @@ function SleepRunReport({ api, stages, resultChangeIds, onOpenChange, onOpenComp
       });
 
   return (
-    <section className="vb-sleep-report" aria-label="本次睡眠进化战报">
-      <h3><MoonStar size={16} aria-hidden="true" />本次睡眠进化战报</h3>
+    <section className="vb-sleep-report" aria-label="本次规则整理结果">
+      <h3><MoonStar size={16} aria-hidden="true" />本次规则整理结果</h3>
       {outputs.length ? (
         <ul className="vb-sleep-report-outputs">
           {outputs.map((stage, index) => {
@@ -158,7 +171,7 @@ function SleepRunReport({ api, stages, resultChangeIds, onOpenChange, onOpenComp
             return (
               <li key={changeId ?? `${title}-${index}`}>
                 <div className="vb-sleep-report-stage">
-                  <strong>{caseCount ? `新增 ${caseCount} 道回归题` : title}</strong>
+                  <strong>{caseCount ? `新增 ${caseCount} 道校验题` : title}</strong>
                   <span>{SLEEP_STAGE_STATUS[status] ?? status} · {scopeLabel}</span>
                 </div>
                 {output.length ? <p>{output.join(' · ')}</p> : null}
@@ -166,7 +179,7 @@ function SleepRunReport({ api, stages, resultChangeIds, onOpenChange, onOpenComp
                 {changeId ? (
                   <div className="vb-sleep-report-actions">
                     <button type="button" className="vb-chip-btn" onClick={() => onOpenChange(changeId)}>
-                      <GitBranch size={12} aria-hidden="true" /> 查看 Git Diff
+                      <GitBranch size={12} aria-hidden="true" /> 查看变更详情
                     </button>
                     {hasComparison ? (
                       <button
@@ -174,7 +187,7 @@ function SleepRunReport({ api, stages, resultChangeIds, onOpenChange, onOpenComp
                         className="vb-chip-btn vb-chip-btn--evolve"
                         onClick={() => onOpenCompare({ changeId, project: scope?.project ?? null })}
                       >
-                        <GitCompareArrows size={12} aria-hidden="true" /> 前往版本对照
+                        <GitCompareArrows size={12} aria-hidden="true" /> 去对比效果
                       </button>
                     ) : null}
                   </div>
@@ -184,7 +197,7 @@ function SleepRunReport({ api, stages, resultChangeIds, onOpenChange, onOpenComp
           })}
         </ul>
       ) : (
-        <p>{stages.length ? '本次睡眠未产生新变更。' : '暂无可展示的阶段产出。'}</p>
+        <p>{stages.length ? '本次整理未产生新变更。' : '暂无可展示的整理产出。'}</p>
       )}
     </section>
   );
@@ -351,7 +364,7 @@ function LiveRunStreamView({ workspace, api, runId, onRunCompleted, onOpenChange
     return (
       <div className="vb-section-card">
         <div className="vb-section-body" style={{ color: 'var(--ink-muted)' }}>
-          暂无实时运行。可在「知识仓」运行 Semantic CI，或在「进化与缺口」启动睡眠周期。
+          暂无正在进行的校验或整理任务。可在「知识仓」新建或修订文档触发校验，或在「进化与缺口」启动规则整理。
         </div>
       </div>
     );
@@ -373,14 +386,14 @@ function LiveRunStreamView({ workspace, api, runId, onRunCompleted, onOpenChange
               <CircleAlert size={13} style={{ color: 'var(--sig-danger)' }} />
             )}
             <span>
-              {runKind === 'sleep' ? 'Sleep-Time RSI 自进化流水线' : 'Semantic CI 门禁流水线'}
+              {runKind === 'sleep' ? '规则整理进度' : '发布校验进度'}
             </span>
             <span className="vb-mono" style={{ color: 'var(--ink-muted)', fontWeight: 400 }}>
               #{runId.slice(0, 8)}
             </span>
           </span>
           <span className={`vb-badge ${status === 'done' ? 'vb-badge--fact' : status === 'failed' ? 'vb-badge--danger' : 'vb-badge--evolve'}`}>
-            {status.toUpperCase()}
+            {RUN_STATUS_LABELS[status] ?? status.toUpperCase()}
           </span>
         </div>
 
@@ -439,7 +452,7 @@ function LiveRunStreamView({ workspace, api, runId, onRunCompleted, onOpenChange
           {reflectStream ? (
             <div>
               <div className="vb-mono" style={{ fontSize: '11px', color: 'var(--ink-muted)', marginBottom: '4px' }}>
-                sleep_reflect_curate · 实时流式诊断与 ACE Patch 生成：
+                正在分析团队反馈并生成规则建议：
               </div>
               <pre className="vb-raw-stream">{reflectStream}</pre>
             </div>
@@ -452,9 +465,9 @@ function LiveRunStreamView({ workspace, api, runId, onRunCompleted, onOpenChange
                 <thead>
                   <tr>
                     <th>状态</th>
-                    <th>用例 / 复核问题</th>
-                    <th>基线 → 提案</th>
-                    <th>防越权</th>
+                    <th>校验问题</th>
+                    <th>变更前 → 变更后</th>
+                    <th>权限隔离</th>
                     <th>Token</th>
                   </tr>
                 </thead>
@@ -466,7 +479,7 @@ function LiveRunStreamView({ workspace, api, runId, onRunCompleted, onOpenChange
                       <tr key={`${c.caseId}-${idx}`}>
                         <td>
                           <span className={`vb-badge ${ok ? 'vb-badge--fact' : 'vb-badge--danger'}`}>
-                            {ok ? 'PASS' : 'FAIL'}
+                            {ok ? '通过' : '未通过'}
                           </span>
                         </td>
                         <td>
@@ -736,7 +749,7 @@ export default function GitCiPane({
 
             {runs.length > 0 ? (
               <div className="vb-section-card">
-                <div className="vb-section-head">历史睡眠运行记录 (SQLite 持久化事件流可重放)</div>
+                <div className="vb-section-head">历史整理记录</div>
                 <div className="vb-commit-list">
                   {runs.slice(0, 8).map((r) => (
                     <div
@@ -747,14 +760,14 @@ export default function GitCiPane({
                       <span className="vb-commit-node vb-commit-node--strategy" />
                       <div style={{ flex: 1 }}>
                         <div style={{ fontWeight: 600, fontSize: '12px' }}>
-                          Sleep RSI #{r.id.slice(0, 8)}
+                          规则整理 #{r.id.slice(0, 8)}
                         </div>
                         <div className="vb-mono" style={{ fontSize: '11px', color: 'var(--ink-muted)' }}>
-                          {r.scope?.project || '全工作区'} · {r.events?.length ?? 0} stages
+                          {r.scope?.project || '全工作区'} · {r.events?.length ?? 0} 个阶段
                         </div>
                       </div>
                       <span className={`vb-badge ${r.status === 'done' ? 'vb-badge--fact' : 'vb-badge--guard'}`}>
-                        {r.status}
+                        {RUN_STATUS_LABELS[r.status] ?? r.status}
                       </span>
                     </div>
                   ))}
@@ -769,11 +782,11 @@ export default function GitCiPane({
           <>
             <div className="vb-section-card">
               <div className="vb-section-head vb-evolution-head">
-                <span>夜间自进化引擎 (Sleep-Time RSI)</span>
+                <span>团队用语与规则整理</span>
                 <div className="vb-evolution-actions">
                   <Select
                     className="vb-input"
-                    aria-label="睡眠进化范围"
+                    aria-label="整理范围"
                     style={{ width: '150px', height: '24px', paddingBlock: 0, fontSize: '11.5px' }}
                     value={sleepScope}
                     onChange={(e) => setSleepScope(e.target.value)}
@@ -789,26 +802,26 @@ export default function GitCiPane({
                       disabled={startingSleep}
                       onClick={handleStartSleep}
                     >
-                      <Play size={11} /> {startingSleep ? '启动中…' : '运行睡眠周期'}
+                      <Play size={11} /> {startingSleep ? '启动中…' : '开始整理'}
                     </button>
                   ) : (
-                    <span className="vb-badge vb-badge--guard">切换至林澈(维护者)可运行</span>
+                    <span className="vb-badge vb-badge--guard">仅维护者（如林澈）可启动</span>
                   )}
                 </div>
               </div>
               <div className="vb-section-body">
                 <p className="vb-section-note">
-                  同桶同主题需至少 <strong>{minUsers} 位独立成员</strong> 自然纠偏（<code>REPAIR</code>/<code>ADVANCE</code>）方可通过来源审计进入 Stage 2 回归题共进化与 Stage 3 ACE Harness PR；<code>PUSHBACK</code> 事实异议物理分流至待核实草案。
+                  同一业务范围内，至少需要 <strong>{minUsers} 位不同成员</strong>分别做出「用语澄清」或「步骤补充」，系统才会将其整理为通用别名或应答规则并校验入库；成员提出的「事实异议」会单独进入「待审 PR」，交由负责人核实。
                 </p>
               </div>
             </div>
 
             {/* Signal Clusters */}
             <div className="vb-section-card">
-              <div className="vb-section-head">群体隐式反馈簇 ({groups.length})</div>
+              <div className="vb-section-head">待整理的团队反馈 ({groups.length})</div>
               <div className="vb-section-body">
                 {groups.length === 0 ? (
-                  <span style={{ color: 'var(--ink-muted)', fontSize: '12px' }}>当前范围暂无隐式反馈信号。</span>
+                  <span style={{ color: 'var(--ink-muted)', fontSize: '12px' }}>当前范围暂无待整理的团队反馈。</span>
                 ) : (
                   groups.map((g) => (
                     <div
@@ -827,7 +840,7 @@ export default function GitCiPane({
                         <strong style={{ fontSize: '12.5px' }}>{g.topic}</strong>
                         <div style={{ display: 'flex', gap: '5px' }}>
                           <span className={`vb-badge ${g.kind === 'PUSHBACK' ? 'vb-badge--guard' : 'vb-badge--evolve'}`}>
-                            {g.kind}
+                            {GROUP_KIND_LABELS[g.kind] ?? g.kind}
                           </span>
                           <span className={`vb-badge ${g.status === 'eligible' ? 'vb-badge--fact' : ''}`}>
                             {g.kind === 'PUSHBACK'
@@ -837,7 +850,7 @@ export default function GitCiPane({
                         </div>
                       </div>
                       <div className="vb-mono" style={{ fontSize: '11px', color: 'var(--ink-muted)' }}>
-                        bucket: {g.bucket} · 成员: {[...new Set(g.signals.map((s) => s.member))].join(', ')}
+                        范围: {g.bucket} · 成员: {[...new Set(g.signals.map((s) => s.member))].join(', ')}
                       </div>
                       {g.changeId ? (
                         <div>
@@ -847,7 +860,7 @@ export default function GitCiPane({
                             style={{ height: '22px', fontSize: '11px' }}
                             onClick={() => onInspectChange(g.changeId)}
                           >
-                            查看已演化提交
+                            查看已整理变更
                           </button>
                         </div>
                       ) : null}
@@ -859,10 +872,10 @@ export default function GitCiPane({
 
             {/* Open Gaps Ledger */}
             <div className="vb-section-card">
-              <div className="vb-section-head">知识缺口账本 (logs/gaps.json · {gaps.length})</div>
+              <div className="vb-section-head">暂缺资料的问题 ({gaps.length})</div>
               <div className="vb-section-body">
                 {gaps.length === 0 ? (
-                  <span style={{ color: 'var(--ink-muted)', fontSize: '12px' }}>当前范围无登记缺口。</span>
+                  <span style={{ color: 'var(--ink-muted)', fontSize: '12px' }}>当前范围暂无暂缺资料的问题。</span>
                 ) : (
                   gaps.map((gap) => (
                     <div
@@ -912,7 +925,7 @@ export default function GitCiPane({
                             })
                           }
                         >
-                          复问验证
+                          重新提问验证
                         </button>
                       )}
                     </div>
@@ -935,23 +948,23 @@ export default function GitCiPane({
                   style={{ height: '24px', fontSize: '11px' }}
                   onClick={() => setKindFilter(k)}
                 >
-                  {k === '' ? '全部提交' : KIND_LABELS[k]?.label.split(' · ')[1] || k}
+                  {k === '' ? '全部变更' : KIND_LABELS[k]?.label || k}
                 </button>
               ))}
             </div>
 
             <div className="vb-section-card">
               <div className="vb-section-head">
-                <span>双轨 Git 提交拓扑 (main)</span>
+                <span>文档与规则变更记录</span>
                 <span className="vb-mono" style={{ fontSize: '11px', color: 'var(--ink-muted)' }}>
-                  {visibleChanges.length} commits
+                  {visibleChanges.length} 条记录
                 </span>
               </div>
               {changesLoading && !visibleChanges.length ? (
-                <div className="vb-section-body"><Loading>读取 Git 变更历史…</Loading></div>
+                <div className="vb-section-body"><Loading>读取变更历史…</Loading></div>
               ) : visibleChanges.length === 0 ? (
                 <div className="vb-section-body" style={{ color: 'var(--ink-muted)', fontSize: '12px' }}>
-                  尚无提交变更记录。在「知识仓」修订规则并运行 CI，或运行一次睡眠进化周期。
+                  暂无变更记录。可在「知识仓」新建或修订文档，或在「进化与缺口」启动一次规则整理。
                 </div>
               ) : (
                 <div className="vb-commit-list" style={{ maxHeight: '220px', overflowY: 'auto' }}>
@@ -977,7 +990,7 @@ export default function GitCiPane({
                           </div>
                         </div>
                         <span className={`vb-badge ${meta.badge}`}>
-                          {meta.label.split(' · ')[1]}
+                          {meta.label}
                         </span>
                       </div>
                     );
@@ -1021,7 +1034,7 @@ export default function GitCiPane({
                       type="button"
                       className="vb-chip-btn"
                       style={{ height: '23px', padding: '0 6px' }}
-                      title="导出脱敏审计 JSON"
+                      title="导出记录 JSON"
                       onClick={() => downloadJson(`change-${changeDetail.id}.json`, changeDetail)}
                     >
                       <Download size={11} />

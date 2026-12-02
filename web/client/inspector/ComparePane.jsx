@@ -138,7 +138,7 @@ function SideColumn({ title, sha, asOf, liveTrace, finalSide, diffQuantities, is
           <Loading>流式执行中…</Loading>
         ) : (
           <span style={{ color: 'var(--ink-muted)', fontSize: '12px' }}>
-            {liveTrace ? '本列未完成。' : '输入问题运行双流对照后展示实时工具链与回答差异。'}
+            {liveTrace ? '本列未完成。' : '输入问题并点击「开始对照」，即可对比两侧的检索过程与回答差异。'}
           </span>
         )}
 
@@ -283,7 +283,7 @@ export default function ComparePane({
     e?.preventDefault();
     if (!question.trim() || running) return;
     if (mode === 'versions' && !changeId) {
-      setError('请先选择一条已产生的 Git 变更提交，或切换至「通用模型 vs EvoHarness」。');
+      setError('请先选择一条变更记录，或切换至「对比直接问模型」。');
       return;
     }
 
@@ -362,7 +362,7 @@ export default function ComparePane({
         <div className="vb-section-head">
           <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
             <GitCompareArrows size={13} style={{ color: 'var(--sig-evolve)' }} />
-            <span>双 SSE 通道并行对照 Arena (record=false 零账本污染)</span>
+            <span>并行效果对照（不计入正式记录）</span>
           </span>
           <div className="vb-compare-actions">
             <button
@@ -372,7 +372,7 @@ export default function ComparePane({
               onClick={() => setWide((current) => !current)}
             >
               {wide ? <Minimize2 size={11} /> : <Maximize2 size={11} />}
-              {wide ? '退出宽屏 Arena' : '宽屏 Arena'}
+              {wide ? '退出宽屏' : '宽屏对照'}
             </button>
             {result ? (
               <button
@@ -394,7 +394,7 @@ export default function ComparePane({
               disabled={!changes.length || running}
               onClick={() => setMode('versions')}
             >
-              Git 前后版本对照 (baseSha vs mergeSha)
+              变更前后对比
             </button>
             <button
               type="button"
@@ -402,20 +402,20 @@ export default function ComparePane({
               disabled={running}
               onClick={() => setMode('generic')}
             >
-              基线对照 (通用模型 vs EvoHarness)
+              对比直接问模型
             </button>
           </div>
 
           {mode === 'versions' ? (
             <label className="vb-label">
-              选择要核验的 Git 变更提交
+              选择要对比的变更记录
               <Select
                 className="vb-input vb-mono"
                 value={changeId}
                 disabled={running}
                 onChange={(e) => setChangeId(e.target.value)}
               >
-                {!changes.length ? <option value="">暂无已发布的变更提交</option> : null}
+                {!changes.length ? <option value="">暂无已发布的变更记录</option> : null}
                 {changes.map((c) => (
                   <option key={c.id} value={c.id}>
                     [{(c.mergeSha || c.proposalSha || '').slice(0, 7)}] {c.title}
@@ -434,14 +434,14 @@ export default function ComparePane({
                 disabled={running}
                 onChange={(e) => setCmpProject(e.target.value)}
               >
-                <option value="">通用规范 (kb/base)</option>
+                <option value="">通用规范</option>
                 {workspace.projects.map((p) => (
                   <option key={p} value={p}>{p}</option>
                 ))}
               </Select>
             </label>
             <label className="vb-label">
-              业务日期 (as_of)
+              查询日期
               <input
                 type="date"
                 className="vb-input vb-mono"
@@ -453,7 +453,7 @@ export default function ComparePane({
           </div>
 
           <label className="vb-label">
-            对照提问（支持用未在回归集中出现的新题检验真实泛化效果）
+            对照提问
             <div style={{ display: 'flex', gap: '6px' }}>
               <input
                 className="vb-input"
@@ -461,7 +461,7 @@ export default function ComparePane({
                 value={question}
                 disabled={running}
                 onChange={(e) => setQuestion(e.target.value)}
-                placeholder="输入要同时发往左右两侧引擎的问题…"
+                placeholder="输入要同时发往左右两侧对比的问题…"
               />
               {running ? (
                 <button
@@ -473,7 +473,7 @@ export default function ComparePane({
                 </button>
               ) : (
                 <button type="submit" className="vb-chip-btn vb-btn-primary" disabled={!question.trim()}>
-                  <Play size={11} /> 并行推流
+                  <Play size={11} /> 开始对照
                 </button>
               )}
             </div>
@@ -510,7 +510,7 @@ export default function ComparePane({
       {/* Parallel Side-by-Side Live Execution Trees + Answers */}
       <div className="vb-compare-split">
         <SideColumn
-          title={mode === 'generic' ? 'LEFT · 通用模型 (无挂载)' : 'LEFT · 变更前 (baseSha)'}
+          title={mode === 'generic' ? '直接问模型（无团队资料）' : '变更前版本'}
           sha={mode === 'generic' ? null : (result?.left?.sha ?? selectedChange?.baseSha)}
           asOf={result?.asOf ?? cmpAsOf}
           liveTrace={leftTrace}
@@ -521,7 +521,7 @@ export default function ComparePane({
         />
 
         <SideColumn
-          title={mode === 'generic' ? 'RIGHT · EvoHarness' : 'RIGHT · 变更后 (mergeSha)'}
+          title={mode === 'generic' ? '接入团队知识库' : '变更后版本'}
           sha={result?.right?.sha ?? (mode === 'versions' ? (selectedChange?.mergeSha ?? selectedChange?.proposalSha) : null)}
           asOf={result?.asOf ?? cmpAsOf}
           liveTrace={rightTrace}
@@ -535,7 +535,7 @@ export default function ComparePane({
       {/* Underlying Version Diff */}
       {mode === 'versions' && result?.changes?.diff ? (
         <div className="vb-section-card">
-          <div className="vb-section-head">两侧版本底层文件差异 (Unified Diff)</div>
+          <div className="vb-section-head">版本文件差异</div>
           <div className="vb-section-body">
             <DiffBlock diff={result.changes.diff} />
           </div>

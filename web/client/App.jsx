@@ -23,9 +23,9 @@ const INSPECTOR_TABS = [
 ];
 
 const VERSION_VIEWS = [
-  ['timeline', '提交与 Diff'],
-  ['live_run', '实时 CI 流'],
-  ['compare', '双流对照 Arena'],
+  ['timeline', '变更记录'],
+  ['live_run', '校验进度'],
+  ['compare', '效果对照'],
 ];
 
 const THEME_KEY = 'evo.verbose.theme.v1';
@@ -436,7 +436,7 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
     repo: live.repoTree ? <span className="vb-tab-count">{live.repoTree.kb.visibleCount}</span> : null,
     review: draftsCount > 0 ? <span className="vb-badge vb-badge--guard">{draftsCount}</span> : null,
     evolution: readySignals > 0
-      ? <span className="vb-badge vb-badge--evolve">{readySignals} 就绪</span>
+      ? <span className="vb-badge vb-badge--evolve">{readySignals} 待整理</span>
       : openGaps > 0
         ? <span className="vb-badge vb-badge--guard">{openGaps} 缺口</span>
         : null,
@@ -453,7 +453,7 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
             <span className="vb-brand-mark">
               <Layers3 size={13} strokeWidth={2} />
             </span>
-            <span>EvoHarness</span>
+            <span>知序</span>
           </span>
 
           <button
@@ -473,7 +473,7 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
           <button
             type="button"
             className="vb-head-pill"
-            title={sseLive ? `实时总线已连接 · ${headVersion}` : '打开双轨 Git 提交与 CI 视图'}
+            title={sseLive ? `实时连接正常 · ${headVersion}` : '查看变更记录与校验进度'}
             onClick={() => handleInspectChange()}
           >
             {sseLive ? <span className="vb-sse-dot vb-sse-dot--live" aria-hidden="true" /> : <GitBranch size={12} aria-hidden="true" />}
@@ -497,7 +497,7 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
               value={project ?? ''}
               onChange={(e) => onProjectChange(e.target.value || null)}
             >
-              <option value="">自动识别 (跨项目)</option>
+              <option value="">自动识别项目</option>
               {workspace.projects.map((p) => (
                 <option key={p} value={p}>{p}</option>
               ))}
@@ -522,9 +522,9 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
               type="button"
               className="vb-chip-btn vb-chip-btn--evolve"
               onClick={handleTriggerSleepView}
-              title="群体反馈共振与夜间自进化周期 (Sleep-Time RSI)"
+              title="查看待整理的团队反馈并启动规则整理"
             >
-              <Sparkles size={13} aria-hidden="true" /> 睡眠进化就绪 ({readySignals})
+              <Sparkles size={13} aria-hidden="true" /> 待整理反馈 ({readySignals})
             </button>
           ) : null}
 
@@ -534,7 +534,7 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
             style={{ padding: '0 7px' }}
             onClick={toggleTheme}
             aria-label={theme === 'dark' ? '切换浅色模式' : '切换深色模式'}
-            title={theme === 'dark' ? '切换 Crisp Light 浅色台' : '切换 Dark Console 深色台'}
+            title={theme === 'dark' ? '切换浅色模式' : '切换深色模式'}
           >
             {theme === 'dark' ? <Sun size={13} /> : <Moon size={13} />}
           </button>
@@ -544,8 +544,8 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
             className="vb-chip-btn"
             style={{ padding: '0 7px' }}
             onClick={toggleInspector}
-            aria-label={inspectorOpen ? '收起右栏检视器' : '展开右栏检视器'}
-            title={inspectorOpen ? '收起右栏仓库检视器' : '展开右栏仓库检视器'}
+            aria-label={inspectorOpen ? '收起右侧面板' : '展开右侧面板'}
+            title={inspectorOpen ? '收起右侧面板' : '展开右侧面板'}
           >
             {inspectorOpen ? <PanelRightClose size={14} /> : <PanelRightOpen size={14} />}
           </button>
@@ -557,7 +557,7 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
           </div>
         ) : memberNoticeVisible ? (
           <div className="vb-member-notice" role="status">
-            已切换至 {memberName} · {memberRole}，仓库已重挂载
+            已切换为 {memberName}（{memberRole}），已按权限刷新可见文档
           </div>
         ) : null}
       </header>
@@ -742,7 +742,7 @@ export default function App() {
           <span className="vb-brand-mark">
             <Layers3 size={15} />
           </span>
-          <span>EvoHarness Verbose Console</span>
+          <span>知序 · 团队知识台</span>
         </span>
         {error ? (
           <Notice
@@ -757,7 +757,7 @@ export default function App() {
             {error.message}
           </Notice>
         ) : (
-          <Loading>{hasInvite ? '正在核验成员邀请凭据…' : '正在挂载双轨 Git 仓库…'}</Loading>
+          <Loading>{hasInvite ? '正在核验邀请链接…' : '正在加载团队文档库…'}</Loading>
         )}
       </main>
     );
