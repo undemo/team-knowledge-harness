@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Check, CircleAlert, Download, FilePlus2, GitCompareArrows, GitMerge,
-  LoaderCircle, Play, RotateCcw, ShieldCheck, X,
+  Check, ChevronRight, CircleAlert, Download, FilePlus2, GitBranch, GitCompareArrows, GitMerge,
+  LoaderCircle, MoonStar, Play, RotateCcw, ShieldCheck, X,
 } from 'lucide-react';
 import { streamSse } from '../lib/sse';
 import { Loading, Notice, Select } from '../ui';
@@ -53,6 +53,159 @@ function RevertAction({ reverting, onConfirm }) {
   );
 }
 
+const ALIASES_PATH = 'harness/aliases.json';
+const SLEEP_STAGE_STATUS = {
+  blocked: '门禁未通过',
+  committed: '已提交',
+  draft: '待核实',
+  merged: '已合入',
+  rejected: '门禁未通过',
+};
+
+async function readSleepChange(api, changeId, signal) {
+  const change = await api(`/changes/${encodeURIComponent(changeId)}`, { signal });
+  const { baseSha, mergeSha, report } = change;
+  let addedAliases = [];
+  if (mergeSha && report?.changed_files?.includes(ALIASES_PATH)) {
+    const readAliases = (ref) => api(`/repo-file?${new URLSearchParams({ path: ALIASES_PATH, ref })}`, { signal });
+    try {
+      const [before, after] = await Promise.all([readAliases(baseSha), readAliases(mergeSha)]);
+      addedAliases = Object.entries(after.content.buckets).flatMap(([bucket, aliases]) => {
+        const previous = new Set(before.content.buckets[bucket]?.map((entry) => entry.alias.toLowerCase()));
+        return aliases.filter((entry) => !previous.has(entry.alias.toLowerCase())).map((entry) => entry.alias);
+      });
+    } catch {
+      // The stage and the change detail remain available if the alias snapshots fail to load.
+    }
+  }
+  return { change, addedAliases };
+}
+
+function sleepStrategyOutput({ change, addedAliases } = {}) {
+  if (change?.kind !== 'strategy' || !change.mergeSha) return [];
+
+  const files = change.report?.changed_files ?? [];
+  return [
+    files.includes(ALIASES_PATH)
+      ? (addedAliases.length ? `新增 ${addedAliases.length} 个别名（${addedAliases.join('、')}）` : '别名表有变更')
+      : null,
+    files.includes('harness/playbook.json') ? '更新应答规则' : null,
+    files.includes('harness/retrieval.json') ? '更新检索策略' : null,
+  ].filter(Boolean);
+}
+
+function SleepGateMetrics({ summary }) {
+  if (!summary) return null;
+  const { fixed_ids, regression_ids, leak_ids, token_ratio, base_tokens, within_budget } = summary;
+  const metrics = [
+    Array.isArray(fixed_ids) ? ['净修复', `+${fixed_ids.length}`] : null,
+    Array.isArray(regression_ids) ? ['退化', regression_ids.length, regression_ids.length > 0] : null,
+    Array.isArray(leak_ids) ? ['泄露', leak_ids.length, leak_ids.length > 0] : null,
+    Number.isFinite(token_ratio) && base_tokens !== 0 ? ['Token 倍率', `${token_ratio}×`, within_budget === false] : null,
+  ].filter(Boolean);
+  if (!metrics.length) return null;
+
+  return (
+    <dl className="vb-sleep-report-metrics" aria-label="CI 门禁指标">
+      {metrics.map(([label, value, failed]) => (
+        <div key={label} className={failed ? 'vb-sleep-report-metric--failed' : undefined}>
+          <dt>{label}</dt>
+          <dd>{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function SleepRunReport({ api, stages, resultChangeIds, onOpenChange, onOpenCompare }) {
+  const [details, setDetails] = useState({});
+  useEffect(() => {
+    const ctrl = new AbortController();
+    const changeIds = stages.length ? stages.map((stage) => stage.changeId).filter(Boolean) : resultChangeIds;
+    Promise.allSettled([...new Set(changeIds)].map((id) => readSleepChange(api, id, ctrl.signal)))
+      .then((results) => {
+        if (ctrl.signal.aborted) return;
+        setDetails(Object.fromEntries(results.flatMap((result) =>
+          result.status === 'fulfilled' ? [[result.value.change.id, result.value]] : []
+        )));
+      });
+    return () => ctrl.abort();
+  }, [api, stages, resultChangeIds]);
+
+  const outputs = stages.length
+    ? stages.filter((stage) => stage.status !== 'noop')
+    : resultChangeIds.flatMap((id) => {
+        const change = details[id]?.change;
+        return change ? [{ ...change, changeId: id, summary: change.report?.summary }] : [];
+      });
+
+  return (
+    <section className="vb-sleep-report" aria-label="本次睡眠进化战报">
+      <h3><MoonStar size={16} aria-hidden="true" />本次睡眠进化战报</h3>
+      {outputs.length ? (
+        <ul className="vb-sleep-report-outputs">
+          {outputs.map((stage, index) => {
+            const { changeId, scope, mergeSha, status, title, summary } = stage;
+            const detail = details[changeId];
+            const change = detail?.change;
+            const hasComparison = change
+              ? change.comparisonAvailable !== false && change.baseSha && (change.mergeSha || change.proposalSha)
+              : Boolean(mergeSha);
+            const caseCount = change?.kind === 'verifier' ? change.cases.length : 0;
+            const output = sleepStrategyOutput(detail);
+            const scopeLabel = scope ? `${scope.project ?? '通用'} · ${scope.role}` : '全工作区';
+
+            return (
+              <li key={changeId ?? `${title}-${index}`}>
+                <div className="vb-sleep-report-stage">
+                  <strong>{caseCount ? `新增 ${caseCount} 道回归题` : title}</strong>
+                  <span>{SLEEP_STAGE_STATUS[status] ?? status} · {scopeLabel}</span>
+                </div>
+                {output.length ? <p>{output.join(' · ')}</p> : null}
+                <SleepGateMetrics summary={summary} />
+                {changeId ? (
+                  <div className="vb-sleep-report-actions">
+                    <button type="button" className="vb-chip-btn" onClick={() => onOpenChange(changeId)}>
+                      <GitBranch size={12} aria-hidden="true" /> 查看 Git Diff
+                    </button>
+                    {hasComparison ? (
+                      <button
+                        type="button"
+                        className="vb-chip-btn vb-chip-btn--evolve"
+                        onClick={() => onOpenCompare({ changeId, project: scope?.project ?? null })}
+                      >
+                        <GitCompareArrows size={12} aria-hidden="true" /> 前往版本对照
+                      </button>
+                    ) : null}
+                  </div>
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <p>{stages.length ? '本次睡眠未产生新变更。' : '暂无可展示的阶段产出。'}</p>
+      )}
+    </section>
+  );
+}
+
+function LiveRunBody({ report, children }) {
+  return (
+    <div className="vb-section-body">
+      {report ? (
+        <>
+          {report}
+          <details className="vb-sleep-run-details">
+            <summary><ChevronRight size={14} aria-hidden="true" />详细步骤</summary>
+            <div className="vb-sleep-run-steps">{children}</div>
+          </details>
+        </>
+      ) : children}
+    </div>
+  );
+}
+
 function LiveRunStreamView({ workspace, api, runId, onRunCompleted, onOpenChange, onOpenCompare }) {
   const [status, setStatus] = useState('connecting');
   const [runKind, setRunKind] = useState(null);
@@ -62,6 +215,7 @@ function LiveRunStreamView({ workspace, api, runId, onRunCompleted, onOpenChange
   const [reflectStream, setReflectStream] = useState('');
   const [error, setError] = useState(null);
   const [resultChangeIds, setResultChangeIds] = useState([]);
+  const [retryVersion, setRetryVersion] = useState(0);
   const lastSeqRef = useRef(0);
 
   useEffect(() => {
@@ -90,6 +244,7 @@ function LiveRunStreamView({ workspace, api, runId, onRunCompleted, onOpenChange
         if (event === 'run.queued' || event === 'run.started') {
           setRunKind(data.kind ?? null);
           setStatus('running');
+          setError(null);
           return;
         }
 
@@ -160,12 +315,14 @@ function LiveRunStreamView({ workspace, api, runId, onRunCompleted, onOpenChange
         if (event === 'run.completed') {
           setRunKind((k) => k ?? data.kind ?? null);
           setStatus('done');
+          setError(null);
           setResultChangeIds(data.result?.changeIds ?? []);
           onRunCompleted?.();
           return;
         }
 
         if (event === 'run.failed') {
+          setRunKind((k) => k ?? data.kind ?? null);
           setStatus('failed');
           setError(data.error || '作业运行未通过');
           onRunCompleted?.();
@@ -179,11 +336,12 @@ function LiveRunStreamView({ workspace, api, runId, onRunCompleted, onOpenChange
     });
 
     return () => ctrl.abort();
-  }, [onRunCompleted, runId, workspace.id, workspace.member.id]);
+  }, [onRunCompleted, retryVersion, runId, workspace.id, workspace.member.id]);
 
   async function handleRetry() {
     try {
       await api(`/runs/${encodeURIComponent(runId)}/retry`, { method: 'POST', body: {} });
+      setRetryVersion((version) => version + 1);
     } catch (err) {
       setError(err.message);
     }
@@ -193,18 +351,21 @@ function LiveRunStreamView({ workspace, api, runId, onRunCompleted, onOpenChange
     return (
       <div className="vb-section-card">
         <div className="vb-section-body" style={{ color: 'var(--ink-muted)' }}>
-          当前未选中实时运行作业。在 `Repo Tree` 点击「创建 PR 并运行实时 Semantic CI」或在 `信号与睡眠` 启动睡眠周期后，这里将实时推流每一步 Git 分支与回归测试结果。
+          暂无实时运行。可在「知识仓」运行 Semantic CI，或在「进化与缺口」启动睡眠周期。
         </div>
       </div>
     );
   }
+
+  const isPending = status === 'running' || status === 'connecting';
+  const showSleepReport = runKind === 'sleep' && status === 'done';
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
       <div className="vb-section-card">
         <div className="vb-section-head">
           <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            {status === 'running' || status === 'connecting' ? (
+            {isPending ? (
               <LoaderCircle size={13} className="vb-spin" style={{ color: 'var(--sig-evolve)' }} />
             ) : status === 'done' ? (
               <Check size={13} style={{ color: 'var(--sig-fact)' }} />
@@ -223,7 +384,15 @@ function LiveRunStreamView({ workspace, api, runId, onRunCompleted, onOpenChange
           </span>
         </div>
 
-        <div className="vb-section-body">
+        <LiveRunBody report={showSleepReport ? (
+          <SleepRunReport
+            api={api}
+            stages={stages}
+            resultChangeIds={resultChangeIds}
+            onOpenChange={onOpenChange}
+            onOpenCompare={onOpenCompare}
+          />
+        ) : null}>
           {error ? (
             <Notice
               title="作业未完成"
@@ -262,9 +431,9 @@ function LiveRunStreamView({ workspace, api, runId, onRunCompleted, onOpenChange
                 ))}
               </div>
             </div>
-          ) : (
+          ) : isPending ? (
             <Loading>等待工作区队列调度与流式事件…</Loading>
-          )}
+          ) : null}
 
           {/* Live Sleep Reflect+Curate Token Stream */}
           {reflectStream ? (
@@ -396,7 +565,7 @@ function LiveRunStreamView({ workspace, api, runId, onRunCompleted, onOpenChange
               ))}
             </div>
           ) : null}
-        </div>
+        </LiveRunBody>
       </div>
     </div>
   );
@@ -556,6 +725,7 @@ export default function GitCiPane({
         {subView === 'live_run' ? (
           <>
             <LiveRunStreamView
+              key={activeRunId || runs[0]?.id}
               workspace={workspace}
               api={api}
               runId={activeRunId || runs[0]?.id}
