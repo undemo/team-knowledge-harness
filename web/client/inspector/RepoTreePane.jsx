@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronDown, ChevronRight, Edit3, FileCode2, FilePlus2, FileText, Folder, FolderPlus, Lock, LockOpen,
   Maximize2, Minimize2, Play, X,
@@ -50,6 +50,7 @@ function PulseBadge({ pulse }) {
 }
 
 export default function RepoTreePane({
+  ref,
   workspace,
   api,
   project,
@@ -64,6 +65,8 @@ export default function RepoTreePane({
   onSelectFile,
   editorRequest,
   onClearEditorRequest,
+  searchFocusRequested,
+  onSearchFocused,
   onRunStarted,
   onProjectCreated,
   onInspectChange,
@@ -86,6 +89,7 @@ export default function RepoTreePane({
   const paneRef = useRef(null);
   const drawerBody = useRef(null);
   const fileText = useRef(null);
+  const searchInput = useRef(null);
 
   // Editor state: null | { mode: 'create' | 'revise' | 'draft_publish', ...fields }
   const [editor, setEditor] = useState(null);
@@ -98,6 +102,22 @@ export default function RepoTreePane({
   const showSource = sourceSelection === selectedFile;
   const editing = editor !== null;
   const treeReady = Boolean(repoTree);
+  const drawerOpen = treeReady && (editing || Boolean(selectedFile));
+
+  const closeDrawer = useCallback(() => {
+    if (!drawerOpen) return false;
+    if (editing) setEditor(null);
+    else onSelectFile(null);
+    return true;
+  }, [drawerOpen, editing, onSelectFile]);
+  useImperativeHandle(ref, () => ({ closeDrawer }), [closeDrawer]);
+
+  useLayoutEffect(() => {
+    if (!searchFocusRequested || !treeReady) return;
+    setDrawerExpanded(false);
+    searchInput.current.focus();
+    onSearchFocused();
+  }, [onSearchFocused, searchFocusRequested, treeReady]);
 
   // New project mini-form
   const [showNewProject, setShowNewProject] = useState(false);
@@ -378,6 +398,7 @@ export default function RepoTreePane({
       {/* Top Filter & Quick Create Bar */}
       <div className="vb-repo-toolbar">
         <input
+          ref={searchInput}
           className="vb-search-input"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
@@ -680,9 +701,9 @@ export default function RepoTreePane({
 
   return (
     <div className="vb-repo-pane" ref={paneRef}>
-      <div className="vb-repo-content" hidden={(editor || selectedFile) && drawerExpanded}>{tree}</div>
+      <div className="vb-repo-content" hidden={drawerOpen && drawerExpanded && !searchFocusRequested}>{tree}</div>
 
-      {(editor || selectedFile) ? (
+      {drawerOpen ? (
         <div className="vb-file-drawer" style={{ height: drawerExpanded ? '100%' : `${drawerHeight}%` }}>
           {!drawerExpanded ? (
             <div
@@ -745,10 +766,7 @@ export default function RepoTreePane({
                 type="button"
                 className="vb-chip-btn vb-drawer-icon"
                 aria-label={editor ? '关闭编辑器' : '关闭文档抽屉'}
-                onClick={() => {
-                  if (editor) setEditor(null);
-                  else onSelectFile(null);
-                }}
+                onClick={closeDrawer}
               >
                 <X size={12} />
               </button>

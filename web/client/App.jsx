@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from 'react';
 import {
   Building2, Check, ChevronDown, FolderTree, GitBranch, GitCompareArrows, Layers3, Moon,
   PanelRightClose, PanelRightOpen, Sparkles, Sun, UserCog,
@@ -44,7 +44,7 @@ function MemberMenu({ workspace, switching, onSelect, onManage }) {
         <span>{member.name} · {member.role}</span>
         <ChevronDown size={12} aria-hidden="true" />
       </button>
-      <div ref={menu} id={id} popover="auto" className="vb-member-popover" role="group" aria-label="切换身份">
+      <div ref={menu} id={id} popover="auto" className="vb-popover vb-member-popover" role="group" aria-label="切换身份">
         {members.filter((candidate) => candidate.id === member.id || candidate.simulated).map((candidate) => {
           const current = candidate.id === member.id;
           return (
@@ -95,6 +95,7 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
   const [dragging, setDragging] = useState(false);
   const [inspectorOpen, setInspectorOpen] = useState(true);
   const [inspectorTab, setInspectorTab] = useState('repo'); // 'repo' | 'git' | 'compare'
+  const [searchFocusRequested, setSearchFocusRequested] = useState(false);
 
   const [selectedFile, setSelectedFile] = useState(null);
   const [editorRequest, setEditorRequest] = useState(null);
@@ -105,6 +106,12 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
   const [externalPromptRequest, setExternalPromptRequest] = useState(null);
 
   const workbenchRef = useRef(null);
+  const repoPaneRef = useRef(null);
+  const clearSearchFocus = useCallback(() => setSearchFocusRequested(false), []);
+  const toggleInspector = useCallback(() => {
+    setInspectorOpen((open) => !open);
+    clearSearchFocus();
+  }, [clearSearchFocus]);
 
   if (memberId !== previousMemberId) {
     setPreviousMemberId(memberId);
@@ -122,6 +129,30 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
   useEffect(() => () => {
     sessionCreationRef.current = null;
   }, [memberId]);
+
+  const handleShortcut = useEffectEvent((event) => {
+    if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || dialogPanel) return;
+    if (event.key === 'Escape') {
+      if (!document.querySelector(':popover-open') && repoPaneRef.current?.closeDrawer()) event.preventDefault();
+      return;
+    }
+    if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
+    if (event.key.toLowerCase() === 'k') {
+      event.preventDefault();
+      setInspectorOpen(true);
+      setInspectorTab('repo');
+      setSearchFocusRequested(true);
+    } else if (event.key === ']') {
+      event.preventDefault();
+      if (!event.repeat) toggleInspector();
+    }
+  });
+
+  useEffect(() => {
+    const onKeyDown = (event) => handleShortcut(event);
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const sessions = useMemo(
     () =>
@@ -379,7 +410,7 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
             type="button"
             className="vb-chip-btn"
             style={{ padding: '0 7px' }}
-            onClick={() => setInspectorOpen((v) => !v)}
+            onClick={toggleInspector}
             aria-label={inspectorOpen ? '收起右栏检视器' : '展开右栏检视器'}
             title={inspectorOpen ? '收起右栏仓库检视器' : '展开右栏仓库检视器'}
           >
@@ -504,6 +535,7 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
                 {inspectorTab === 'repo' ? (
                   <RepoTreePane
                     key={memberId}
+                    ref={repoPaneRef}
                     workspace={workspace}
                     api={api}
                     project={project}
@@ -518,6 +550,8 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
                     onSelectFile={setSelectedFile}
                     editorRequest={editorRequest}
                     onClearEditorRequest={() => setEditorRequest(null)}
+                    searchFocusRequested={searchFocusRequested}
+                    onSearchFocused={clearSearchFocus}
                     onRunStarted={handleRunStarted}
                     onProjectCreated={async (createdName) => {
                       await actions.refresh();

@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { FilePlus2, GitCompareArrows, ListChecks, RotateCw, Shield, ShieldAlert } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Check, Copy, FilePlus2, GitCompareArrows, ListChecks, RotateCw, Shield, ShieldAlert } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
@@ -82,7 +82,10 @@ export default function AnswerBlock({
   onRetryFeedback,
   onInspectSignalTarget,
 }) {
-  const [caseState, setCaseState] = useState(null);
+  const [caseState, setCaseState] = useState({});
+  const [copyStatus, setCopyStatus] = useState(null);
+  const copyTimer = useRef(null);
+  useEffect(() => () => window.clearTimeout(copyTimer.current), []);
   const trace = turn?.trace;
   const text = trace?.answer ?? streamingText;
   const citations = trace?.citations ?? [];
@@ -104,13 +107,23 @@ export default function AnswerBlock({
   }
 
   async function handleAddCase() {
-    if (!turn?.id || caseState === 'saving') return;
-    setCaseState('saving');
+    setCaseState({ status: 'saving' });
     try {
-      await onAddCase?.(turn.id);
-      setCaseState('saved');
+      await onAddCase(turn.id);
+      setCaseState({ status: 'saved' });
+    } catch (error) {
+      setCaseState({ status: 'error', message: error.message });
+    }
+  }
+
+  async function handleCopy() {
+    try {
+      await navigator.clipboard.writeText(text);
+      window.clearTimeout(copyTimer.current);
+      setCopyStatus('copied');
+      copyTimer.current = window.setTimeout(() => setCopyStatus(null), 1500);
     } catch {
-      setCaseState('error');
+      setCopyStatus('error');
     }
   }
 
@@ -213,18 +226,25 @@ export default function AnswerBlock({
             </button>
           ) : null}
 
+          <button type="button" className="vb-chip-btn vb-answer-action" onClick={handleCopy}>
+            {copyStatus === 'copied' ? <Check size={12} /> : <Copy size={12} />}
+            <span aria-live="polite">{copyStatus === 'copied' ? '已复制' : copyStatus === 'error' ? '复制失败，重试' : '复制正文'}</span>
+          </button>
+
           {!readOnly && canCurate && trace.state === 'RESOLVED' && citations.length > 0 ? (
             <button
               type="button"
-              className="vb-chip-btn"
-              style={{ height: '24px', fontSize: '11.5px' }}
-              disabled={caseState === 'saving' || caseState === 'saved'}
+              className={`vb-chip-btn vb-answer-action${caseState.status === 'error' ? ' vb-chip-btn--danger' : ''}`}
+              disabled={caseState.status === 'saving' || caseState.status === 'saved'}
               onClick={handleAddCase}
             >
               <ListChecks size={12} />
-              {caseState === 'saved' ? '已写入 ci-suite.json' : caseState === 'saving' ? '写入中…' : '加入 CI 回归题'}
+              {caseState.status === 'saved' ? '已写入 ci-suite.json' :
+                caseState.status === 'saving' ? '写入中…' :
+                caseState.status === 'error' ? '写入失败，重试' : '加入 CI 回归题'}
             </button>
           ) : null}
+          {caseState.message ? <span className="vb-case-error" role="alert">{caseState.message}</span> : null}
         </div>
       ) : null}
 

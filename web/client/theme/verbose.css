@@ -409,16 +409,9 @@ pre,
   border-color: var(--sig-evolve-border);
 }
 
-.vb-member-popover {
-  position-anchor: --vb-member-trigger;
-  inset: auto;
-  top: anchor(bottom);
-  left: anchor(left);
-  position-try-fallbacks: flip-inline;
-  width: 208px;
+.vb-popover {
   max-height: 70dvh;
   overflow-y: auto;
-  margin: 5px 0 0;
   padding: 5px;
   border: 1px solid var(--border-strong);
   border-radius: 7px;
@@ -427,7 +420,22 @@ pre,
   box-shadow: 0 6px 18px rgba(15, 23, 42, 0.18);
 }
 
-.vb-member-option {
+.vb-member-popover,
+.vb-scenario-popover {
+  inset: auto;
+  top: anchor(bottom);
+  left: anchor(left);
+  position-try-fallbacks: flip-inline;
+  margin: 5px 0 0;
+}
+
+.vb-member-popover {
+  position-anchor: --vb-member-trigger;
+  width: 208px;
+}
+
+.vb-member-option,
+.vb-popover-option {
   width: 100%;
   display: flex;
   align-items: center;
@@ -442,11 +450,13 @@ pre,
   cursor: pointer;
 }
 
-.vb-member-option:hover:not(:disabled) {
+.vb-member-option:hover:not(:disabled),
+.vb-popover-option:hover:not(:disabled) {
   background: var(--bg-hover);
 }
 
-.vb-member-option:disabled {
+.vb-member-option:disabled,
+.vb-popover-option:disabled {
   cursor: default;
 }
 
@@ -485,6 +495,7 @@ pre,
   height: 100%;
   display: flex;
   flex-direction: column;
+  container-type: inline-size;
   background: var(--bg-canvas);
   overflow: hidden;
 }
@@ -537,10 +548,12 @@ pre,
 }
 
 .vb-session-left .vb-select-wrap {
+  min-width: 0;
   max-width: 280px;
 }
 
 .vb-session-select {
+  width: 100%;
   height: 25px;
   border: 1px solid var(--border-hairline);
   border-radius: 4px;
@@ -549,6 +562,27 @@ pre,
   font-size: 12px;
   padding: 0 8px;
   outline: none;
+  text-overflow: ellipsis;
+}
+
+.vb-session-model {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-muted);
+  font-size: 11px;
+}
+
+.vb-scenario-trigger {
+  anchor-name: --vb-scenario-trigger;
+  flex-shrink: 0;
+  height: 25px;
+}
+
+.vb-scenario-popover {
+  position-anchor: --vb-scenario-trigger;
+  width: min(264px, calc(100vw - 20px));
 }
 
 /* Left Execution Stream Scroll Area */
@@ -636,6 +670,12 @@ pre,
   line-height: 1.45;
 }
 
+@container (max-width: 520px) {
+  .vb-scenario-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* Turn Entry */
 .vb-turn {
   display: flex;
@@ -645,8 +685,9 @@ pre,
 
 .vb-turn-prompt {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 9px;
+  gap: 2px 9px;
   padding: 6px 0 2px;
 }
 
@@ -658,6 +699,8 @@ pre,
 }
 
 .vb-prompt-text {
+  flex: 1 1 12em;
+  min-width: 0;
   font-size: 14.5px;
   font-weight: 600;
   color: var(--ink-primary);
@@ -1097,6 +1140,16 @@ pre,
   padding-top: 4px;
 }
 
+.vb-answer-action {
+  height: 24px;
+  font-size: 11.5px;
+}
+
+.vb-case-error {
+  color: var(--sig-danger);
+  font-size: 11.5px;
+}
+
 .vb-clarify-candidates {
   display: flex;
   flex-wrap: wrap;
@@ -1140,6 +1193,7 @@ pre,
 }
 
 .vb-composer {
+  position: relative;
   max-width: 820px;
   margin: 0 auto;
   border: 1px solid var(--border-strong);
@@ -1156,8 +1210,9 @@ pre,
 
 .vb-composer-input {
   width: 100%;
-  min-height: 54px;
-  max-height: 160px;
+  min-height: calc(2lh + 16px);
+  max-height: calc(6lh + 16px);
+  field-sizing: content;
   resize: none;
   border: none;
   background: transparent;
@@ -1166,6 +1221,35 @@ pre,
   line-height: 1.5;
   color: var(--ink-primary);
   outline: none;
+}
+
+.vb-composer-input:placeholder-shown {
+  height: calc(2lh + 16px);
+}
+
+.vb-command-menu {
+  position: absolute;
+  z-index: 2;
+  left: 0;
+  bottom: calc(100% + 6px);
+  width: min(220px, 100%);
+}
+
+.vb-command-menu svg {
+  margin-left: auto;
+  color: var(--ink-muted);
+}
+
+.vb-command-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.vb-command-chips .vb-chip-btn {
+  height: 23px;
+  padding: 0 6px;
+  color: var(--ink-secondary);
 }
 
 .vb-composer-bar {
@@ -1570,6 +1654,26 @@ pre,
   overflow-wrap: anywhere;
 }
 
+.vb-file-prose :is(h1, h2, h3) {
+  margin: 0.7em 0 0.35em;
+  line-height: 1.4;
+}
+
+.vb-file-prose h1 { font-size: 17px; }
+.vb-file-prose h2 { font-size: 14.5px; }
+.vb-file-prose h3 { font-size: 13.5px; }
+
+.vb-file-prose > :first-child {
+  margin-top: 0;
+}
+
+.vb-file-prose blockquote {
+  margin: 8px 0;
+  padding: 2px 0 2px 10px;
+  border-left: 2px solid var(--sig-hit-border);
+  color: var(--ink-secondary);
+}
+
 .vb-file-prose img {
   max-width: 100%;
 }
@@ -1578,6 +1682,10 @@ pre,
 .vb-file-prose table {
   display: block;
   overflow-x: auto;
+}
+
+.vb-file-prose table {
+  overflow-wrap: normal;
 }
 
 .vb-file-prose :is(th, td) {
@@ -1824,6 +1932,28 @@ pre,
 
 .vb-commit-node--revert {
   border-color: var(--sig-danger);
+}
+
+.vb-change-head,
+.vb-change-actions {
+  flex-wrap: wrap;
+}
+
+.vb-change-actions,
+.vb-revert-confirm {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.vb-change-actions .vb-chip-btn {
+  height: 23px;
+  font-size: 11px;
+}
+
+.vb-revert-confirm {
+  color: var(--sig-danger);
+  white-space: nowrap;
 }
 
 /* Compare Dual-Stream Arena */
@@ -2192,7 +2322,6 @@ pre,
     min-height: 0;
     height: auto;
   }
-  .vb-scenario-grid,
   .vb-compare-split {
     grid-template-columns: 1fr;
   }

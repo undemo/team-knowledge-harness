@@ -1,9 +1,16 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { CornerDownLeft, Plus, Square, Terminal, TriangleAlert } from 'lucide-react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { ChevronDown, CornerDownLeft, Plus, Square, Terminal, TriangleAlert } from 'lucide-react';
 import { streamSse } from '../lib/sse';
-import { Notice, Select } from '../ui';
+import { Loading, Notice, Select } from '../ui';
 import AnswerBlock from './AnswerBlock';
 import TraceTree, { applyTraceEvent, createInitialLiveTrace } from './TraceTree';
+
+const COMMANDS = [
+  { name: '/sleep', label: '睡眠进化' },
+  { name: '/compare', label: '双流对照' },
+  { name: '/publish', label: '发布资料' },
+  { name: '/new', label: '新会话' },
+];
 
 const VERIFICATION_SCENARIOS = [
   {
@@ -44,6 +51,16 @@ const VERIFICATION_SCENARIOS = [
   },
 ];
 
+function TurnPrompt({ question, project, role, asOf }) {
+  return (
+    <div className="vb-turn-prompt">
+      <span className="vb-prompt-chevron">&gt;</span>
+      <span className="vb-prompt-text">{question}</span>
+      <span className="vb-prompt-meta">{project || '通用规范'} · {role} · {asOf}</span>
+    </div>
+  );
+}
+
 export default function ExecutionFeed({
   workspace,
   sessions,
@@ -75,15 +92,18 @@ export default function ExecutionFeed({
   const [loadError, setLoadError] = useState(null);
 
   const [input, setInput] = useState('');
+  const [showCommands, setShowCommands] = useState(false);
   const [activeStream, setActiveStream] = useState(null);
   const [liveTracesByTurnId, setLiveTracesByTurnId] = useState({});
   const [traceCollapseVersion, setTraceCollapseVersion] = useState(0);
   const [sendError, setSendError] = useState(null);
 
   const streamAbortRef = useRef(null);
+  const composerInput = useRef(null);
   const bottomRef = useRef(null);
   const lastContextVersionRef = useRef(contextVersion);
   const resetNextTurnRef = useRef(false);
+  const scenarioPopover = useId();
 
   useEffect(() => () => streamAbortRef.current?.abort(), []);
 
@@ -110,7 +130,7 @@ export default function ExecutionFeed({
       setTurnsBySession((curr) => ({ ...curr, [targetSessionId]: data.turns ?? [] }));
       setReadOnlyBySession((curr) => ({ ...curr, [targetSessionId]: Boolean(data.readOnly) }));
     } catch (err) {
-      if (!signal?.aborted) setLoadError(err);
+      if (!signal?.aborted) setLoadError({ sessionId: targetSessionId, error: err });
     } finally {
       if (!signal?.aborted) setLoadingSession(null);
     }
@@ -131,29 +151,6 @@ export default function ExecutionFeed({
   }) => {
     const trimmed = question?.trim();
     if (!trimmed) return;
-
-    // Slash commands
-    if (trimmed === '/new') {
-      setInput('');
-      await onCreateSession?.();
-      return;
-    }
-    if (trimmed === '/sleep') {
-      setInput('');
-      onTriggerSleep?.();
-      return;
-    }
-    if (trimmed.startsWith('/compare')) {
-      const q = trimmed.replace(/^\/compare\s*/, '').trim();
-      setInput('');
-      onCompareGeneric?.({ question: q || '', project, asOf });
-      return;
-    }
-    if (trimmed === '/publish') {
-      setInput('');
-      onOpenEditor?.({ mode: 'create', project });
-      return;
-    }
 
     if (activeStream && !activeStream.unlockedInput) return;
 
@@ -195,6 +192,7 @@ export default function ExecutionFeed({
       sessionId: targetSessionId,
       question: trimmed,
       project: effectiveProject,
+      role: workspace.member.role,
       asOf: effectiveAsOf,
       liveTrace: rollingTrace,
       unlockedInput: false,
@@ -276,9 +274,9 @@ export default function ExecutionFeed({
       if (streamAbortRef.current === controller) streamAbortRef.current = null;
     }
   }, [
-    activeStream, api, asOf, markFilesTouched, onCompareGeneric, onCreateSession,
-    onDateChange, onOpenEditor, onProjectChange, onSessionTurnRecorded, onTriggerSleep,
-    project, readOnly, sessionId, workspace.id, workspace.member.id,
+    activeStream, api, asOf, markFilesTouched, onCreateSession, onDateChange, onProjectChange,
+    onSessionTurnRecorded, project, readOnly, sessionId, workspace.id, workspace.member.id,
+    workspace.member.role,
   ]);
 
   // Allow right-pane (e.g. "Re-ask GAP" or "2-person slang exercise") to inject and run a prompt directly!
@@ -292,14 +290,6 @@ export default function ExecutionFeed({
       forceNewSession: Boolean(externalPromptRequest.newSession),
     });
   }, [externalPromptRequest, onConsumeExternalPrompt, executeQuestion]);
-
-  async function handleSubmit(e) {
-    e?.preventDefault();
-    const q = input.trim();
-    if (!q) return;
-    setInput('');
-    await executeQuestion({ question: q });
-  }
 
   async function handleAddCase(turnId) {
     await api('/cases', { method: 'POST', body: { turnId } });
@@ -315,6 +305,49 @@ export default function ExecutionFeed({
 
   const isBlockingStream = Boolean(activeStream && !activeStream.unlockedInput);
   const showPendingTurn = Boolean(activeStream && !activeStream.finalizedTurnId && activeStream.sessionId === sessionId);
+  const pendingScope = activeStream?.liveTrace.mount ?? activeStream;
+  const sessionError = loadError?.sessionId === sessionId ? loadError.error : null;
+  const showSessionLoading = Boolean(sessionId && !turns.length && !showPendingTurn && !sessionError &&
+    (loadingSession === sessionId || !turnsBySession[sessionId]));
+  const matchingCommands = showCommands && !readOnly && !isBlockingStream && input.startsWith('/')
+    ? COMMANDS.filter((command) => command.name.startsWith(input))
+    : [];
+
+  async function runCommand(name, question = '') {
+    setShowCommands(false);
+    setSendError(null);
+    const actions = {
+      '/sleep': onTriggerSleep,
+      '/compare': () => onCompareGeneric({ question, project, asOf }),
+      '/publish': () => onOpenEditor({ mode: 'create', project }),
+      '/new': onCreateSession,
+    };
+    try {
+      await actions[name]();
+    } catch (err) {
+      setSendError(err);
+    }
+  }
+
+  function handleSubmit(event) {
+    event.preventDefault();
+    const question = input.trim();
+    if (readOnly || isBlockingStream || !question) return;
+    setInput('');
+    const [name] = question.split(/\s+/, 1);
+    const argument = question.slice(name.length).trim();
+    if (COMMANDS.some((command) => command.name === name) && (!argument || name === '/compare')) {
+      runCommand(name, argument);
+    } else if (matchingCommands.length) {
+      runCommand(matchingCommands[0].name);
+    } else {
+      executeQuestion({ question });
+    }
+  }
+
+  function runScenario(scenario) {
+    executeQuestion({ question: scenario.question, overrideProject: scenario.project, overrideAsOf: scenario.asOf });
+  }
 
   return (
     <>
@@ -339,34 +372,47 @@ export default function ExecutionFeed({
             type="button"
             className="vb-chip-btn"
             style={{ height: '25px', padding: '0 8px' }}
-            onClick={() => onCreateSession()}
+            onClick={() => runCommand('/new')}
           >
             <Plus size={12} /> 新会话
           </button>
+          {isSample ? (
+            <>
+              <button type="button" className="vb-chip-btn vb-scenario-trigger" popoverTarget={scenarioPopover} disabled={isBlockingStream}>
+                验真剧本 <ChevronDown size={12} aria-hidden="true" />
+              </button>
+              <div id={scenarioPopover} popover="auto" className="vb-popover vb-scenario-popover" role="group" aria-label="验真剧本">
+                {VERIFICATION_SCENARIOS.map((scenario) => (
+                  <button key={scenario.id} type="button" className="vb-popover-option"
+                    disabled={isBlockingStream} onClick={(event) => {
+                      event.currentTarget.parentElement.hidePopover();
+                      runScenario(scenario);
+                    }}>
+                    {scenario.title}
+                  </button>
+                ))}
+              </div>
+            </>
+          ) : null}
           {readOnly ? <span className="vb-badge vb-badge--guard">只读成员反馈摘录</span> : null}
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          {!workspace.model?.available ? (
-            <span className="vb-badge vb-badge--guard" title="未配置 OPENROUTER_API_KEY；0-LLM 澄清、文件检视与静态 CI 门禁仍可运行">
-              <TriangleAlert size={11} /> 未配模型 Key (0-LLM 能力可用)
-            </span>
-          ) : (
-            <span className="vb-mono" style={{ fontSize: '11px', color: 'var(--ink-muted)' }}>
-              {workspace.model.label}
-            </span>
-          )}
-        </div>
+        {workspace.model?.available ? (
+          <span className="vb-session-model vb-mono" title={workspace.model.label}>{workspace.model.label}</span>
+        ) : (
+          <span className="vb-badge vb-badge--guard" title="未配置 OPENROUTER_API_KEY；0-LLM 澄清、文件检视与静态 CI 门禁仍可运行">
+            <TriangleAlert size={11} /> 未配模型 Key
+          </span>
+        )}
       </div>
 
       {/* Main Scrollable Verbose Stream */}
       <div className="vb-feed-scroll">
         <div className="vb-feed-inner">
-          {loadError ? (
-            <Notice title="无法加载会话记录">{loadError.message}</Notice>
-          ) : null}
+          {sessionError ? <Notice title="无法加载会话记录">{sessionError.message}</Notice> : null}
+          {showSessionLoading ? <Loading>加载会话记录…</Loading> : null}
 
-          {!turns.length && !showPendingTurn && !loadingSession ? (
+          {!turns.length && !showPendingTurn && !showSessionLoading && !sessionError ? (
             <section className="vb-coldstart">
               <div className="vb-coldstart-header">
                 <h1>EvoHarness Verbose Live Console</h1>
@@ -383,13 +429,7 @@ export default function ExecutionFeed({
                       type="button"
                       className="vb-scenario-card"
                       disabled={isBlockingStream}
-                      onClick={() =>
-                        executeQuestion({
-                          question: sc.question,
-                          overrideProject: sc.project,
-                          overrideAsOf: sc.asOf,
-                        })
-                      }
+                      onClick={() => runScenario(sc)}
                     >
                       <div className="vb-scenario-top">
                         <span className={`vb-badge ${sc.badgeTone}`}>{sc.tag}</span>
@@ -407,15 +447,7 @@ export default function ExecutionFeed({
           {/* Completed turns */}
           {turns.map((turn, index) => (
             <article className="vb-turn" key={turn.id}>
-              <div className="vb-turn-prompt">
-                <span className="vb-prompt-chevron">&gt;</span>
-                <span className="vb-prompt-text">{turn.question}</span>
-                <span className="vb-prompt-meta">
-                  <span>{turn.project || '通用规范'}</span>
-                  <span>·</span>
-                  <span>{turn.as_of}</span>
-                </span>
-              </div>
+              <TurnPrompt question={turn.question} project={turn.trace.project} role={turn.trace.role} asOf={turn.trace.as_of} />
 
               <TraceTree
                 liveTrace={liveTracesByTurnId[turn.id]}
@@ -456,15 +488,8 @@ export default function ExecutionFeed({
           {/* Live in-flight SSE Turn */}
           {showPendingTurn ? (
             <article className="vb-turn">
-              <div className="vb-turn-prompt">
-                <span className="vb-prompt-chevron">&gt;</span>
-                <span className="vb-prompt-text">{activeStream.question}</span>
-                <span className="vb-prompt-meta">
-                  <span>{activeStream.project || '自动识别'}</span>
-                  <span>·</span>
-                  <span>{activeStream.asOf}</span>
-                </span>
-              </div>
+              <TurnPrompt question={activeStream.question} project={pendingScope.project ?? '自动识别'}
+                role={pendingScope.role} asOf={pendingScope.asOf} />
 
               <TraceTree
                 liveTrace={activeStream.liveTrace}
@@ -495,17 +520,33 @@ export default function ExecutionFeed({
 
       {/* Bottom Engineering Composer */}
       <div className="vb-composer-wrap">
-        <form className="vb-composer" onSubmit={handleSubmit}>
+        <form className="vb-composer" onSubmit={handleSubmit}
+          onFocus={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget)) setShowCommands(true);
+          }}
+          onBlur={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget)) setShowCommands(false);
+          }}
+          onKeyDown={(event) => {
+            if (event.key !== 'Escape' || !matchingCommands.length || event.nativeEvent.isComposing) return;
+            event.preventDefault();
+            composerInput.current.focus();
+            setShowCommands(false);
+          }}>
           <textarea
+            ref={composerInput}
             className="vb-composer-input"
             rows={2}
             value={input}
             disabled={readOnly}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                e.preventDefault();
-                if (!isBlockingStream) handleSubmit(e);
+            onChange={(event) => {
+              setInput(event.target.value);
+              setShowCommands(true);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) {
+                event.preventDefault();
+                event.currentTarget.form.requestSubmit();
               }
             }}
             placeholder={
@@ -514,10 +555,29 @@ export default function ExecutionFeed({
                 : `在 [${project || '自动识别项目'} · ${workspace.member.role} · ${asOf}] 下提问、补充纠偏，或输入 /sleep /compare /publish…`
             }
           />
+          {matchingCommands.length ? (
+            <div className="vb-popover vb-command-menu" role="group" aria-label="匹配的快捷指令">
+              {matchingCommands.map(({ name, label }) => (
+                <button key={name} type="button" className="vb-popover-option" onClick={() => {
+                  composerInput.current.focus();
+                  setInput('');
+                  runCommand(name);
+                }}>
+                  <code>{name}</code> {label}
+                  {name === matchingCommands[0].name ? <CornerDownLeft size={12} aria-hidden="true" /> : null}
+                </button>
+              ))}
+            </div>
+          ) : null}
           <div className="vb-composer-bar">
-            <span>
-              快捷指令: <code>/sleep</code> 睡眠进化 · <code>/compare</code> 双流对照 · <code>/publish</code> 发布资料 · <code>/new</code> 新会话
-            </span>
+            <div className="vb-command-chips" role="group" aria-label="快捷指令">
+              {COMMANDS.map(({ name, label }) => (
+                <button key={name} type="button" className="vb-chip-btn" title={label}
+                  disabled={isBlockingStream || (readOnly && name !== '/new')} onClick={() => runCommand(name)}>
+                  {name}
+                </button>
+              ))}
+            </div>
             <div style={{ display: 'flex', gap: '6px' }}>
               {isBlockingStream ? (
                 <button

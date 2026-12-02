@@ -31,6 +31,28 @@ function downloadJson(filename, payload) {
   URL.revokeObjectURL(url);
 }
 
+function RevertAction({ reverting, onConfirm }) {
+  const [confirming, setConfirming] = useState(false);
+  if (confirming) {
+    return (
+      <div className="vb-revert-confirm" role="group" aria-label="确认回退">
+        <span>确认回退？</span>
+        <button type="button" className="vb-chip-btn" onClick={() => setConfirming(false)}>取消</button>
+        <button type="button" className="vb-chip-btn vb-chip-btn--danger" disabled={reverting} onClick={() => {
+          setConfirming(false);
+          onConfirm();
+        }}>确认回退</button>
+      </div>
+    );
+  }
+  return (
+    <button type="button" className="vb-chip-btn vb-chip-btn--danger"
+      disabled={reverting} onClick={() => setConfirming(true)}>
+      <RotateCcw size={11} /> {reverting ? '回退中…' : '原子 git revert'}
+    </button>
+  );
+}
+
 function LiveRunStreamView({ workspace, api, runId, onRunCompleted, onOpenChange, onOpenCompare }) {
   const [status, setStatus] = useState('connecting');
   const [runKind, setRunKind] = useState(null);
@@ -420,7 +442,8 @@ export default function GitCiPane({
   const [kindFilter, setKindFilter] = useState('');
   const [changes, setChanges] = useState([]);
   const [changesLoading, setChangesLoading] = useState(false);
-  const [changeDetail, setChangeDetail] = useState(null);
+  const [loadedChangeDetail, setChangeDetail] = useState(null);
+  const changeDetail = loadedChangeDetail?.id === selectedChangeId ? loadedChangeDetail : null;
   const [detailLoading, setDetailLoading] = useState(false);
   const [reverting, setReverting] = useState(false);
   const [actionError, setActionError] = useState(null);
@@ -940,11 +963,11 @@ export default function GitCiPane({
               <Loading>读取提交审计详情与 Diff…</Loading>
             ) : changeDetail ? (
               <div className="vb-section-card">
-                <div className="vb-section-head">
+                <div className="vb-section-head vb-change-head">
                   <span className="vb-mono">
                     {(changeDetail.mergeSha || changeDetail.proposalSha || '').slice(0, 8)} · {changeDetail.title}
                   </span>
-                  <div style={{ display: 'flex', gap: '6px' }}>
+                  <div className="vb-change-actions">
                     {changeDetail.comparisonAvailable !== false && changeDetail.baseSha ? (
                       <button
                         type="button"
@@ -963,15 +986,7 @@ export default function GitCiPane({
                     ) : null}
 
                     {changeDetail.canRevert ? (
-                      <button
-                        type="button"
-                        className="vb-chip-btn vb-chip-btn--danger"
-                        style={{ height: '23px', fontSize: '11px' }}
-                        disabled={reverting}
-                        onClick={() => handleRevert(changeDetail.id)}
-                      >
-                        <RotateCcw size={11} /> {reverting ? '回退中…' : '原子 git revert'}
-                      </button>
+                      <RevertAction key={changeDetail.id} reverting={reverting} onConfirm={() => handleRevert(changeDetail.id)} />
                     ) : null}
 
                     <button
