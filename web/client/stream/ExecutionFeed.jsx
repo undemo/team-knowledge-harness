@@ -445,14 +445,13 @@ export default function ExecutionFeed({
           ) : null}
 
           {/* Completed turns */}
-          {turns.map((turn, index) => (
+          {turns.map((turn) => (
             <article className="vb-turn" key={turn.id}>
               <TurnPrompt question={turn.question} project={turn.trace.project} role={turn.trace.role} asOf={turn.trace.as_of} />
 
               <TraceTree
                 liveTrace={liveTracesByTurnId[turn.id]}
                 storedTrace={turn.trace}
-                defaultCollapsed={showPendingTurn || index < turns.length - 1}
                 collapseVersion={traceCollapseVersion}
                 onSelectDoc={(sel) =>
                   onSelectDoc?.({ ...sel, ref: turn.trace.revision, asOf: turn.as_of })

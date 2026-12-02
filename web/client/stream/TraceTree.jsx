@@ -2,6 +2,8 @@ import { useEffect, useId, useState } from 'react';
 import { Check, ChevronDown, ChevronRight, ChevronUp, LoaderCircle, Shield, ShieldAlert } from 'lucide-react';
 import DepthStrip from './DepthStrip';
 
+const previewPercent = new Intl.NumberFormat('zh-CN', { style: 'percent', maximumFractionDigits: 1 });
+
 export function createInitialLiveTrace(seed = {}) {
   return {
     traceId: seed.traceId ?? null,
@@ -199,21 +201,86 @@ function buildSpansFromStoredTrace(trace) {
     args: {},
     result: {
       state: trace.state,
-      citations: trace.citations ?? [],
-      tokens: trace.tokens ?? 0,
-      calls: trace.calls ?? 0,
+      citations: trace.citations,
+      tokens: trace.tokens,
+      calls: trace.calls,
     },
   });
   return spans;
 }
 
 function blockedTotal(summary) {
-  return summary.draft + summary.restrictedRole + summary.otherProject;
+  if (!summary) return null;
+  const { draft, restrictedRole, otherProject } = summary;
+  return [draft, restrictedRole, otherProject].every(Number.isFinite)
+    ? draft + restrictedRole + otherProject
+    : null;
+}
+
+function candidatePreviewSavings(docs) {
+  if (!docs?.some((doc) => doc.truncated && doc.totalChars > doc.shownChars)) return null;
+
+  let shown = 0;
+  let total = 0;
+  for (const doc of docs) {
+    if (!Number.isFinite(doc.shownChars) || !Number.isFinite(doc.totalChars)) return null;
+    shown += doc.shownChars;
+    total += doc.totalChars;
+  }
+  return total > shown ? 1 - shown / total : null;
+}
+
+function readingDepthDocs(previews, pageInIds, pageInFiles, titles) {
+  const truncated = new Map();
+  for (const docs of previews) {
+    for (const doc of docs) {
+      if (doc.truncated) truncated.set(doc.id, doc);
+    }
+  }
+
+  const filesById = new Map(pageInFiles?.map((file) => [file.docId, file]));
+  const expanded = (pageInIds ?? []).map((id) => {
+    const preview = truncated.get(id);
+    const file = filesById.get(id);
+    truncated.delete(id);
+    return {
+      id,
+      path: file?.path ?? preview?.path,
+      title: file?.title ?? preview?.title ?? titles?.[id] ?? id,
+      triggers: preview?.triggers,
+      pageIn: true,
+    };
+  });
+  return [...expanded, ...truncated.values()];
+}
+
+function summarizeTrace(spans, liveTrace, storedTrace, elapsed) {
+  const mount = liveTrace?.mount ?? spans.find((span) => span.tool === 'mount_knowledge')?.result;
+  const mounted = mount?.mountedCount;
+  const isolated = blockedTotal(mount?.blockedSummary);
+  const pageIn = spans.find((span) => span.tool === 'page_in_fetch')?.result;
+  const pageInIds = pageIn?.expandedIds ?? storedTrace?.page_in_doc_ids;
+  const citations = spans.find((span) => span.tool === 'citation_ground')?.result?.citations ?? storedTrace?.citations;
+  const previews = spans.filter((span) => span.tool === 'preview_scan' && span.result)
+    .map((span) => span.result.docs ?? []);
+  const savings = candidatePreviewSavings(previews.at(-1));
+  const reading = pageInIds
+    ? `精读 ${pageInIds.length}${mounted == null ? '' : `/${mounted}`} 篇`
+    : mounted == null ? null : `挂载 ${mounted} 篇`;
+  const summary = [
+    isolated == null ? null : `隔离 ${isolated} 份`,
+    reading,
+    savings == null ? null : `候选预览字符节省 ${previewPercent.format(savings)}`,
+    citations ? `溯源 ${citations.length} 条` : null,
+    elapsed ? `耗时 ${elapsed}` : null,
+  ].filter(Boolean).join(' · ');
+
+  return { summary, depthDocs: readingDepthDocs(previews, pageInIds, pageIn?.files, storedTrace?.citation_titles) };
 }
 
 function TraceStatusIcon({ running, result, tool, size = 12 }) {
   if (running) return <LoaderCircle size={size} className="vb-trace-icon vb-trace-icon--evolve vb-spin" aria-hidden="true" />;
-  if (tool === 'mount_knowledge' && result?.blockedSummary && blockedTotal(result.blockedSummary) > 0) {
+  if (tool === 'mount_knowledge' && blockedTotal(result?.blockedSummary) > 0) {
     return <Shield size={size} className="vb-trace-icon vb-trace-icon--guard" aria-hidden="true" />;
   }
   if (tool === 'citation_ground' && (result?.state === 'GAP' || result?.state === 'CONFLICT')) {
@@ -233,7 +300,8 @@ function summarizeSpan(span) {
   if (!r) return span.status === 'running' ? 'executing…' : '';
   switch (span.tool) {
     case 'mount_knowledge': {
-      return `${r.mountedCount == null ? '挂载记录' : `${r.mountedCount} mounted`}${r.supersededCount ? ` · ${r.supersededCount} superseded` : ''}${r.blockedSummary ? ` · ${blockedTotal(r.blockedSummary)} physically isolated` : ''}`;
+      const isolated = blockedTotal(r.blockedSummary);
+      return `${r.mountedCount == null ? '挂载记录' : `${r.mountedCount} mounted`}${r.supersededCount ? ` · ${r.supersededCount} superseded` : ''}${isolated == null ? '' : ` · ${isolated} physically isolated`}`;
     }
     case 'followup_rewrite':
       return `contextualized → "${r.rewrittenQuestion ?? ''}"`;
@@ -259,7 +327,7 @@ function summarizeSpan(span) {
     case 'rewrite_search':
       return `query="${r.query}" · +${r.addedIds?.length ?? 0} docs`;
     case 'citation_ground':
-      return `state=${r.state} · ${r.citations.length} verified citations`;
+      return `state=${r.state}${r.citations ? ` · ${r.citations.length} verified citations` : ''}`;
     case 'ledger_write':
       return r.traceId ? `traces.jsonl✓${r.gapTracked ? ' · gaps.json✓' : ''}` : '';
     case 'signal_classify':
@@ -417,8 +485,10 @@ function SpanDetail({ span, rawMode, onSelectDoc }) {
   );
 }
 
-export default function TraceTree({ liveTrace, storedTrace, compact = false, defaultCollapsed = false, collapseVersion, onSelectDoc }) {
+export default function TraceTree({ liveTrace, storedTrace, compact = false, collapseVersion, onSelectDoc }) {
   const isRunning = liveTrace?.status === 'running';
+  const isDone = liveTrace ? liveTrace.status === 'done' : Boolean(storedTrace);
+  const defaultCollapsed = isDone && !compact;
   const hasLiveSpans = Boolean(liveTrace?.spans.length);
   const spans = hasLiveSpans ? liveTrace.spans : buildSpansFromStoredTrace(storedTrace);
   const rowsId = useId();
@@ -463,23 +533,19 @@ export default function TraceTree({ liveTrace, storedTrace, compact = false, def
 
   const traceId = liveTrace?.traceId ?? storedTrace?.trace_id ?? 'trace';
   const revision = (liveTrace?.revision ?? storedTrace?.revision)?.slice(0, 7);
-  const totalTokens = storedTrace?.tokens ?? liveTrace?.tokens ?? 0;
-  const totalCalls = storedTrace?.calls ?? liveTrace?.calls ?? 0;
-  const elapsedMs = hasLiveSpans || isRunning
+  const hasLiveMetrics = hasLiveSpans || isRunning;
+  const totalTokens = storedTrace?.tokens ?? (hasLiveMetrics ? liveTrace.tokens : null);
+  const totalCalls = storedTrace?.calls ?? (hasLiveMetrics ? liveTrace.calls : null);
+  const elapsedMs = hasLiveMetrics
     ? Math.max(0, (liveTrace.finishedAt ?? nowTick) - liveTrace.startedAt)
     : null;
-  const mount = liveTrace?.mount ?? spans.find((span) => span.tool === 'mount_knowledge')?.result;
-  const isolated = mount?.blockedSummary ? ` (${blockedTotal(mount.blockedSummary)} 隔离)` : '';
+  const elapsed = elapsedMs == null ? null : elapsedMs === 0 ? '<1ms' : `${(elapsedMs / 1000).toFixed(2)}s`;
   const stats = [
-    `${totalCalls} LLM`,
-    `${totalTokens.toLocaleString()} tok`,
-    elapsedMs == null ? null : elapsedMs === 0 ? '<1ms' : `${(elapsedMs / 1000).toFixed(2)}s`,
+    totalCalls == null ? null : `${totalCalls} LLM`,
+    totalTokens == null ? null : `${totalTokens.toLocaleString()} tok`,
+    elapsed,
   ].filter(Boolean).join(' · ');
-  const summary = [
-    hasLiveSpans ? `${spans.length} 步` : null,
-    mount?.mountedCount == null ? null : `${mount.mountedCount} 挂载${isolated}`,
-    stats,
-  ].filter(Boolean).join(' · ');
+  const { summary, depthDocs } = collapsed ? summarizeTrace(spans, liveTrace, storedTrace, elapsed) : {};
 
   function isStandardOpen(span) {
     return manualOpen[span.spanId] ?? (span.status === 'running' || Boolean(recentAutoOpen[span.spanId]));
@@ -501,7 +567,7 @@ export default function TraceTree({ liveTrace, storedTrace, compact = false, def
           onClick={() => setCollapseOverride({ version: collapseVersion, defaultCollapsed, collapsed: !collapsed })}>
           <TraceStatusIcon size={13} running={isRunning} />
           {collapsed ? (
-            <span className="vb-trace-summary" title={summary}>{summary}</span>
+            <span className="vb-trace-summary" title={summary}>{summary || '执行记录'}</span>
           ) : (
             <>
               <span className="vb-trace-heading">
@@ -520,6 +586,12 @@ export default function TraceTree({ liveTrace, storedTrace, compact = false, def
           </button>
         ) : null}
       </div>
+
+      {isDone && depthDocs?.length ? (
+        <div className="vb-trace-depth" role="group" aria-label="文档阅读深度">
+          {depthDocs.map((doc) => <DepthStrip key={doc.id} doc={doc} compact onSelectDoc={onSelectDoc} />)}
+        </div>
+      ) : null}
 
       <div className="vb-trace-rows" id={rowsId} hidden={collapsed}>
         {!collapsed ? spans.map((span, idx) => {

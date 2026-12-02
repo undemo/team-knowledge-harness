@@ -786,7 +786,8 @@ pre,
 }
 
 .vb-trace-toggle:focus-visible,
-.vb-span-summary:focus-visible {
+.vb-span-summary:focus-visible,
+.vb-depth-chip:focus-visible {
   outline-offset: -2px;
 }
 
@@ -804,11 +805,19 @@ pre,
 }
 
 .vb-trace-heading strong,
-.vb-trace-meta,
-.vb-trace-summary {
+.vb-trace-meta {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.vb-trace-summary {
+  overflow-x: auto;
+  scrollbar-width: none;
+  white-space: nowrap;
+  color: var(--ink-primary);
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
 }
 
 .vb-trace-meta,
@@ -969,6 +978,71 @@ pre,
 }
 
 /* DepthStrip Component */
+.vb-trace-depth {
+  display: flex;
+  gap: 6px;
+  max-height: 36px;
+  padding: 3px 8px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.vb-depth-chip {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 5px;
+  max-width: min(100%, 330px);
+  height: 21px;
+  padding: 0 6px;
+  border: 1px solid var(--sig-hit-border);
+  border-radius: 4px;
+  background: var(--sig-hit-bg);
+  color: var(--sig-hit);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.vb-depth-chip--page-in {
+  max-width: min(100%, 420px);
+  border-color: var(--sig-evolve-border);
+  background: var(--sig-evolve-bg);
+  color: var(--sig-evolve);
+}
+
+.vb-depth-chip:hover {
+  border-color: currentColor;
+}
+
+.vb-depth-chip-title,
+.vb-depth-chip-triggers {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vb-depth-chip-title {
+  max-width: 13em;
+  color: var(--ink-primary);
+}
+
+.vb-depth-chip--page-in .vb-depth-chip-triggers {
+  flex-shrink: 0;
+  max-width: 52%;
+}
+
+.vb-depth-chip .vb-depth-bar {
+  width: 28px;
+  height: 4px;
+}
+
+.vb-depth-chip .vb-depth-fill--truncated {
+  background: var(--sig-hit);
+}
+
 .vb-depth-row {
   display: flex;
   align-items: center;
