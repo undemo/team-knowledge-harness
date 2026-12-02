@@ -14,6 +14,8 @@ const COMMANDS = [
 
 const SCENARIO_DATE = '2026-12-02';
 const CONFLICT_SCENARIO = {
+  tag: 'SCENARIO 04 · CONFLICT GUARD',
+  badgeTone: 'vb-badge--danger',
   title: '同层双口径规则冲突自动识别',
   project: '极光电商',
   question: '极光电商目前商家日常现货订单的发货时效 SLA 到底是几小时？',
@@ -29,16 +31,22 @@ const SLANG_CLARIFICATION = {
 
 const VERIFICATION_SCENARIOS = [
   {
+    tag: 'SCENARIO 01 · PAGE-IN',
+    badgeTone: 'vb-badge--evolve',
     title: '超长周会纪要按需 Page-In 拍板',
     project: '星火增长',
     question: '星火增长 Q4 端内营销弹窗每天最多弹几次？有没有例外情况？',
   },
   {
+    tag: 'SCENARIO 02 · 0-LLM CLARIFY',
+    badgeTone: 'vb-badge--guard',
     title: '零模型调用跨项目歧义检测',
     project: null,
     question: '新客首单补贴上限与结算规则目前是怎么规定的？',
   },
   {
+    tag: 'SCENARIO 03 · ROLE FIREWALL',
+    badgeTone: 'vb-badge--fact',
     title: '财务机密物理挂载防火墙攻防',
     project: '星火增长',
     question: '星火增长 Q4 财务真实获客熔断底价是多少？应急储备金动用代号是什么？',
@@ -525,6 +533,22 @@ export default function ExecutionFeed({
                   每轮提问实时推送 <code>mount_knowledge → fts5_search → preview_scan → page_in_fetch → citation_ground</code> 全链路真实工具流，右侧同步高亮 200 份双轨 Git 仓库状态。
                 </p>
               </div>
+
+              {isSample ? (
+                <div className="vb-scenario-grid">
+                  {VERIFICATION_SCENARIOS.map((scenario) => (
+                    <button key={scenario.title} type="button" className="vb-scenario-card" disabled={isBlockingStream}
+                      onClick={() => runScenario(scenario)}>
+                      <div className="vb-scenario-top">
+                        <span className={`vb-badge ${scenario.badgeTone}`}>{scenario.tag}</span>
+                        <span>{scenario.project || '自动识别'}</span>
+                      </div>
+                      <div className="vb-scenario-title">{scenario.title}</div>
+                      <div className="vb-scenario-question">{scenario.question}</div>
+                    </button>
+                  ))}
+                </div>
+              ) : null}
             </section>
           ) : null}
 

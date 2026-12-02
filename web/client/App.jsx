@@ -435,12 +435,11 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
   const tabCounts = {
     repo: live.repoTree ? <span className="vb-tab-count">{live.repoTree.kb.visibleCount}</span> : null,
     review: draftsCount > 0 ? <span className="vb-badge vb-badge--guard">{draftsCount}</span> : null,
-    evolution: (
-      <>
-        {readySignals > 0 ? <span className="vb-badge vb-badge--evolve">{readySignals} 就绪</span> : null}
-        {openGaps > 0 ? <span className="vb-badge vb-badge--guard">{openGaps} 缺口</span> : null}
-      </>
-    ),
+    evolution: readySignals > 0
+      ? <span className="vb-badge vb-badge--evolve">{readySignals} 就绪</span>
+      : openGaps > 0
+        ? <span className="vb-badge vb-badge--guard">{openGaps} 缺口</span>
+        : null,
   };
   const sseLive = live.sseStatus === 'live';
   const reconnecting = live.sseStatus === 'reconnecting';
