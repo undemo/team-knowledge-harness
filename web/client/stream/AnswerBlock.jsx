@@ -46,7 +46,8 @@ function renderWithCitations(answerText, citations, citationTitles, onSelectCita
       .replace(/[。！？；\s]+$/, '')
       .split(/[。！？；\n]/)
       .at(-1)
-      .trim();
+      .trim()
+      .replace(/^(?:[-*+]|\d+\.)\s+/, '');
     const quoteIndex = quotes.length;
     quotes.push(quote);
     return `[${num}](#cite:${encodeURIComponent(id)}:${quoteIndex})`;
