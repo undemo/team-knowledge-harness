@@ -1,4 +1,5 @@
-import { ChevronDown, CircleAlert, LoaderCircle } from 'lucide-react';
+import { useId, useRef } from 'react';
+import { ChevronDown, CircleAlert, History, LoaderCircle } from 'lucide-react';
 
 export function Button({ children, variant = 'secondary', size = 'md', className = '', type = 'button', ...props }) {
   return (
@@ -22,6 +23,47 @@ export function Select({ children, ...props }) {
       <select {...props}>{children}</select>
       <ChevronDown size={12} aria-hidden="true" />
     </span>
+  );
+}
+
+export function DateScopeControl({ asOf, anchors, onChange }) {
+  const id = useId();
+  const trigger = useRef(null);
+  const menu = useRef(null);
+
+  return (
+    <div className="vb-date-control vb-scope-control">
+      <label className="vb-date-field">
+        <span className="vb-scope-label">日期</span>
+        <input
+          type="date"
+          className="vb-scope-date"
+          aria-label="业务生效日期"
+          value={asOf}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      </label>
+      {anchors.length ? (
+        <>
+          <button ref={trigger} type="button" className="vb-chip-btn vb-date-anchor-trigger" popoverTarget={id}
+            aria-label="时间轴锚点" title="时间轴锚点">
+            <History size={14} aria-hidden="true" />
+          </button>
+          <div ref={menu} id={id} popover="auto" className="vb-popover vb-date-popover" role="group" aria-label="时间轴锚点">
+            {anchors.map(({ date, label }) => (
+              <button key={date} type="button" className="vb-popover-option" aria-pressed={date === asOf} onClick={() => {
+                onChange(date);
+                menu.current.hidePopover();
+                trigger.current.focus();
+              }}>
+                <span>{label}</span>
+                <time className="vb-mono" dateTime={date}>{date}</time>
+              </button>
+            ))}
+          </div>
+        </>
+      ) : null}
+    </div>
   );
 }
 

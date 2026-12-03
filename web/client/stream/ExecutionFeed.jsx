@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ChevronDown, CornerDownLeft, Plus, Square, Terminal, TriangleAlert } from 'lucide-react';
 import { streamSse } from '../lib/sse';
-import { Loading, Notice, Select } from '../ui';
+import { DateScopeControl, Loading, Notice, Select } from '../ui';
 import AnswerBlock from './AnswerBlock';
 import TraceTree, { applyTraceEvent, createInitialLiveTrace } from './TraceTree';
 
@@ -14,8 +14,6 @@ const COMMANDS = [
 
 const SCENARIO_DATE = '2026-12-02';
 const CONFLICT_SCENARIO = {
-  tag: '口径冲突',
-  badgeTone: 'vb-badge--danger',
   title: '自动识别同项目两条冲突规则',
   project: '极光电商',
   question: '极光电商目前商家日常现货订单的发货时效 SLA 到底是几小时？',
@@ -31,22 +29,16 @@ const SLANG_CLARIFICATION = {
 
 const VERIFICATION_SCENARIOS = [
   {
-    tag: '长文定位',
-    badgeTone: 'vb-badge--evolve',
     title: '从长篇周会纪要定位拍板结论',
     project: '星火增长',
     question: '星火增长 Q4 端内营销弹窗每天最多弹几次？有没有例外情况？',
   },
   {
-    tag: '跨项目澄清',
-    badgeTone: 'vb-badge--guard',
     title: '未指定项目时先确认再作答',
     project: null,
     question: '新客首单补贴上限与结算规则目前是怎么规定的？',
   },
   {
-    tag: '权限隔离',
-    badgeTone: 'vb-badge--fact',
     title: '自动拦截无权查看的财务文档',
     project: '星火增长',
     question: '星火增长 Q4 财务真实获客熔断底价是多少？应急储备金动用代号是什么？',
@@ -178,6 +170,8 @@ export default function ExecutionFeed({
   onSessionTurnRecorded,
   project,
   asOf,
+  projects,
+  dateAnchors,
   contextVersion,
   onProjectChange,
   onDateChange,
@@ -425,6 +419,7 @@ export default function ExecutionFeed({
   const sessionError = loadError?.sessionId === sessionId ? loadError.error : null;
   const showSessionLoading = Boolean(sessionId && !turns.length && !showPendingTurn && !sessionError &&
     (loadingSession === sessionId || !turnsBySession[sessionId]));
+  const showColdStart = !turns.length && !showPendingTurn && !showSessionLoading && !sessionError;
   const matchingCommands = showCommands && !readOnly && !isBlockingStream && input.startsWith('/')
     ? COMMANDS.filter((command) => command.name.startsWith(input))
     : [];
@@ -521,35 +516,15 @@ export default function ExecutionFeed({
       </div>
 
       {/* Main Scrollable Verbose Stream */}
-      <div className="vb-feed-scroll">
+      <div className={showColdStart ? 'vb-feed-scroll vb-feed-scroll--empty' : 'vb-feed-scroll'}>
         <div className="vb-feed-inner">
           {sessionError ? <Notice title="无法加载会话记录">{sessionError.message}</Notice> : null}
           {showSessionLoading ? <Loading>加载会话记录…</Loading> : null}
 
-          {!turns.length && !showPendingTurn && !showSessionLoading && !sessionError ? (
+          {showColdStart ? (
             <section className="vb-coldstart">
-              <div className="vb-coldstart-header">
-                <h1>知序 · 团队知识台</h1>
-                <p>
-                  围绕团队最新文档直接作答，每条结论都能点回原文；长文档按需展开关键段落，权限与版本变更自动隔离。
-                </p>
-              </div>
-
-              {isSample ? (
-                <div className="vb-scenario-grid">
-                  {VERIFICATION_SCENARIOS.map((scenario) => (
-                    <button key={scenario.title} type="button" className="vb-scenario-card" disabled={isBlockingStream}
-                      onClick={() => runScenario(scenario)}>
-                      <div className="vb-scenario-top">
-                        <span className={`vb-badge ${scenario.badgeTone}`}>{scenario.tag}</span>
-                        <span>{scenario.project || '自动识别'}</span>
-                      </div>
-                      <div className="vb-scenario-title">{scenario.title}</div>
-                      <div className="vb-scenario-question">{scenario.question}</div>
-                    </button>
-                  ))}
-                </div>
-              ) : null}
+              <h1>知序 · 团队知识台</h1>
+              <p>基于当前生效知识库作答，每条结论都能一键定位原文。</p>
             </section>
           ) : null}
 
@@ -630,7 +605,7 @@ export default function ExecutionFeed({
       </div>
 
       {/* Bottom Engineering Composer */}
-      <div className="vb-composer-wrap">
+      <div className={showColdStart ? 'vb-composer-wrap vb-composer-wrap--empty' : 'vb-composer-wrap'}>
         <form className="vb-composer" onSubmit={handleSubmit}
           onFocus={(event) => {
             if (!event.currentTarget.contains(event.relatedTarget)) setShowCommands(true);
@@ -663,7 +638,7 @@ export default function ExecutionFeed({
             placeholder={
               readOnly
                 ? '当前为只读模式，点左上角「+ 新会话」即可开始提问…'
-                : `在 [${project || '自动识别项目'} · ${workspace.member.role} · ${asOf}] 提问，或输入 /sleep /compare /publish…`
+                : '问一个问题…'
             }
           />
           {matchingCommands.length ? (
@@ -681,13 +656,20 @@ export default function ExecutionFeed({
             </div>
           ) : null}
           <div className="vb-composer-bar">
-            <div className="vb-command-chips" role="group" aria-label="快捷指令">
-              {COMMANDS.map(({ name, label }) => (
-                <button key={name} type="button" className="vb-chip-btn" title={label}
-                  disabled={isBlockingStream || (readOnly && name !== '/new')} onClick={() => runCommand(name)}>
-                  {name}
-                </button>
-              ))}
+            <div className="vb-composer-scopes">
+              <label className="vb-scope-control">
+                <span className="vb-scope-label">项目</span>
+                <Select
+                  className="vb-scope-select"
+                  aria-label="当前项目范围"
+                  value={project ?? ''}
+                  onChange={(event) => onProjectChange(event.target.value || null)}
+                >
+                  <option value="">自动识别</option>
+                  {projects.map((name) => <option key={name} value={name}>{name}</option>)}
+                </Select>
+              </label>
+              <DateScopeControl asOf={asOf} anchors={dateAnchors} onChange={onDateChange} />
             </div>
             <div style={{ display: 'flex', gap: '6px' }}>
               {isBlockingStream ? (
@@ -713,6 +695,16 @@ export default function ExecutionFeed({
           </div>
         </form>
       </div>
+      {showColdStart && isSample ? (
+        <div className="vb-scenario-chips" role="group" aria-label="验真场景">
+          {VERIFICATION_SCENARIOS.map((scenario) => (
+            <button key={scenario.title} type="button" className="vb-chip-btn" title={scenario.question}
+              disabled={isBlockingStream} onClick={() => runScenario(scenario)}>
+              {scenario.title}
+            </button>
+          ))}
+        </div>
+      ) : null}
     </>
   );
 }

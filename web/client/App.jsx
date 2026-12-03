@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from 'react';
 import {
-  Building2, Check, ChevronDown, GitBranch, GitPullRequest, History, Layers3, Moon,
-  PanelRightClose, PanelRightOpen, Sparkles, Sun, UserCog,
+  Building2, Check, ChevronDown, GitBranch, Layers3, Moon,
+  PanelRightClose, PanelRightOpen, Sun, UserCog,
 } from 'lucide-react';
 import { resolveMountedDocs } from '../../src/knowledge-versions.mjs';
 import WorkspaceDialog, { Avatar, permissionLabels } from './WorkspaceDialog';
@@ -9,7 +9,7 @@ import RepoTreePane from './inspector/RepoTreePane';
 import PrReviewPane, { useReviewQueue } from './inspector/PrReviewPane';
 import { useLiveWorkspace } from './lib/useLiveWorkspace';
 import ExecutionFeed from './stream/ExecutionFeed';
-import { Button, Loading, Notice, Select } from './ui';
+import { Button, Loading, Notice } from './ui';
 import { useWorkspace } from './workspace';
 
 const GitCiPane = lazy(() => import('./inspector/GitCiPane'));
@@ -127,47 +127,6 @@ function getDateAnchors(repoTree, project, today) {
     { label: '现行（今天）', date: today },
     ...(nextDate ? [{ label: '待生效', date: nextDate }] : []),
   ];
-}
-
-function DateScopeControl({ asOf, anchors, onChange }) {
-  const id = useId();
-  const trigger = useRef(null);
-  const menu = useRef(null);
-
-  return (
-    <div className="vb-date-control">
-      <label className="vb-scope-control">
-        <span className="vb-scope-label">日期</span>
-        <input
-          type="date"
-          className="vb-scope-date"
-          aria-label="业务生效日期"
-          value={asOf}
-          onChange={(e) => onChange(e.target.value)}
-        />
-      </label>
-      {anchors.length ? (
-        <>
-          <button ref={trigger} type="button" className="vb-chip-btn vb-date-anchor-trigger" popoverTarget={id}
-            aria-label="时间轴锚点" title="时间轴锚点">
-            <History size={14} aria-hidden="true" />
-          </button>
-          <div ref={menu} id={id} popover="auto" className="vb-popover vb-date-popover" role="group" aria-label="时间轴锚点">
-            {anchors.map(({ date, label }) => (
-              <button key={date} type="button" className="vb-popover-option" aria-pressed={date === asOf} onClick={() => {
-                onChange(date);
-                menu.current.hidePopover();
-                trigger.current.focus();
-              }}>
-                <span>{label}</span>
-                <time className="vb-mono" dateTime={date}>{date}</time>
-              </button>
-            ))}
-          </div>
-        </>
-      ) : null}
-    </div>
-  );
 }
 
 function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
@@ -447,6 +406,7 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
   }
 
   const readySignals = live.repoTree?.logs?.readyClustersCount ?? 0;
+  const governanceCount = (draftsCount ?? 0) + readySignals;
   const openGaps = live.repoTree?.logs?.openGapsCount ?? 0;
   const tabCounts = {
     repo: live.repoTree ? <span className="vb-tab-count">{live.repoTree.kb.visibleCount}</span> : null,
@@ -485,64 +445,13 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
             <span>{workspace.name}</span>
             <ChevronDown size={12} />
           </button>
-
-          <button
-            type="button"
-            className="vb-head-pill"
-            title={sseLive ? `实时连接正常 · ${headVersion}` : '查看变更记录与校验进度'}
-            onClick={() => handleInspectChange()}
-          >
-            {sseLive ? <span className="vb-sse-dot vb-sse-dot--live" aria-hidden="true" /> : <GitBranch size={12} aria-hidden="true" />}
-            <span>{headVersion}</span>
-          </button>
-
-          {!sseLive ? (
-            <span className={`vb-sse-status${reconnecting ? ' vb-sse-status--reconnecting' : ''}`} role="status">
-              <span className="vb-sse-dot" aria-hidden="true" /> {reconnecting ? '重连中' : '连接中'}
-            </span>
-          ) : null}
         </div>
 
-        {/* Center Inline Scope Switchers */}
         <div className="vb-topbar-group">
-          <label className="vb-scope-control">
-            <span className="vb-scope-label">项目</span>
-            <Select
-              className="vb-scope-select"
-              aria-label="当前项目范围"
-              value={project ?? ''}
-              onChange={(e) => onProjectChange(e.target.value || null)}
-            >
-              <option value="">自动识别项目</option>
-              {workspace.projects.map((p) => (
-                <option key={p} value={p}>{p}</option>
-              ))}
-            </Select>
-          </label>
-
           <MemberMenu workspace={workspace} switching={switchingMember} onSelect={selectMember} onManage={(trigger) => {
             setDialogTrigger(trigger);
             setDialogPanel('member');
           }} />
-
-          <DateScopeControl asOf={asOf} anchors={dateAnchors} onChange={onDateChange} />
-        </div>
-
-        {/* Right Global Triggers */}
-        <div className="vb-topbar-group">
-          {draftsCount > 0 ? <button type="button" className="vb-chip-btn vb-chip-btn--guard" onClick={openReview}>
-            <GitPullRequest size={13} /> 待审 PR {draftsCount}
-          </button> : null}
-          {readySignals > 0 ? (
-            <button
-              type="button"
-              className="vb-chip-btn vb-chip-btn--evolve"
-              onClick={handleTriggerSleepView}
-              title="查看待整理的团队反馈并启动规则整理"
-            >
-              <Sparkles size={13} aria-hidden="true" /> 待整理反馈 ({readySignals})
-            </button>
-          ) : null}
 
           <button
             type="button"
@@ -557,13 +466,13 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
 
           <button
             type="button"
-            className="vb-chip-btn"
-            style={{ padding: '0 7px' }}
+            className="vb-chip-btn vb-governance-toggle"
             onClick={toggleGovernance}
-            aria-label={governanceOpen ? '收起右侧面板' : '展开右侧面板'}
-            title={governanceOpen ? '收起右侧面板' : '展开右侧面板'}
+            aria-expanded={governanceOpen}
           >
-            {governanceOpen ? <PanelRightClose size={14} /> : <PanelRightOpen size={14} />}
+            {governanceOpen ? <PanelRightClose size={14} aria-hidden="true" /> : <PanelRightOpen size={14} aria-hidden="true" />}
+            {governanceOpen ? '收起治理台' : '治理台'}
+            {governanceCount > 0 ? <span className="vb-governance-count">{governanceCount}</span> : null}
           </button>
         </div>
 
@@ -591,6 +500,8 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
             onSessionTurnRecorded={handleSessionTurnRecorded}
             project={project}
             asOf={asOf}
+            projects={workspace.projects}
+            dateAnchors={dateAnchors}
             contextVersion={contextVersion}
             onProjectChange={onProjectChange}
             onDateChange={onDateChange}
@@ -629,23 +540,42 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
               aria-orientation="vertical"
             />
             <aside className="vb-right-pane">
-              <div className="vb-inspector-tabs" role="tablist" aria-label="仓库检视器" onKeyDown={handleInspectorTabKey}>
-                {INSPECTOR_TABS.map(([tab, label]) => (
+              <div className="vb-inspector-bar">
+                <div className="vb-inspector-tabs" role="tablist" aria-label="仓库检视器" onKeyDown={handleInspectorTabKey}>
+                  {INSPECTOR_TABS.map(([tab, label]) => (
+                    <button
+                      key={tab}
+                      id={`inspector-tab-${tab}`}
+                      type="button"
+                      role="tab"
+                      aria-selected={inspectorTab === tab}
+                      aria-controls="inspector-panel"
+                      tabIndex={inspectorTab === tab ? 0 : -1}
+                      className="vb-tab-btn"
+                      onClick={() => selectInspectorTab(tab)}
+                    >
+                      {label}
+                      {tabCounts[tab]}
+                    </button>
+                  ))}
+                </div>
+                <div className="vb-inspector-connection">
                   <button
-                    key={tab}
-                    id={`inspector-tab-${tab}`}
                     type="button"
-                    role="tab"
-                    aria-selected={inspectorTab === tab}
-                    aria-controls="inspector-panel"
-                    tabIndex={inspectorTab === tab ? 0 : -1}
-                    className="vb-tab-btn"
-                    onClick={() => selectInspectorTab(tab)}
+                    className="vb-head-pill"
+                    title={sseLive ? `实时连接正常 · ${headVersion}` : '查看变更记录与校验进度'}
+                    onClick={() => handleInspectChange()}
                   >
-                    {label}
-                    {tabCounts[tab]}
+                    {sseLive ? <span className="vb-sse-dot vb-sse-dot--live" aria-hidden="true" /> : <GitBranch size={12} aria-hidden="true" />}
+                    <span>{headVersion}</span>
                   </button>
-                ))}
+
+                  {!sseLive ? (
+                    <span className={`vb-sse-status${reconnecting ? ' vb-sse-status--reconnecting' : ''}`} role="status">
+                      <span className="vb-sse-dot" aria-hidden="true" /> {reconnecting ? '重连中' : '连接中'}
+                    </span>
+                  ) : null}
+                </div>
               </div>
 
               <div className="vb-inspector-body" id="inspector-panel" role="tabpanel" aria-labelledby={`inspector-tab-${inspectorTab}`}>
