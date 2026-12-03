@@ -1,9 +1,9 @@
 import { HARNESS_FILES } from '../src/store.mjs';
-import { detectDivergences } from '../src/divergence.mjs';
+import { detectDivergences, summarizeDivergenceDocument } from '../src/divergence.mjs';
 import { bucketOf, loadTraces } from '../src/signals.mjs';
 import { displayMember, permits, requireMaintainer, requireScope } from './access.mjs';
 import {
-  createKnowledgeChange, listDocuments, markSignalsProcessed, publishKnowledgeChange, readChange,
+  createKnowledgeChange, docTitle, listDocuments, markSignalsProcessed, publishKnowledgeChange, readChange,
   readEvolution, recoverEvolutionStage, recoverKnowledgeChange, revertChange, runEvolution, summarizeSources,
 } from './engine.mjs';
 import { workspaceBus } from './events.mjs';
@@ -306,29 +306,41 @@ function saveDraft(ws, actor, pr, metadata) {
   return ws.log.put('draft', { ...pr, ...metadata, title: pr.document.title, created_at: now(), userId: actor.userId });
 }
 
+function inheritedDivergenceBody(docs, pairs) {
+  const answerCount = new Set(pairs.flatMap(({ left, right }) => [left, right])).size;
+  const claims = docs.map((doc) => `## ${docTitle(doc)}（${doc.id}）\n\n${summarizeDivergenceDocument(doc.body)}`);
+  return [`涉及 ${answerCount} 条回答。`, ...claims].join('\n\n');
+}
+
 export function draftDivergences(ws, { scope = null, asOf, userId }) {
   const traces = loadTraces(ws.store.root).filter((trace) => !scope || bucketOf(trace) === bucketOf(scope));
   const seen = new Set(ws.log.all('draft').filter((draft) => draft.source === 'divergence')
     .map((draft) => JSON.stringify([bucketOf(draft.scope), draft.conflictDocIds])));
   const mountedByBucket = new Map();
   const created = [];
-  for (const { bucket, project, role, conflictDocIds, differences } of detectDivergences(traces)) {
-    const key = JSON.stringify([bucket, conflictDocIds]);
-    if (seen.has(key)) continue;
+  for (const { bucket, project: answerProject, role: answerRole, conflictDocIds, differences, pairs } of detectDivergences(traces)) {
     if (!mountedByBucket.has(bucket)) {
-      const scopedDocs = ws.store.mountKnowledge({ project, role, asOf }).docs
-        .filter((doc) => doc.project === project && doc.role === role);
+      const scopedDocs = ws.store.mountKnowledge({ project: answerProject, role: answerRole, asOf }).docs;
       mountedByBucket.set(bucket, new Map(scopedDocs.map((doc) => [doc.id, doc])));
     }
     const mounted = mountedByBucket.get(bucket);
-    if (!conflictDocIds.every((id) => mounted.has(id))) continue;
+    const docs = conflictDocIds.map((id) => mounted.get(id));
+    if (docs.some((doc) => !doc)) continue;
+    const { project, role } = docs[0];
+    if (docs.some((doc) => doc.project !== project || doc.role !== role)) continue;
+    const inherited = project !== answerProject || role !== answerRole;
+    if (inherited && docs.length !== 2) continue;
+    const key = JSON.stringify([bucketOf({ project, role }), conflictDocIds]);
+    if (seen.has(key)) continue;
     const actor = { userId, member: { name: '睡眠进化' }, role, allowedRoles: [role], allowedProjects: project ? [project] : [] };
-    const measurements = differences.map(({ unit, left, right }) => `- ${left.join('、')} ${unit} 与 ${right.join('、')} ${unit}`).join('\n');
+    const body = inherited ? inheritedDivergenceBody(docs, pairs) : [
+      '相近问题的回答引用了不同资料，且报告了不同数值。请核对各项数值的定义、适用范围和生效时间。',
+      differences.map(({ unit, left, right }) => `- ${left.join('、')} ${unit} 与 ${right.join('、')} ${unit}`).join('\n'),
+    ].join('\n\n');
     const { pr, metadata } = prepareKnowledge(ws, actor, {
       project, role, asDraft: true, kind: 'conflict', title: '待核实的知识冲突',
-      body: `相近问题的回答引用了不同资料，且报告了不同数值。请核对各项数值的定义、适用范围和生效时间。\n\n${measurements}`,
-      owner: mounted.get(conflictDocIds[0]).owner ?? actor.member.name,
-      supersedes: conflictDocIds, conflictDocIds, source: 'divergence', valid_from: asOf,
+      body, owner: docs[0].owner ?? actor.member.name,
+      supersedes: conflictDocIds, conflictDocIds, source: inherited ? undefined : 'divergence', valid_from: asOf,
     });
     created.push(saveDraft(ws, actor, pr, { ...metadata, source: 'divergence' }));
     seen.add(key);

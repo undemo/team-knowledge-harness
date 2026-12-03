@@ -39,7 +39,7 @@ function checkSegment(value, label) {
   return value;
 }
 
-function docTitle(doc) {
+export function docTitle(doc) {
   return doc.body.match(/^#\s+(.+)$/m)?.[1] ?? doc.id;
 }
 

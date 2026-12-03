@@ -175,7 +175,7 @@ test('a retry after an interrupted turn reuses the recorded engine answer', asyn
   assert.equal((await call('/sessions/' + session.id + '/turns')).turns.length, 1);
 });
 
-test('nightly divergence creates one scoped pending conflict draft', async (t) => {
+test('nightly divergence creates pending conflict drafts in the cited documents’ scope', async (t) => {
   const app = await server(t, async (system) => {
     assert.match(system, /Generate exactly three retrieval self-test questions/);
     return { text: '{"questions":[]}', tokens: 0 };
@@ -186,16 +186,25 @@ test('nightly divergence creates one scoped pending conflict draft', async (t) =
   const project = '我的项目';
   const asOf = '2026-12-02';
   const fixtures = [['refund-atlas', 'team', 3], ['refund-harbor', 'team', 5], ['refund-finance', 'finance', 9]];
+  const delivery = [['delivery-atlas', 2, 21], ['delivery-harbor', 4, 49]];
+  const privateQuestion = '仅财务留档：特批配送需要多久？';
   await app.restart((dir) => {
     const store = openWorkspace(path.join(dir, workspace.id));
     for (const [id, role, days] of fixtures) {
       store.writeDoc({ id, project, role, rule_key: id, valid_from: '2026-11-01', status: 'approved', owner: '售后组',
         body: `# ${id}\n\n退款审批通过后 ${days} 天内到账。` });
     }
+    for (const [id, days] of delivery) {
+      store.writeDoc({ id, role: 'team', rule_key: id, valid_from: '2026-11-01', status: 'approved', owner: '配送组',
+        body: `# ${id}\n\n配送需要 ${days} 天。` });
+    }
     const revision = store.commit('Seed refund policy fixtures');
     const traces = fixtures.map(([id, role, days], index) => ({ trace_id: `tr-sim-${index}`, user_id: `sim-${index}`,
       session_id: `sim-${index}`, project, role, as_of: asOf, revision, question: '退款审批通过后多久到账？',
       state: 'RESOLVED', answer: `退款审批通过后 ${days} 天内到账 [${id}]。`, citations: [id] }));
+    traces.push(...delivery.map(([id, , days], index) => ({ trace_id: `tr-delivery-${index}`, user_id: `sim-${index}`,
+      session_id: `sim-${index}`, project, role: 'finance', as_of: asOf, revision, question: privateQuestion,
+      state: 'RESOLVED', answer: `仅财务留档：配送需要 ${days} 天 [${id}]。`, citations: [id] })));
     fs.writeFileSync(path.join(store.root, 'logs/traces.jsonl'), traces.map((trace) => JSON.stringify(trace)).join('\n') + '\n');
   });
   const run = () => call('/runs', { body: { kind: 'sleep', project, asOf } });
@@ -207,4 +216,15 @@ test('nightly divergence creates one scoped pending conflict draft', async (t) =
   assert.deepEqual(pending[0].conflictDocIds, ['refund-atlas', 'refund-harbor']);
   assert.equal((await waitForJob(call, (await run()).runId)).status, 'done');
   assert.deepEqual((await call(`/documents?asOf=${asOf}`)).drafts.map(({ id }) => id), [pending[0].id]);
+
+  const workspaceRun = await call('/runs', { body: { kind: 'sleep', scope: 'workspace', asOf } });
+  assert.equal((await waitForJob(call, workspaceRun.runId)).status, 'done');
+  const { drafts } = await call(`/documents?asOf=${asOf}`, { member: 'chen' });
+  assert.equal(drafts.length, 2);
+  const inherited = drafts.find(({ id }) => id !== pending[0].id);
+  assert.deepEqual(inherited.scope, { project: null, role: 'team' });
+  assert.deepEqual(inherited.conflictDocIds, ['delivery-atlas', 'delivery-harbor']);
+  assert.match(inherited.document.body, /2 条回答[\s\S]*配送需要 2 天[\s\S]*配送需要 4 天/);
+  assert.doesNotMatch(inherited.document.body, /仅财务留档|21 天|49 天/);
+  assert.equal((await call(`/documents?asOf=${asOf}`, { member: 'zhou' })).drafts.length, 0);
 });

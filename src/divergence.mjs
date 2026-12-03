@@ -8,7 +8,7 @@ const unitNames = new Map([
 ]);
 const quantities = /([+-]?\d+(?:,\d{3})*(?:\.\d+)?)\s*(万|千)?\s*(小时|hours?\b|天|days?\b|元|yuan\b|cny\b|rmb\b|%|percent\b|次|times?\b|台|devices?\b)/gi;
 
-function measures(answer, citations) {
+function measures(answer, citations = []) {
   const unmarked = citations.reduce((text, id) => text.replaceAll(`[${id}]`, ''), answer)
     .normalize('NFKC').replace(/[*`_]/g, '');
   const units = new Map();
@@ -19,6 +19,17 @@ function measures(answer, citations) {
     units.get(unit).add(value);
   }
   return units;
+}
+
+const sentenceSegmenter = new Intl.Segmenter(undefined, { granularity: 'sentence' });
+
+export function summarizeDivergenceDocument(body) {
+  const statements = body.split('\n').filter((line) => !/^\s*#/.test(line))
+    .flatMap((line) => Array.from(sentenceSegmenter.segment(line), ({ segment }) => segment.trim()))
+    .filter(Boolean);
+  const numeric = statements.filter((text) => measures(text).size);
+  const excerpt = numeric.length ? numeric.slice(0, 3).join(' ') : statements[0] ?? body.trim();
+  return excerpt.length > 600 ? `${excerpt.slice(0, 600)}…` : excerpt;
 }
 
 function jaccard(left, right) {
