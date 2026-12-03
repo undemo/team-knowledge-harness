@@ -276,6 +276,15 @@ export function openWorkspace(dir) {
     return files;
   };
 
+  const changedKnowledgePaths = (ref, since) => {
+    const sha = revParse(ref);
+    const range = since ? `${revParse(since)}..${sha}` : sha;
+    return [...new Set(run([
+      'log', '--first-parent', '--diff-merges=first-parent', '--root',
+      '--format=', '--name-only', '-z', range, '--', 'kb/',
+    ]).split('\0').filter((rel) => rel.endsWith('.md')))];
+  };
+
   const commitParents = (ref) => run(['rev-list', '--parents', '-n', '1', revParse(ref)])
     .trim().split(' ').slice(1);
 
@@ -490,7 +499,7 @@ export function openWorkspace(dir) {
 
   return {
     root, revParse, head, currentBranch, commit, checkout, createBranch, mergeBranch, mergeBase, findMerge, refreshBranch,
-    deleteBranch, listBranches, diff, changedFiles, commitParents, firstParentSuccessor, revertCommit, log,
+    deleteBranch, listBranches, diff, changedFiles, changedKnowledgePaths, commitParents, firstParentSuccessor, revertCommit, log,
     writeDoc, readDoc, listDocuments, listProjects, mountKnowledge, fileChangeDate,
     readHarness, writeHarness, readScopedHarness,
     async withRevision(ref, work) {

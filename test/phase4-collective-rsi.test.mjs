@@ -145,6 +145,7 @@ describe('Phase 4 — Scoped Collective Implicit Signals & Sleep-Time RSI', () =
     // Helper LLM for Day 1 + Night 1 + Day 2
     const seenReflectBuckets = [];
     const llm = mockRouter([
+      [(s) => s.includes('retrieval self-test'), { questions: [] }],
       [(s) => s.includes('feedback classifier'), (_, u) => {
         const p = JSON.parse(u);
         if (p.next_input.includes('99 seats')) return { type: 'PUSHBACK', hindsight_hint: 'Wrong seat claim', alias: null, next_hop: null, claimed_fact: 'Cap is 99 seats' };

@@ -63,6 +63,7 @@ function RevertAction({ reverting, onConfirm }) {
 const ALIASES_PATH = 'harness/aliases.json';
 const SLEEP_STAGE_STATUS = {
   blocked: '门禁未通过',
+  checked: '已完成',
   committed: '已提交',
   draft: '待核实',
   merged: '已合入',
@@ -526,7 +527,7 @@ function LiveRunStreamView({ workspace, api, runId, onRunCompleted, onOpenChange
                   <span>
                     <strong>[{st.stage}]</strong> {st.title} ·{' '}
                     <span className="vb-mono" style={{ color: 'var(--ink-muted)' }}>
-                      {st.status} {st.mergeSha ? `@${st.mergeSha.slice(0, 7)}` : ''}
+                      {SLEEP_STAGE_STATUS[st.status] ?? st.status} {st.mergeSha ? `@${st.mergeSha.slice(0, 7)}` : ''}
                     </span>
                   </span>
                   <span style={{ display: 'flex', gap: '6px' }}>
@@ -538,7 +539,7 @@ function LiveRunStreamView({ workspace, api, runId, onRunCompleted, onOpenChange
                           style={{ height: '22px', fontSize: '11px' }}
                           onClick={() => onOpenChange(st.changeId)}
                         >
-                          查看 Diff
+                          {st.status === 'checked' ? '查看详情' : '查看 Diff'}
                         </button>
                         {st.mergeSha ? (
                           <button
@@ -615,6 +616,7 @@ const PROBATION_TYPES = { alias: '别名', next_hop_prefetch: '后续流程', re
 function ChangeAudit({ change }) {
   const { summary, impact, conflicts } = change.report ?? {};
   const probationRules = change.probationRules ?? [];
+  const selfTest = change.selfTest;
   const regressions = summary?.regression_ids?.length ?? 0;
   const leaks = summary?.leak_ids?.length ?? 0;
   const conflictCount = conflicts?.length ?? 0;
@@ -665,18 +667,20 @@ function ChangeAudit({ change }) {
         </table>
       </div>
     ) : null}
-    <DiffBlock diff={change.diff} />
+    {selfTest ? <p>夜间自测 {selfTest.tested} 题 · 引用命中 {selfTest.cited} · 召回 {selfTest.recalled}</p> : null}
+    {change.status !== 'checked' ? <DiffBlock diff={change.diff} /> : null}
     {change.cases?.length > 0 ? (
       <div className="vb-change-cases">
         <table className="vb-ci-table">
           <thead>
-            <tr><th>用例</th><th>问题</th><th>主分支 → 提案</th></tr>
+            <tr><th>用例</th><th>问题</th>{selfTest ? <th>来源</th> : null}<th>{selfTest ? '预期状态' : '主分支 → 提案'}</th></tr>
           </thead>
           <tbody>
             {change.cases.map((c) => (
               <tr key={c.id}>
                 <td className="vb-mono">{c.id}</td>
                 <td>{c.question}</td>
+                {selfTest ? <td className="vb-mono">{c.origin}</td> : null}
                 <td className="vb-mono">
                   {c.base_passed !== undefined
                     ? `${c.base_passed ? 'PASS' : 'FAIL'} → ${c.pr_passed ? 'PASS' : 'FAIL'}`

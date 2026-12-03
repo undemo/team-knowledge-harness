@@ -187,6 +187,7 @@ test('scoped Sleep only consumes matching approved knowledge and fact disputes',
   const draft = create('draft', project, false);
   const events = [];
   const complete = async (system, prompt) => {
+    if (system.includes('retrieval self-test')) return completion({ questions: [] });
     assert.match(system, /impact ranker/);
     return completion({ ranked: JSON.parse(prompt).candidates.map(({ id }) => ({ id, likely_changed: false })) });
   };
@@ -215,6 +216,46 @@ test('scoped Sleep only consumes matching approved knowledge and fact disputes',
   assert.equal(next.stage1.digested[0].status, 'merged');
   assert.notEqual(next.stage1.digested[0].proposalSha, second.proposalSha);
   assert.ok(loadSleepState(store.root).processed_signal_ids.includes(otherFact.signal_id));
+});
+
+test('checks newly published documents in scope and turns grounded misses into verifier cases', async (t) => {
+  const store = workspace(t);
+  const scope = { project, role: 'team' };
+  const body = '仓库盘点表单编号为 A23。\n文末：保留原件。';
+  seed(store, { id: 'warehouse', body, valid_from: future });
+  seed(store, { id: 'other', project: otherProject, body: '对照项目的规则。' });
+  seed(store, { id: 'draft', status: 'draft', body: '尚未发布的规则。' });
+  const published = store.commit('Publish the warehouse and control documents');
+  const events = [];
+  const generated = [];
+  const complete = async (system, prompt) => {
+    if (system.includes('retrieval self-test')) {
+      generated.push(prompt);
+      return completion({ questions: [
+        { style: 'colloquial', question: '仓库盘点表单用哪张？', evidence: '表单编号为 A23' },
+        { style: 'omitted_premise', question: '要留什么？', evidence: '文末：\n保留原件' },
+        { style: 'tail_detail', question: '留多久？', evidence: '十年' },
+      ] });
+    }
+    return prompt.includes('仓库盘点表单用哪张') ? answer('使用 A23 [warehouse]。', ['warehouse']) : answer('需要更多信息。', [], 'GAP');
+  };
+  const options = { scope, asOf, complete, onEvent: (event) => events.push(event) };
+  const first = await runEvolution(store, options);
+  const artifact = events.find((event) => event.stage === 'verifier').artifact;
+  assert.deepEqual(readChange(store, { change: artifact }).selfTest, { tested: 2, cited: 1, recalled: 1 });
+  const [miss] = first.stage2.added;
+  assert.equal(miss.origin, 'self_test');
+  assert.equal(miss.as_of, future);
+  assert.deepEqual(miss.must_cite, ['warehouse']);
+  assert.equal(miss.expected_answer, '文末：\n保留原件');
+  assert.deepEqual(store.readHarness('ci-suite').cases, [miss]);
+  const rows = fs.readFileSync(path.join(store.root, 'logs/self-tests.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
+  assert.deepEqual(rows.map((row) => [row.doc_id, row.cited]), [['warehouse', true], ['warehouse', false]]);
+  assert.deepEqual(loadTraces(store.root), []);
+  assert.equal(loadSleepState(store.root).self_test_head, published);
+  const second = await runEvolution(store, options);
+  assert.equal(second.stage2.selfTest.calls, 0);
+  assert.deepEqual(generated, [body]);
 });
 
 test('filters disallowed cases, IDs and diff context in shared verifier history', (t) => {

@@ -8,12 +8,14 @@ import { workspaceBus } from './events.mjs';
 import { buildRepoMutationPayload } from './repo-view.mjs';
 import { dateField, fail, field, now, today, uid } from './workspaces.mjs';
 
-const titleFor = (item) => item.document?.title ?? {
+const titleFor = (item) => item.document?.title ?? (item.kind === 'verifier' && item.status === 'checked' ? '夜间召回自测' : {
   verifier: '新增回归用例', strategy: '更新回答策略', knowledge: '发布知识变更', revert: '回退已发布的变更',
-}[item.kind];
+}[item.kind]);
 
 function accessibleChange(change, actor) {
-  return change && (change.scope ? permits(actor, change.scope) : change.cases?.some((item) => permits(actor, item)));
+  if (!change) return false;
+  const entries = change.status === 'checked' ? change.selfTestChecks : change.cases;
+  return change.scope ? permits(actor, change.scope) : entries?.some((item) => permits(actor, item));
 }
 
 export function shapeChange(change, actor) {
@@ -87,7 +89,7 @@ function proposalSummary(change, detail) {
 }
 
 export function listChanges(ws, actor, project) {
-  return ws.log.all('change').reverse().filter((c) => accessibleChange(c, actor) &&
+  return ws.log.all('change').reverse().filter((c) => c.status !== 'checked' && accessibleChange(c, actor) &&
     (!project || c.scope?.project === project || (!c.scope && c.cases?.some((item) => item.project === project && permits(actor, item)))))
     .map((change) => {
       const detail = readTimelineChange(ws, actor, change);
@@ -182,7 +184,7 @@ export { jobVisible };
 
 function saveArtifact(ws, job, stage, artifact, draft = null) {
   const bus = workspaceBus(ws);
-  const changeKey = artifact.mergeSha ?? artifact.proposalSha ?? artifact.id;
+  const changeKey = artifact.mergeSha ?? artifact.proposalSha ?? artifact.id ?? job.id;
   const eventKey = [stage, artifact.scope?.project, artifact.scope?.role, artifact.status, changeKey].join('/');
   if (job.events.some((e) => e.eventKey === eventKey)) return;
   if (artifact.status === 'noop' && job.events.some((e) => e.stage === stage &&

@@ -227,9 +227,19 @@ function strategyArtifact(entry) {
   };
 }
 
-function verifierArtifact({ baseSha, result: { commit, added } }, scope, status) {
+function summarizeSelfTest(checks) {
+  return {
+    tested: checks.length,
+    cited: checks.filter((row) => row.cited).length,
+    recalled: checks.filter((row) => row.recalled).length,
+  };
+}
+
+function verifierArtifact({ baseSha, result: { commit, added, selfTest } }, scope, status) {
+  const selfTestChecks = selfTest.results.map(({ project, role, cited, recalled }) => ({ project, role, cited, recalled }));
   return {
     kind: 'verifier', scope, ...(scope ?? {}), status, cases: added,
+    selfTest: summarizeSelfTest(selfTestChecks), selfTestChecks,
     baseSha, proposalSha: commit, mergeSha: commit,
     signalIds: [...new Set(added.flatMap((item) => item.evidence_signal_ids))],
   };
@@ -265,7 +275,10 @@ export async function runEvolution(store, {
       if (event.stage === 'knowledge') artifact = knowledgeArtifact(store, event.result);
       if (event.stage === 'draft') artifact = draftArtifact(store, event.draft);
       if (event.stage === 'strategy') artifact = strategyArtifact(event.entry);
-      if (event.stage === 'verifier') artifact = verifierArtifact(event, scope, event.result.commit ? 'committed' : 'noop');
+      if (event.stage === 'verifier') {
+        const { commit, selfTest } = event.result;
+        artifact = verifierArtifact(event, scope, commit ? 'committed' : selfTest.results.length ? 'checked' : 'noop');
+      }
       await onEvent({ stage: event.stage, artifact });
     },
   });
@@ -535,9 +548,14 @@ export function readChange(store, {
     id, kind, scope, status, baseSha, proposalSha, mergeSha, branch, summary, createdAt, updatedAt, revertedBy,
   } = change;
   const detail = { id, kind, scope, ...(scope ?? {}), status, baseSha, proposalSha, mergeSha, branch, summary, createdAt, updatedAt, revertedBy };
+  const access = { allowedProjects, allowedRoles };
+  if (kind === 'verifier' && change.selfTestChecks) {
+    const checks = change.selfTestChecks.filter((row) => canRead(row, access));
+    if (checks.length) detail.selfTest = summarizeSelfTest(checks);
+  }
+  if (kind === 'verifier' && status === 'checked') detail.comparisonAvailable = false;
   if (!baseSha || !proposalSha) return { ...detail, report: null, diff: '', cases: [], signals: [] };
 
-  const access = { allowedProjects, allowedRoles };
   const view = { includeTeam, userId };
   const traces = new Map(loadTraces(store.root).map((trace) => [trace.trace_id, trace]));
   const sources = sourcesForChange(store, change, access, view, traces);
