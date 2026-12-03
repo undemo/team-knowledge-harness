@@ -708,7 +708,7 @@ const FOLLOWUP_SYSTEM = [
   'If pending_selection is supplied, the user is choosing an answer to a clarification. Reconstruct pending_selection.question for its chosen alternative before considering standalone intent. Do not add restrictions from another turn that the pending question did not ask about.',
   'The conversation is ordered oldest to newest. Prefer the latest coherent topic for an implicit follow-up. Use an older turn for an explicit callback, or when the requested object clearly refers to it. Set explicit_callback:true only when the input explicitly returns to an earlier topic. A short question about a date, object, or condition can depend on the conversation even without a pronoun. A new, identifiable policy or project is standalone regardless of conversational openers; the project name alone is never missing context.',
   'For a continuation, select the source of the reference and return one interrogative sentence in the input language. Carry forward the pertinent policy, object and user-specified conditions. In references, copy only short names of entities needed to interpret the latest question, such as the title of a form or benefit, without descriptions, timings, figures or assertions. A date-only question about a named topic asks for its rule on that date; do not add objects or events the user did not ask about. Do not repeat earlier answers in the query.',
-  'Resolve a new date only for a temporal expression explicitly present in input or in the pending question being clarified. Copy the expression itself to date_expression, excluding before or after. Dates in answer_reference, including when a referenced object was issued, do not change the business date. Use requested_as_of as today. For before/之前/以前 or after/之后/以后, return the named boundary day and relation before or after; code will move one day. Use relation on for inclusive or already computed days. Return date:null to keep this topic’s latest date, or when timing depends on a business event in the documents.',
+  'Resolve a new date only for a temporal expression explicitly present in input or in the pending question being clarified. Copy the expression itself to date_expression, excluding before or after. Preserve a business-event expression even when its date is unknown: for 上线之后, return date:null, date_expression:"上线", relation:"after". When input supplies a date in response to a date clarification, use that date and select the preceding turn about the topic as the source. Dates in answer_reference, including when a referenced object was issued, do not change the business date. Use requested_as_of as today. Resolve holidays and yearless dates (e.g. 元旦, 国庆, 12月31日) to their nearest upcoming occurrence from requested_as_of unless the wording points to a past one. Choose a past occurrence only when input itself indicates the past, such as 去年 or 上次. For example, with requested_as_of 2026-12-03, 国庆之后 has boundary 2027-10-01. For before/之前/以前 or after/之后/以后, return the named boundary day and relation before or after; code will move one day. Use relation on for inclusive or already computed days. Return date:null only when input has no temporal expression (keep this topic’s latest date) or the timing is defined solely by a business event such as launch or settlement.',
   'Ask one specific clarification only if there are at least two genuinely plausible distinct referents in the conversation and recency and wording do not select one. Copy the names of the alternatives exactly from the supplied context. Never ask for clarification solely because a statement or policy might lack evidence.',
   'Return only JSON: {"action":"followup","source_turn":<turn number>,"explicit_callback":true|false,"question":"<complete question>","references":["<exact short name>"],"date":"YYYY-MM-DD"|null,"date_expression":"<quoted phrase>"|null,"relation":"on"|"after"|"before"|null}, {"action":"clarify","question":"<one question>","choices":["<exact label>","<exact label>"]}, or {"action":"standalone"}.',
 ].join('\n');
@@ -749,7 +749,7 @@ function followupDate(parsed, input, topicHistory) {
   const offset = direction === 'after' ? 1 : direction === 'before' ? -1 : 0;
   const prior = offset && topicHistory.findLast((turn) => turn.calendar_reference?.expression === expression);
   const boundary = prior?.calendar_reference?.date ?? parsed.date;
-  if (!isIsoDate(boundary)) return { asOf: latest.as_of, calendarReference: latest.calendar_reference };
+  if (!isIsoDate(boundary)) return { unresolved: expression };
   const date = new Date(boundary);
   date.setUTCDate(date.getUTCDate() + offset);
   const asOf = date.toISOString().split('T')[0];
@@ -786,10 +786,14 @@ async function resolveFollowup(history, { question, asOf, complete, emit }) {
     if (source && !source.context_clarification) {
       const supplied = new Set(referenceWords(`${question} ${source.project ?? ''}`));
       const returnsToTopic = parsed.explicit_callback === true && topicOf(source) !== topicOf(history.at(-1));
-      if (choice || returnsToTopic || isIsoDate(parsed.date) || referenceWords(rewrittenQuestion).some((word) => !supplied.has(word))) {
-        const topicHistory = history.filter((turn) => !turn.context_clarification && turn.project === source.project && topicOf(turn) === topicOf(source));
-        const input = pendingSelection ? `${previous.question}\nSelected subject: ${choice}` : question;
-        const date = followupDate(parsed, input, topicHistory);
+      const topicHistory = history.filter((turn) => !turn.context_clarification && turn.project === source.project && topicOf(turn) === topicOf(source));
+      const input = pendingSelection ? `${previous.question}\nSelected subject: ${choice}` : question;
+      const date = followupDate(parsed, input, topicHistory);
+      if (date.unresolved) {
+        resolution.clarification = /[\u4e00-\u9fff]/.test(question)
+          ? `「${date.unresolved}」具体指哪一天？` : `Which date does "${date.unresolved}" mean?`;
+        resolution.choices = [];
+      } else if (choice || returnsToTopic || isIsoDate(parsed.date) || referenceWords(rewrittenQuestion).some((word) => !supplied.has(word))) {
         const compact = (value) => value.normalize('NFKC').replace(/\s+/g, '');
         const knownNames = compact(conversation.filter((turn) => !turn.needs_clarification)
           .map((turn) => [turn.question, turn.topic, turn.answer_reference].join('\n')).join('\n'));
@@ -818,7 +822,7 @@ async function resolveFollowup(history, { question, asOf, complete, emit }) {
         ? rewrittenQuestion : `${rewrittenQuestion} ${labels}`;
     }
   }
-  if (choice && !resolution.source) {
+  if (choice && !resolution.source && resolution.choices?.length !== 0) {
     const earlier = history.filter((turn) => !turn.context_clarification);
     const source = earlier.findLast((turn) => topicOf(turn).includes(choice) || turn.question.includes(choice))
       ?? earlier.findLast((turn) => turn.answer?.includes(choice));
