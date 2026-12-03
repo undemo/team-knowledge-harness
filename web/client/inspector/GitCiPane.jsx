@@ -640,18 +640,6 @@ function ChangeAudit({ change }) {
       ['冲突阻断', conflictCount, conflictCount ? 'blocked' : 'good'],
       ['策略规则停用', `${probationRules.length} 条`],
     ]} /> : null}
-    {impact?.updated?.length > 0 ? (
-      <div className="vb-change-cases">
-        <table className="vb-ci-table">
-          <thead><tr><th>问题</th><th>更新摘要</th></tr></thead>
-          <tbody>
-            {impact.updated.map((row) => (
-              <tr key={row.id}><td>{row.question}</td><td>{row.summary}</td></tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    ) : null}
     {probationRules.length > 0 ? (
       <div className="vb-change-cases">
         <table className="vb-ci-table">

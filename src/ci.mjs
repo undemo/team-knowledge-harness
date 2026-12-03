@@ -3,7 +3,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { HARNESS_FILES } from './store.mjs';
 import { ask, completeWithPi, parseJson, searchDocs } from './awake.mjs';
-import { defaultDecide } from './decide.mjs';
 import { isIsoDate } from './knowledge-versions.mjs';
 import { loadSignals, loadTraces, parseBucket, verifyEvidence } from './signals.mjs';
 
@@ -23,9 +22,6 @@ const COMPARE_SYSTEM_PROMPT = [
   'Mark changed=false if both answers convey the same substantive conclusion with different wording or formatting.',
   'Return ONE raw JSON object only (no markdown fences): {"results":[{"id":"<exact_id>","changed":true,"summary":"<one concise sentence>"}]}',
 ].join('\n');
-
-const PRESERVED_ANSWER = 'Substantive answer preserved after re-check';
-const MAX_DECISION_QUESTIONS = 400;
 
 function headTail(text, max = 1600) {
   if (text.length <= max) return text;
@@ -298,45 +294,15 @@ async function rankImpact({ scope, delta, baseById, candidates, complete }) {
   return { ranked, tokens: res.tokens };
 }
 
-async function compareAnswers(pairs, { complete, decide, root }) {
+async function compareAnswers(pairs, complete) {
   const payload = pairs.map(({ item, next }) => ({
     id: item.id, question: item.question,
     old_state: item.state, new_state: next.state,
     old_answer: item.answer, new_answer: next.answer,
   }));
-  const byId = new Map();
-  let tokens = 0;
-  let calls = 0;
-  if (decide) {
-    for (let start = 0; start < payload.length; start += MAX_DECISION_QUESTIONS) {
-      const batch = payload.slice(start, start + MAX_DECISION_QUESTIONS);
-      const questions = batch.map(({ id }) => ({
-        type: 'predicate', name: id,
-        instructions: `Item ${id}: the substantive conclusion, numeric value, eligibility, condition, or resolution changed between old_answer and new_answer`,
-      }));
-      const result = await decide(JSON.stringify(batch), questions, { root, purpose: 'knowledge_ci_diff' });
-      tokens += result.tokens;
-      calls += 1;
-      for (const { id } of batch) {
-        const probability = result.answers.get(id)?.probability;
-        if (typeof probability !== 'number') throw new Error(`Decisions API did not compare answer ${id}`);
-        const changed = probability >= 0.5;
-        byId.set(id, { changed, probability, summary: changed ? '' : PRESERVED_ANSWER });
-      }
-    }
-  }
-
-  const toSummarize = decide ? payload.filter(({ id }) => byId.get(id).changed) : payload;
-  if (toSummarize.length) {
-    const result = await complete(COMPARE_SYSTEM_PROMPT, JSON.stringify(toSummarize));
-    tokens += result.tokens;
-    calls += 1;
-    for (const row of parseJson(result.text).results || []) {
-      if (!decide) byId.set(row.id, row);
-      else if (byId.get(row.id)?.changed) byId.get(row.id).summary = row.summary ?? '';
-    }
-  }
-  return { byId, tokens, calls };
+  const res = await complete(COMPARE_SYSTEM_PROMPT, JSON.stringify(payload));
+  const byId = new Map((parseJson(res.text).results || []).map((r) => [r.id, r]));
+  return { byId, tokens: res.tokens };
 }
 
 // --- Public Knowledge PR Semantic CI entrypoint ---
@@ -346,7 +312,6 @@ export async function reviewKnowledgePR(store, {
   base = 'main',
   asOf = new Date().toISOString().slice(0, 10),
   complete = completeWithPi,
-  decide = defaultDecide,
   onProgress = null,
 }) {
   const emit = typeof onProgress === 'function' ? onProgress : null;
@@ -566,13 +531,13 @@ export async function reviewKnowledgePR(store, {
 
     // 4. Single batched semantic diff for RESOLVED -> RESOLVED re-checked answers
     if (compareQueue.length) {
-      const { byId, tokens: diffTokens, calls: diffCalls } = await compareAnswers(compareQueue, { complete, decide, root: store.root });
+      const { byId, tokens: diffTokens } = await compareAnswers(compareQueue, complete);
       tokens += diffTokens;
-      calls += diffCalls;
+      calls += 1;
       for (const { item, next } of compareQueue) {
         const verdict = byId.get(item.id);
         if (verdict?.changed) updated.push(updatedRow(item, next, verdict.summary ?? ''));
-        else preserved.push(preservedRow(item, true, verdict?.summary || PRESERVED_ANSWER));
+        else preserved.push(preservedRow(item, true, verdict?.summary || 'Substantive answer preserved after re-check'));
       }
     }
 

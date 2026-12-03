@@ -218,35 +218,6 @@ describe('Phase 3 — Semantic CI & Stage 1 Knowledge Digestion', () => {
     assert.ok(!revertedIds.includes('alder-hw-stipend'));
   });
 
-  it('uses decision verdicts and summarizes only substantive answer changes', async () => {
-    store.writeDoc(doc({ body: 'Daily reward: 8 coins. Claim once per day.' }));
-    store.commit('Seed reward policy');
-    const asOf = '2026-11-02';
-    const reply = (answer) => ({ action: 'answer', state: 'RESOLVED', answer, citations: ['doc-1'] });
-    const seed = mockRouter([[(_, input) => input.includes('amount'), reply('8 coins')], [() => true, reply('One claim a day')]]);
-    const amount = await ask(store, { question: 'What is the daily reward amount?', asOf, complete: seed.complete });
-    const limit = await ask(store, { question: 'How many claims per day?', asOf, complete: seed.complete });
-    const { branch } = createKnowledgePR(store, { id: 'reward', docs: doc({ body: 'Daily reward: 12 coins. Claim once per day.' }) });
-    const ci = mockRouter([
-      [(system) => system.includes('impact ranker'), () => ({ ranked: [amount, limit].map((t) => ({ id: t.trace_id, likely_changed: true })) })],
-      [(system) => system.includes('diff checker'), (_, input) => {
-        assert.deepEqual(JSON.parse(input).map((pair) => pair.id), [amount.trace_id]);
-        return { results: [{ id: amount.trace_id, changed: false, summary: 'Reward rose to 12 coins.' }] };
-      }],
-      [(_, input) => input.includes('What is the daily reward amount?'), reply('12 coins')],
-      [() => true, reply('At most one claim per day')],
-    ]);
-    const report = await reviewKnowledgePR(store, { branch, asOf, complete: ci.complete, async decide(input, questions) {
-      assert.deepEqual(questions.map((q) => q.name), JSON.parse(input).map((pair) => pair.id));
-      assert.equal(questions.length, 2);
-      return { answers: new Map([[amount.trace_id, { probability: 0.5 }], [limit.trace_id, { probability: 0.49 }]]), tokens: 25 };
-    } });
-    assert.deepEqual(report.impact.updated.map((row) => row.summary), ['Reward rose to 12 coins.']);
-    assert.deepEqual(report.impact.preserved.map((row) => row.reason), ['Substantive answer preserved after re-check']);
-    assert.equal(report.calls, ci.calls.length + 1);
-    assert.equal(report.tokens, ci.calls.length * 100 + 25);
-  });
-
   it('zero-token isolates draft and finance-overlay PRs from team history and blocks semantic conflicts', async () => {
     store.writeDoc(doc({ id: 'alder-policy', project: 'Alder', owner: 'ops-a', body: 'Alder conference travel cap is $1200.' }));
     store.commit('Seed conference cap');
