@@ -593,7 +593,7 @@ export default function TraceTree({ liveTrace, storedTrace, compact = false, col
       </div>
 
       {isDone && depthDocs?.length ? (
-        <div className="vb-trace-depth" role="group" aria-label="文档阅读深度">
+        <div className="vb-trace-depth" role="group" aria-label="文档阅读深度" data-tour="depth">
           {depthDocs.map((doc) => <DepthStrip key={doc.id} doc={doc} compact onSelectDoc={onSelectDoc} />)}
         </div>
       ) : null}

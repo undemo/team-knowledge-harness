@@ -271,7 +271,7 @@ export default function VersionGraph({ changes, drafts, headSha, loading, select
           <span>共 {rows.length} 条</span>
         </div>
       </div>
-      <section className="vb-vg-card" aria-label="版本演进图谱" data-expanded={expanded}>
+      <section className="vb-vg-card" aria-label="版本演进图谱" data-expanded={expanded} data-tour="version-graph">
         <header className="vb-vg-card-head">
           <strong>版本演进图谱</strong>
           {scrolled ? <button type="button" onClick={() => scroll.current.scrollTo({ top: 0 })}>↑ 回到最新</button> : null}

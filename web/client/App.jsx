@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from 'react';
 import {
   Building2, Check, ChevronDown, GitBranch, Layers3, Moon,
-  PanelLeft, PanelRightClose, PanelRightOpen, Plus, Sun, TriangleAlert, UserCog,
+  PanelLeft, PanelRightClose, PanelRightOpen, Plus, Sparkles, Sun, TriangleAlert, UserCog,
 } from 'lucide-react';
 import { resolveMountedDocs } from '../../src/knowledge-versions.mjs';
 import WorkspaceDialog, { Avatar, permissionLabels } from './WorkspaceDialog';
@@ -55,7 +55,7 @@ function MemberMenu({ workspace, switching, onSelect, onManage }) {
 
   return (
     <>
-      <button ref={trigger} type="button" className="vb-chip-btn vb-member-trigger" popoverTarget={id}>
+      <button ref={trigger} type="button" className="vb-chip-btn vb-member-trigger" popoverTarget={id} data-tour="member">
         <span className="vb-member-avatar">
           <Avatar member={member} />
           {member.permission === 'maintainer' ? <span className="vb-member-status" aria-hidden="true" /> : null}
@@ -147,9 +147,15 @@ function getDateAnchors(repoTree, project, today) {
 function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
   const { id: memberId, name: memberName, role: memberRole } = workspace.member;
   const { api } = actions;
+  const isSample = workspace.template !== 'blank' && workspace.projects.includes('星火增长');
   const [dialogPanel, setDialogPanel] = useState(null);
   const [dialogTrigger, setDialogTrigger] = useState(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [tourStep, setTourStep] = useState(() => isSample && !localStorage.getItem('zx-tour-done') ? 0 : null);
+
+  useEffect(() => {
+    if (tourStep !== null) localStorage.setItem('zx-tour-done', '1');
+  }, [tourStep]);
 
   const [{ project: selectedProject, asOf, contextVersion }, setScope] = useState({
     project: workspace.projects[0] ?? null,
@@ -199,7 +205,7 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
     setSelectedChangeId(null);
     setActiveRunId(null);
     setCompareSeed(null);
-    setExternalPromptRequest(null);
+    if (externalPromptRequest?.memberId !== memberId) setExternalPromptRequest(null);
     setShowMemberNotice(true);
   }
 
@@ -375,6 +381,17 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
     setSelectedChangeId(changeId ?? null);
   }, []);
 
+  const onGovernance = useCallback((tab) => {
+    setGovernanceOpen(tab !== null);
+    clearSearchFocus();
+    if (tab) setInspectorTab(tab);
+    else setSelectedFile(null);
+    if (tab === 'versions') {
+      setVersionView('timeline');
+      setSelectedChangeId(null);
+    }
+  }, [clearSearchFocus]);
+
   const handleOpenCompare = useCallback((seed) => {
     setGovernanceOpen(true);
     setInspectorTab('versions');
@@ -491,6 +508,12 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
               ) : null)}
             </div>
             <footer className="vb-sidebar-footer">
+              {isSample ? (
+                <button type="button" className="vb-chip-btn vb-tour-entry" onClick={() => {
+                  closeSidebarOnMobile();
+                  setTourStep(0);
+                }}><Sparkles size={14} aria-hidden="true" /> 亮点导览</button>
+              ) : null}
               {workspace.model?.available ? (
                 <span className="vb-session-model vb-mono" title={workspace.model.label}>{workspace.model.label}</span>
               ) : (
@@ -571,6 +594,10 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
           <ExecutionFeed
             key={memberId}
             workspace={workspace}
+            isSample={isSample}
+            tourStep={tourStep}
+            onTourStep={setTourStep}
+            onGovernance={onGovernance}
             sessionId={activeSessionId}
             onCreateSession={createSession}
             onSessionTurnRecorded={handleSessionTurnRecorded}
@@ -600,6 +627,7 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
               else handleTriggerSleepView();
             }}
             externalPromptRequest={externalPromptRequest}
+            onQueuePrompt={setExternalPromptRequest}
             onConsumeExternalPrompt={() => setExternalPromptRequest(null)}
           />
         </section>
@@ -622,6 +650,7 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
                     <button
                       key={tab}
                       id={`inspector-tab-${tab}`}
+                      data-tour={tab === 'review' ? 'tab-review' : undefined}
                       type="button"
                       role="tab"
                       aria-selected={inspectorTab === tab}

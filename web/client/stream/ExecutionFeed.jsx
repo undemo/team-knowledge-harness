@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { ArrowUp, ChevronDown, CornerDownLeft, Square } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowUp, CornerDownLeft, Sparkles, Square } from 'lucide-react';
+import Tour, { TOUR_STEPS } from '../Tour';
 import { streamSse } from '../lib/sse';
 import { DateScopeControl, Loading, Notice, ProjectControl } from '../ui';
 import AnswerBlock from './AnswerBlock';
@@ -46,108 +47,76 @@ const VERIFICATION_SCENARIOS = [
   CONFLICT_SCENARIO,
 ];
 
-function ScenarioPopover({ workspace, disabled, switchingMember, onSelectMember, onRunScenario, onOpenReview, onTriggerSleep }) {
-  const id = useId();
-  const menu = useRef(null);
-
-  function runAction(action) {
-    menu.current.hidePopover();
-    action();
-  }
-
+function ScenarioFlow({ step, workspace, disabled, onSelectMember, onRunScenario, onOpenReview, onTriggerSleep }) {
   function memberShortcut(memberId) {
     const member = workspace.members.find((candidate) => candidate.id === memberId && candidate.simulated);
     if (!member || member.id === workspace.member.id) return null;
     return (
-      <button type="button" className="vb-chip-btn" disabled={disabled || switchingMember}
-        onClick={() => runAction(() => onSelectMember(memberId))}>
+      <button type="button" className="vb-chip-btn" disabled={disabled}
+        onClick={() => onSelectMember(memberId)}>
         切换{member.name}
       </button>
     );
   }
 
-  return (
-    <>
-      <button type="button" className="vb-chip-btn vb-scenario-trigger" popoverTarget={id} disabled={disabled}>
-        快捷示例 <ChevronDown size={12} aria-hidden="true" />
-      </button>
-      <div ref={menu} id={id} popover="auto" className="vb-popover vb-scenario-popover" role="group" aria-label="快捷示例">
-        <section className="vb-scenario-group">
-          <h2>单步示例</h2>
-          {VERIFICATION_SCENARIOS.map((scenario) => (
-            <button key={scenario.title} type="button" className="vb-popover-option" disabled={disabled}
-              onClick={() => runAction(() => onRunScenario(scenario))}>
-              {scenario.title}
-            </button>
-          ))}
-        </section>
-        <section className="vb-scenario-group">
-          <h2>完整流程体验</h2>
-          <details name={id}>
-            <summary>冲突规则裁决流程</summary>
-            <ol className="vb-scenario-steps">
-              <li>
-                用周宁身份在新会话询问极光电商发货时效。
-                <div className="vb-scenario-actions">
-                  {memberShortcut('zhou')}
-                  <button type="button" className="vb-chip-btn" disabled={disabled}
-                    onClick={() => runAction(() => onRunScenario(CONFLICT_SCENARIO, { newSession: true }))}>
-                    询问发货时效
-                  </button>
-                </div>
-              </li>
-              <li>在回答下方点击「提交冲突裁决」，选择倾向并提交。</li>
-              <li>
-                切换维护者林澈，在「待审 PR」选择口径并校验合并。
-                <div className="vb-scenario-actions">
-                  {memberShortcut('lin')}
-                  <button type="button" className="vb-chip-btn" onClick={() => runAction(onOpenReview)}>打开待审 PR</button>
-                </div>
-              </li>
-              <li>
-                切回周宁，在原会话点击「重新提问验证」。
-                <div className="vb-scenario-actions">{memberShortcut('zhou')}</div>
-              </li>
-            </ol>
-          </details>
-          <details name={id}>
-            <summary>团队用语补充与规则整理流程</summary>
-            <ol className="vb-scenario-steps">
-              <li>
-                用林澈身份在新会话询问「灰盾」。
-                <div className="vb-scenario-actions">
-                  {memberShortcut('lin')}
-                  <button type="button" className="vb-chip-btn" disabled={disabled}
-                    onClick={() => runAction(() => onRunScenario(SLANG_QUESTION, { newSession: true }))}>
-                    询问灰盾
-                  </button>
-                </div>
-              </li>
-              <li>
-                在同一会话说明「灰盾 = 裂变防刷灰名单」，记录第 1 条反馈。
-                <div className="vb-scenario-actions">
-                  <button type="button" className="vb-chip-btn" disabled={disabled}
-                    onClick={() => runAction(() => onRunScenario(SLANG_CLARIFICATION))}>
-                    补充说明
-                  </button>
-                </div>
-              </li>
-              <li>
-                切换陈禾，依次点击「询问灰盾」和「补充说明」，凑齐 2 人反馈。
-                <div className="vb-scenario-actions">{memberShortcut('chen')}</div>
-              </li>
-              <li>
-                切回维护者林澈，打开「进化与缺口」运行规则整理。
-                <div className="vb-scenario-actions">
-                  {memberShortcut('lin')}
-                  <button type="button" className="vb-chip-btn" onClick={() => runAction(onTriggerSleep)}>打开进化与缺口</button>
-                </div>
-              </li>
-            </ol>
-          </details>
-        </section>
-      </div>
-    </>
+  return step === 3 ? (
+    <ol className="vb-scenario-steps">
+      <li>
+        用周宁身份在新会话询问极光电商发货时效。
+        <div className="vb-scenario-actions">
+          {memberShortcut('zhou')}
+          <button type="button" className="vb-chip-btn" disabled={disabled}
+            onClick={() => onRunScenario(CONFLICT_SCENARIO, { newSession: true })}>
+            询问发货时效
+          </button>
+        </div>
+      </li>
+      <li>在回答下方点击「提交冲突裁决」，选择倾向并提交。</li>
+      <li>
+        切换维护者林澈，在「待审 PR」选择口径并校验合并。
+        <div className="vb-scenario-actions">
+          {memberShortcut('lin')}
+          <button type="button" className="vb-chip-btn" onClick={onOpenReview}>打开待审 PR</button>
+        </div>
+      </li>
+      <li>
+        切回周宁，在原会话点击「重新提问验证」。
+        <div className="vb-scenario-actions">{memberShortcut('zhou')}</div>
+      </li>
+    </ol>
+  ) : (
+    <ol className="vb-scenario-steps">
+      <li>
+        用林澈身份在新会话询问「灰盾」。
+        <div className="vb-scenario-actions">
+          {memberShortcut('lin')}
+          <button type="button" className="vb-chip-btn" disabled={disabled}
+            onClick={() => onRunScenario(SLANG_QUESTION, { newSession: true })}>
+            询问灰盾
+          </button>
+        </div>
+      </li>
+      <li>
+        在同一会话说明「灰盾 = 裂变防刷灰名单」，记录第 1 条反馈。
+        <div className="vb-scenario-actions">
+          <button type="button" className="vb-chip-btn" disabled={disabled}
+            onClick={() => onRunScenario(SLANG_CLARIFICATION)}>
+            补充说明
+          </button>
+        </div>
+      </li>
+      <li>
+        切换陈禾，依次点击「询问灰盾」和「补充说明」，凑齐 2 人反馈。
+        <div className="vb-scenario-actions">{memberShortcut('chen')}</div>
+      </li>
+      <li>
+        切回维护者林澈，打开「进化与缺口」运行规则整理。
+        <div className="vb-scenario-actions">
+          {memberShortcut('lin')}
+          <button type="button" className="vb-chip-btn" onClick={onTriggerSleep}>打开进化与缺口</button>
+        </div>
+      </li>
+    </ol>
   );
 }
 
@@ -163,6 +132,10 @@ function TurnPrompt({ question, project, role, asOf }) {
 
 export default function ExecutionFeed({
   workspace,
+  isSample,
+  tourStep,
+  onTourStep,
+  onGovernance,
   sessionId,
   onCreateSession,
   onSessionTurnRecorded,
@@ -188,6 +161,7 @@ export default function ExecutionFeed({
   onTriggerSleep,
   onInspectSignalTarget,
   externalPromptRequest,
+  onQueuePrompt,
   onConsumeExternalPrompt,
 }) {
   const [turnsBySession, setTurnsBySession] = useState({});
@@ -219,7 +193,6 @@ export default function ExecutionFeed({
 
   const turns = turnsBySession[sessionId] ?? [];
   const readOnly = Boolean(readOnlyBySession[sessionId]);
-  const isSample = workspace.template !== 'blank' && workspace.projects.includes('星火增长');
   const canCurate = workspace.member.permission !== 'member';
   const repoDocs = useMemo(() => {
     if (!repoTree) return new Map();
@@ -387,9 +360,14 @@ export default function ExecutionFeed({
     workspace.member.role,
   ]);
 
-  // Re-ask a resolved gap from the ledger in the current conversation.
+  const touring = isSample && tourStep !== null;
   useEffect(() => {
-    if (!externalPromptRequest) return;
+    if (touring) onGovernance(TOUR_STEPS[tourStep].governance);
+  }, [onGovernance, tourStep, touring]);
+
+  // Submit queued questions with the active member's session and API client.
+  useEffect(() => {
+    if (!externalPromptRequest || (externalPromptRequest.memberId && externalPromptRequest.memberId !== workspace.member.id)) return;
     onConsumeExternalPrompt?.();
     executeQuestion({
       question: externalPromptRequest.question,
@@ -397,7 +375,7 @@ export default function ExecutionFeed({
       overrideAsOf: externalPromptRequest.asOf,
       forceNewSession: Boolean(externalPromptRequest.newSession),
     });
-  }, [externalPromptRequest, onConsumeExternalPrompt, executeQuestion]);
+  }, [externalPromptRequest, onConsumeExternalPrompt, executeQuestion, workspace.member.id]);
 
   async function handleAddCase(turnId) {
     await api('/cases', { method: 'POST', body: { turnId } });
@@ -454,7 +432,11 @@ export default function ExecutionFeed({
     }
   }
 
-  function runScenario(scenario, { newSession = false } = {}) {
+  function runScenario(scenario, { newSession = false, memberId } = {}) {
+    if (memberId && memberId !== workspace.member.id) {
+      onQueuePrompt({ question: scenario.question, project: scenario.project, asOf: SCENARIO_DATE, newSession, memberId });
+      return;
+    }
     executeQuestion({
       question: scenario.question,
       overrideProject: scenario.project,
@@ -462,6 +444,12 @@ export default function ExecutionFeed({
       forceNewSession: newSession,
     });
   }
+
+  const exampleAction = (
+    <button type="button" className="vb-chip-btn" disabled={isBlockingStream || switchingMember}
+      onClick={() => runScenario(VERIFICATION_SCENARIOS[0])}>问这个示例</button>
+  );
+  const canSwitchToZhou = workspace.members.some(({ id, simulated }) => id === 'zhou' && (simulated || id === workspace.member.id));
 
   return (
     <>
@@ -474,7 +462,12 @@ export default function ExecutionFeed({
 
           {showColdStart ? (
             <section className="vb-coldstart">
-              <h1>知序 · 团队知识台</h1>
+              <div className="vb-coldstart-heading">
+                <h1>知序 · 团队知识台</h1>
+                {isSample ? <button type="button" className="vb-chip-btn vb-tour-entry" onClick={() => onTourStep(0)}>
+                  <Sparkles size={14} aria-hidden="true" /> 亮点导览
+                </button> : null}
+              </div>
               <p>基于当前生效知识库作答，每条结论都能一键定位原文。</p>
             </section>
           ) : null}
@@ -637,13 +630,39 @@ export default function ExecutionFeed({
       </div>
       {showColdStart && isSample ? (
         <div className="vb-scenario-chips" role="group" aria-label="验真场景">
-          {VERIFICATION_SCENARIOS.map((scenario) => (
+          {VERIFICATION_SCENARIOS.map((scenario, index) => (
             <button key={scenario.title} type="button" className="vb-chip-btn" title={scenario.question}
+              data-tour={index === 0 ? 'scenario-long' : undefined}
               disabled={isBlockingStream} onClick={() => runScenario(scenario)}>
               {scenario.title}
             </button>
           ))}
         </div>
+      ) : null}
+      {touring ? (
+        <Tour step={tourStep} onStep={onTourStep} missingAction={
+          tourStep === 1 ? exampleAction :
+          tourStep === 3 ? <button type="button" className="vb-chip-btn" onClick={onOpenReview}>打开待审 PR</button> :
+          tourStep === 4 ? <button type="button" className="vb-chip-btn" onClick={() => onGovernance('versions')}>查看变更记录</button> : null
+        }>
+          {tourStep === 0 ? exampleAction : null}
+          {tourStep === 2 ? (
+            <button type="button" className="vb-chip-btn" disabled={!canSwitchToZhou || switchingMember || isBlockingStream}
+              onClick={async () => {
+                if (workspace.member.id === 'zhou' || await onSelectMember('zhou')) {
+                  runScenario(VERIFICATION_SCENARIOS[2], { memberId: 'zhou' });
+                }
+              }}>换成周宁问财务底价</button>
+          ) : null}
+          {tourStep >= 3 ? (
+            <ScenarioFlow step={tourStep} workspace={workspace} disabled={isBlockingStream || switchingMember}
+              onSelectMember={onSelectMember} onRunScenario={runScenario}
+              onOpenReview={onOpenReview} onTriggerSleep={() => {
+                onTriggerSleep();
+                onTourStep(null);
+              }} />
+          ) : null}
+        </Tour>
       ) : null}
     </>
   );
