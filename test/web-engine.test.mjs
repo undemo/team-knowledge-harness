@@ -222,15 +222,21 @@ test('checks newly published documents in scope and turns grounded misses into v
   const store = workspace(t);
   const scope = { project, role: 'team' };
   const body = '仓库盘点表单编号为 A23。\n文末：保留原件。';
+  const otherBody = '北岸交接表单编号为 B42。';
   seed(store, { id: 'warehouse', body, valid_from: future });
-  seed(store, { id: 'other', project: otherProject, body: '对照项目的规则。' });
+  seed(store, { id: 'other', project: otherProject, body: otherBody });
   seed(store, { id: 'draft', status: 'draft', body: '尚未发布的规则。' });
   const published = store.commit('Publish the warehouse and control documents');
+  const stateFile = path.join(store.root, 'logs/sleep-state.json');
+  fs.writeFileSync(stateFile, JSON.stringify({ processed_signal_ids: [], self_test_head: published }));
   const events = [];
   const generated = [];
   const complete = async (system, prompt) => {
     if (system.includes('retrieval self-test')) {
       generated.push(prompt);
+      if (prompt === otherBody) return completion({ questions: [
+        { style: 'colloquial', question: '北岸交接用哪张表？', evidence: '表单编号为 B42' },
+      ] });
       return completion({ questions: [
         { style: 'colloquial', question: '仓库盘点表单用哪张？', evidence: '表单编号为 A23' },
         { style: 'omitted_premise', question: '要留什么？', evidence: '文末：\n保留原件' },
@@ -252,10 +258,18 @@ test('checks newly published documents in scope and turns grounded misses into v
   const rows = fs.readFileSync(path.join(store.root, 'logs/self-tests.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
   assert.deepEqual(rows.map((row) => [row.doc_id, row.cited]), [['warehouse', true], ['warehouse', false]]);
   assert.deepEqual(loadTraces(store.root), []);
-  assert.equal(loadSleepState(store.root).self_test_head, published);
+  assert.deepEqual(loadSleepState(store.root).self_test_heads, { [`${project}::team`]: published });
   const second = await runEvolution(store, options);
   assert.equal(second.stage2.selfTest.calls, 0);
   assert.deepEqual(generated, [body]);
+  const otherHead = store.head();
+  const other = await runEvolution(store, { ...options, scope: { ...scope, project: otherProject } });
+  assert.deepEqual(generated, [body, otherBody]);
+  assert.deepEqual(other.stage2.added.map(({ project, must_cite }) => [project, must_cite]), [[otherProject, ['other']]]);
+  assert.deepEqual(loadSleepState(store.root).self_test_heads, {
+    [`${project}::team`]: otherHead,
+    [`${otherProject}::team`]: otherHead,
+  });
 });
 
 test('filters disallowed cases, IDs and diff context in shared verifier history', (t) => {

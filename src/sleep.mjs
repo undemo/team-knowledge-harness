@@ -981,7 +981,9 @@ export async function runSleepCycle(store, {
   // Stage 2: Verifier Co-Evolution
   const verifierBase = store.head();
   const selfTestHead = store.revParse(base);
-  const docs = docsForSelfTest(store, { head: selfTestHead, since: sleepState.self_test_head, scope });
+  const selfTestHeads = sleepState.self_test_heads ??= {};
+  const selfTestBucket = scope ? bucketOf(scope) : '*';
+  const docs = docsForSelfTest(store, { head: selfTestHead, since: selfTestHeads[selfTestBucket], scope });
   const selfTest = await selfTestDocs(store, { docs, asOf, complete, runId: id });
   const extraCases = selfTest.results.filter((row) => !row.cited)
     .map(({ project, role, as_of, question, evidence, doc_id }) => ({
@@ -998,8 +1000,8 @@ export async function runSleepCycle(store, {
   }
   const stage2 = { added, commit: verifierCommit, selfTest };
   await onEvent({ stage: 'verifier', result: stage2, baseSha: verifierBase });
-  if (sleepState.self_test_head !== selfTestHead) {
-    sleepState.self_test_head = selfTestHead;
+  if (selfTestHeads[selfTestBucket] !== selfTestHead) {
+    selfTestHeads[selfTestBucket] = selfTestHead;
     saveSleepState(store.root, sleepState, processed);
   }
 
