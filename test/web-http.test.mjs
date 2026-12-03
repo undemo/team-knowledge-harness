@@ -6,6 +6,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createWebServer } from '../web/server.mjs';
+import { openWorkspace } from '../src/store.mjs';
 
 async function server(t, complete) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'evo-web-http-'));
@@ -172,4 +173,38 @@ test('a retry after an interrupted turn reuses the recorded engine answer', asyn
   assert.equal((await call('/turns', { body })).id, first.id);
   assert.equal(calls, firstCalls);
   assert.equal((await call('/sessions/' + session.id + '/turns')).turns.length, 1);
+});
+
+test('nightly divergence creates one scoped pending conflict draft', async (t) => {
+  const app = await server(t, async (system) => {
+    assert.match(system, /Generate exactly three retrieval self-test questions/);
+    return { text: '{"questions":[]}', tokens: 0 };
+  });
+  const visitor = app.visitor();
+  const { workspace } = await visitor('/api/workspaces', { body: { template: 'blank' } });
+  const call = (route, options) => visitor(`/api/workspaces/${workspace.id}${route}`, options);
+  const project = '我的项目';
+  const asOf = '2026-12-02';
+  const fixtures = [['refund-atlas', 'team', 3], ['refund-harbor', 'team', 5], ['refund-finance', 'finance', 9]];
+  await app.restart((dir) => {
+    const store = openWorkspace(path.join(dir, workspace.id));
+    for (const [id, role, days] of fixtures) {
+      store.writeDoc({ id, project, role, rule_key: id, valid_from: '2026-11-01', status: 'approved', owner: '售后组',
+        body: `# ${id}\n\n退款审批通过后 ${days} 天内到账。` });
+    }
+    const revision = store.commit('Seed refund policy fixtures');
+    const traces = fixtures.map(([id, role, days], index) => ({ trace_id: `tr-sim-${index}`, user_id: `sim-${index}`,
+      session_id: `sim-${index}`, project, role, as_of: asOf, revision, question: '退款审批通过后多久到账？',
+      state: 'RESOLVED', answer: `退款审批通过后 ${days} 天内到账 [${id}]。`, citations: [id] }));
+    fs.writeFileSync(path.join(store.root, 'logs/traces.jsonl'), traces.map((trace) => JSON.stringify(trace)).join('\n') + '\n');
+  });
+  const run = () => call('/runs', { body: { kind: 'sleep', project, asOf } });
+  assert.equal((await waitForJob(call, (await run()).runId)).status, 'done');
+  const pending = (await call(`/documents?asOf=${asOf}`)).drafts;
+  assert.equal(pending.length, 1);
+  assert.equal(pending[0].kind, 'conflict');
+  assert.equal(pending[0].source, 'divergence');
+  assert.deepEqual(pending[0].conflictDocIds, ['refund-atlas', 'refund-harbor']);
+  assert.equal((await waitForJob(call, (await run()).runId)).status, 'done');
+  assert.deepEqual((await call(`/documents?asOf=${asOf}`)).drafts.map(({ id }) => id), [pending[0].id]);
 });

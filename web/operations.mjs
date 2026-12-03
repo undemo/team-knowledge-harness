@@ -1,4 +1,6 @@
 import { HARNESS_FILES } from '../src/store.mjs';
+import { detectDivergences } from '../src/divergence.mjs';
+import { bucketOf, loadTraces } from '../src/signals.mjs';
 import { displayMember, permits, requireMaintainer, requireScope } from './access.mjs';
 import {
   createKnowledgeChange, listDocuments, markSignalsProcessed, publishKnowledgeChange, readChange,
@@ -134,6 +136,7 @@ export function documents(ws, actor, project, asOf) {
         id, title, document: { ...document, supersedes }, status, signalIds, created_at, canPublish: actor.includeTeam,
         baseSha, proposalSha, branch, scope, diffStats: draftDiffStats(ws, actor, draft),
         createdBy: draft.createdBy ?? draftAuthor(draft),
+        ...(draft.source && { source: draft.source }),
         kind: draft.kind === 'draft' ? (signalIds?.length ? 'pushback' : 'revision') : draft.kind,
         note: draft.note ?? '', conflictDocIds: (draft.conflictDocIds ?? []).filter((id) => supersedes.includes(id)), supersedesDocs,
       };
@@ -299,6 +302,40 @@ function prepareKnowledge(ws, actor, body) {
   return { pr, draft, metadata };
 }
 
+function saveDraft(ws, actor, pr, metadata) {
+  return ws.log.put('draft', { ...pr, ...metadata, title: pr.document.title, created_at: now(), userId: actor.userId });
+}
+
+export function draftDivergences(ws, { scope = null, asOf, userId }) {
+  const traces = loadTraces(ws.store.root).filter((trace) => !scope || bucketOf(trace) === bucketOf(scope));
+  const seen = new Set(ws.log.all('draft').filter((draft) => draft.source === 'divergence')
+    .map((draft) => JSON.stringify([bucketOf(draft.scope), draft.conflictDocIds])));
+  const mountedByBucket = new Map();
+  const created = [];
+  for (const { bucket, project, role, conflictDocIds, differences } of detectDivergences(traces)) {
+    const key = JSON.stringify([bucket, conflictDocIds]);
+    if (seen.has(key)) continue;
+    if (!mountedByBucket.has(bucket)) {
+      const scopedDocs = ws.store.mountKnowledge({ project, role, asOf }).docs
+        .filter((doc) => doc.project === project && doc.role === role);
+      mountedByBucket.set(bucket, new Map(scopedDocs.map((doc) => [doc.id, doc])));
+    }
+    const mounted = mountedByBucket.get(bucket);
+    if (!conflictDocIds.every((id) => mounted.has(id))) continue;
+    const actor = { userId, member: { name: '睡眠进化' }, role, allowedRoles: [role], allowedProjects: project ? [project] : [] };
+    const measurements = differences.map(({ unit, left, right }) => `- ${left.join('、')} ${unit} 与 ${right.join('、')} ${unit}`).join('\n');
+    const { pr, metadata } = prepareKnowledge(ws, actor, {
+      project, role, asDraft: true, kind: 'conflict', title: '待核实的知识冲突',
+      body: `相近问题的回答引用了不同资料，且报告了不同数值。请核对各项数值的定义、适用范围和生效时间。\n\n${measurements}`,
+      owner: mounted.get(conflictDocIds[0]).owner ?? actor.member.name,
+      supersedes: conflictDocIds, conflictDocIds, source: 'divergence', valid_from: asOf,
+    });
+    created.push(saveDraft(ws, actor, pr, { ...metadata, source: 'divergence' }));
+    seen.add(key);
+  }
+  return created;
+}
+
 // Every Git checkout and model call for a workspace shares one queue. Jobs publish
 // each completed stage to SQLite so polling does not need to wait for that queue.
 export function jobRunner(catalog, complete) {
@@ -362,6 +399,10 @@ export function jobRunner(catalog, complete) {
           },
           onEvent: save,
         });
+        if (draftDivergences(ws, { scope: job.scope, asOf: job.asOf, userId: job.userId }).length) {
+          const head = ws.store.head();
+          bus.emit('repo.mutated', buildRepoMutationPayload(ws, { beforeSha: head, afterSha: head, reason: 'draft_created' }));
+        }
         const feedback = readEvolution(ws.store, { ...job.scope, includeTeam: true, allowedRoles: null });
         job.remainingCount = feedback.groups.filter((group) => group.status === 'accumulating').length;
       }
@@ -396,7 +437,7 @@ export function jobRunner(catalog, complete) {
       const { pr, draft, metadata } = prepareKnowledge(ws, actor, body);
       if (metadata) {
         const result = ws.log.transaction(() => {
-          ws.log.put('draft', { ...pr, ...metadata, title: pr.document.title, created_at: now(), userId: actor.userId });
+          saveDraft(ws, actor, pr, metadata);
           return ws.log.remember(actor.userId, kind, key, { draftId: pr.id, status: 'draft' });
         });
         workspaceBus(ws).emit('repo.mutated', buildRepoMutationPayload(ws, {
