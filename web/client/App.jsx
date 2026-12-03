@@ -603,6 +603,7 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
             onSelectMember={selectMember}
             switchingMember={switchingMember}
             onSelectDoc={handleSelectDocFromStream}
+            activeCite={inspectorOpen && inspectorTab === 'repo' ? selectedFile?.cite : undefined}
             onOpenEditor={handleOpenEditor}
             onCompareGeneric={handleOpenCompare}
             onTriggerSleep={handleTriggerSleepView}

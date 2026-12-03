@@ -190,6 +190,7 @@ export default function ExecutionFeed({
   onSelectMember,
   switchingMember,
   onSelectDoc,
+  activeCite,
   onOpenEditor,
   onCompareGeneric,
   onTriggerSleep,
@@ -568,6 +569,7 @@ export default function ExecutionFeed({
 
               <AnswerBlock
                 turn={turn}
+                activeCite={activeCite}
                 canCurate={canCurate}
                 readOnly={readOnly}
                 restrictedOverlays={repoTree && turn.member.id === workspace.member.id && turn.trace.revision === repoTree.headSha

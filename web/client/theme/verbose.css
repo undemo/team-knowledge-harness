@@ -1290,26 +1290,32 @@ pre,
   }
 }
 
-.vb-cite-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  margin: 0 2px;
-  padding: 0 5px;
-  height: 18px;
-  border-radius: 3px;
-  border: 1px solid var(--sig-fact-border);
-  background: var(--sig-fact-bg);
-  color: var(--sig-fact);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 600;
-  cursor: pointer;
-  vertical-align: baseline;
+.vb-cite-keep {
+  white-space: nowrap;
 }
 
+.vb-cite-chip {
+  margin: 0 1px;
+  padding: 0 3px;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--ink-faint);
+  font: 600 10px/1.4 var(--font-mono);
+  vertical-align: super;
+  cursor: pointer;
+  transition: color .15s, background-color .15s;
+}
+
+.vb-answer-prose :where(p, li, tr):where(:hover) .vb-cite-chip,
 .vb-cite-chip:hover {
-  filter: brightness(1.12);
+  color: var(--sig-fact);
+  background: var(--sig-fact-bg);
+}
+
+.vb-cite-chip[aria-pressed='true'] {
+  color: var(--bg-surface);
+  background: var(--sig-fact);
 }
 
 ::highlight(zx-cite) { background-color: var(--sig-fact-border); }

@@ -24,7 +24,29 @@ function matchingRestrictedRoles(trace, overlays) {
     (roleIds.has(role.toLowerCase()) || (role === 'finance' && text.includes('财务'))));
 }
 
-function renderWithCitations(answerText, citations, citationTitles, onSelectCitation) {
+function keepCitationsOnLine({ children }, passages) {
+  children?.forEach((node, index) => {
+    keepCitationsOnLine(node, passages);
+    if (!passages.has(node.properties?.href)) return;
+
+    const before = children[index - 1];
+    const after = children[index + 1];
+    const prefix = before?.type === 'text' ? before.value.match(/(?:[^\s\u2060]\p{M}*)?[ \t]*\u2060$/u)?.[0] : '';
+    const suffix = after?.type === 'text' ? after.value.match(/^\u2060\p{P}*/u)?.[0] : '';
+    const inline = [node];
+    if (prefix) {
+      before.value = before.value.slice(0, -prefix.length);
+      inline.unshift({ type: 'text', value: prefix });
+    }
+    if (suffix) {
+      after.value = after.value.slice(suffix.length);
+      inline.push({ type: 'text', value: suffix });
+    }
+    children[index] = { type: 'element', tagName: 'span', properties: { className: ['vb-cite-keep'] }, children: inline };
+  });
+}
+
+function renderWithCitations(answerText, citations, citationTitles, onSelectCitation, { turnId, activeCite }) {
   if (!answerText) return null;
   if (!citations?.length) {
     return (
@@ -36,7 +58,12 @@ function renderWithCitations(answerText, citations, citationTitles, onSelectCita
 
   const citationPattern = /\[([A-Za-z0-9_-]{3,80})\]/g;
   const indexById = new Map(citations.map((id, idx) => [id, idx + 1]));
-  const quotes = [];
+  const counts = new Map();
+  for (const [, id] of answerText.matchAll(citationPattern)) {
+    counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
+  const occurrences = new Map();
+  const passages = new Map();
   const transformed = answerText.replace(citationPattern, (full, id, offset) => {
     const num = indexById.get(id);
     if (!num) return full;
@@ -48,28 +75,34 @@ function renderWithCitations(answerText, citations, citationTitles, onSelectCita
       .at(-1)
       .trim()
       .replace(/^(?:[-*+]|\d+\.)\s+/, '');
-    const quoteIndex = quotes.length;
-    quotes.push(quote);
-    return `[${num}](#cite:${encodeURIComponent(id)}:${quoteIndex})`;
+    const quoteIndex = passages.size;
+    const occurrence = (occurrences.get(id) ?? 0) + 1;
+    occurrences.set(id, occurrence);
+    const label = counts.get(id) > 1 ? `${num}·${occurrence}` : num;
+    const href = `#cite:${encodeURIComponent(id)}:${quoteIndex}`;
+    passages.set(href, { docId: id, quote, quoteIndex, occurrence });
+    return `\u2060[${label}](${href})\u2060`;
   });
 
   return (
     <ReactMarkdown
       remarkPlugins={[remarkGfm]}
+      rehypePlugins={[() => (tree) => keepCitationsOnLine(tree, passages)]}
       components={{
         a({ href, children }) {
-          if (href?.startsWith('#cite:')) {
-            const [, encodedId, index] = href.split(':');
-            const docId = decodeURIComponent(encodedId);
+          const passage = passages.get(href);
+          if (passage) {
+            const { docId, quote, quoteIndex, occurrence } = passage;
             const title = citationTitles?.[docId] ?? docId;
             return (
               <button
                 type="button"
                 className="vb-cite-chip"
-                title={`点击在右栏定位原文：${title} (${docId})`}
-                onClick={() => onSelectCitation?.(docId, quotes[index])}
+                title={`${title} · 第 ${occurrence} 处`}
+                aria-pressed={activeCite === `${turnId}:${quoteIndex}`}
+                onClick={() => onSelectCitation?.(docId, quote, quoteIndex)}
               >
-                [{children}]
+                {children}
               </button>
             );
           }
@@ -196,6 +229,7 @@ function ConflictReview({ turn, api, repoDocs, asOf, queue, readOnly, onSelectDo
 
 export default function AnswerBlock({
   turn,
+  activeCite,
   streamingText = '',
   isStreaming = false,
   canCurate = false,
@@ -228,7 +262,7 @@ export default function AnswerBlock({
 
   if (!text && !isStreaming) return null;
 
-  function selectCitation(docId, quote) {
+  function selectCitation(docId, quote, quoteIndex) {
     onSelectDoc?.({
       docId,
       ref: trace.revision,
@@ -236,6 +270,7 @@ export default function AnswerBlock({
       tail: trace.page_in_doc_ids?.includes(docId),
       title: citationTitles[docId] ?? docId,
       quote,
+      cite: quoteIndex === undefined ? undefined : `${turn.id}:${quoteIndex}`,
     });
   }
 
@@ -271,7 +306,7 @@ export default function AnswerBlock({
       ) : null}
 
       <div className="vb-answer-prose">
-        {renderWithCitations(text, citations, citationTitles, selectCitation)}
+        {renderWithCitations(text, citations, citationTitles, selectCitation, { turnId: turn?.id, activeCite })}
         {isStreaming ? <span className="vb-stream-cursor" aria-hidden="true" /> : null}
       </div>
 
