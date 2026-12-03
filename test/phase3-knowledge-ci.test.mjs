@@ -7,6 +7,7 @@ import path from 'node:path';
 import { initWorkspace } from '../src/store.mjs';
 import { ask } from '../src/awake.mjs';
 import { lintKnowledgePR, loadHistory, reviewKnowledgePR } from '../src/ci.mjs';
+import { captureSignal } from '../src/signals.mjs';
 import { createKnowledgePR, digestKnowledgePR, revertCommitWithLedger } from '../src/sleep.mjs';
 
 const doc = (overrides) => ({
@@ -51,6 +52,43 @@ describe('Phase 3 — Semantic CI & Stage 1 Knowledge Digestion', () => {
 
   afterEach(() => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it('suspends rules and aliases learned from a deleted citation until knowledge is reverted', async () => {
+    const scope = { project: 'Alder', role: 'team' };
+    const bucket = 'Alder::team';
+    const file = store.writeDoc(doc({ ...scope, id: 'old-limit' }));
+    store.commit('Seed old limit');
+    const { complete } = mockRouter([
+      [(prompt) => prompt.includes('implicit feedback classifier'), { type: 'ADVANCE' }],
+      [(prompt) => prompt.includes('rank'), { ranked: [] }],
+    ]);
+    const trace = { ...scope, trace_id: 'prior', user_id: 'alice', question: 'What is the limit?', state: 'RESOLVED', citations: ['old-limit'] };
+    fs.mkdirSync(path.join(tmpDir, 'logs'), { recursive: true });
+    fs.writeFileSync(path.join(tmpDir, 'logs/traces.jsonl'), JSON.stringify(trace) + '\n');
+    const signal = await captureSignal(store, { prevTrace: trace, nextInput: 'What comes next?', complete });
+    const evidence_signal_ids = [signal.signal_id];
+    store.writeHarness('aliases', { buckets: { [bucket]: [{ alias: 'old', canonical: 'old limit', evidence_signal_ids }] } });
+    store.writeHarness('playbook', { rules: [
+      { id: 'pb_001', bucket, trigger: 'limit', kind: 'next_hop_prefetch', evidence_signal_ids },
+      { id: 'pb_002', bucket, trigger: 'travel', kind: 'answer_policy' },
+    ] });
+    store.commit('Seed learned harness');
+    const branch = store.createBranch('pr/kb-delete');
+    fs.unlinkSync(path.join(tmpDir, file));
+    store.commit('Delete old limit');
+    store.checkout('main');
+
+    const release = await digestKnowledgePR(store, { branch, asOf: '2026-11-05', complete });
+    assert.deepEqual(release.probationRules.map((rule) => rule.id ?? rule.alias), ['pb_001', 'old']);
+    assert.equal(store.readHarness('playbook').rules[0].probation, release.mergeCommit);
+    assert.deepEqual(store.readScopedHarness(scope).playbook.map((rule) => rule.id), ['pb_002']);
+    assert.deepEqual(store.readScopedHarness(scope).aliases, []);
+
+    const reverted = revertCommitWithLedger(store, release.mergeCommit);
+    assert.deepEqual(reverted.restoredProbationIds, ['pb_001', 'old']);
+    assert.equal(store.readScopedHarness(scope).playbook.length, 2);
+    assert.equal(store.readScopedHarness(scope).aliases.length, 1);
   });
 
   it('blocks structural rule_key conflicts with 0 LLM tokens and generates @Owner confirmation', async () => {

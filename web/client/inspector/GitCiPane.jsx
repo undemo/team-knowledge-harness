@@ -610,8 +610,11 @@ function DrawerMetrics({ entries }) {
   );
 }
 
+const PROBATION_TYPES = { alias: '别名', next_hop_prefetch: '后续流程', retrieval_hint: '检索提示', answer_policy: '应答规则' };
+
 function ChangeAudit({ change }) {
   const { summary, impact, conflicts } = change.report ?? {};
+  const probationRules = change.probationRules ?? [];
   const regressions = summary?.regression_ids?.length ?? 0;
   const leaks = summary?.leak_ids?.length ?? 0;
   const conflictCount = conflicts?.length ?? 0;
@@ -627,6 +630,7 @@ function ChangeAudit({ change }) {
       ['结论更新', `${impact.updated?.length ?? 0} 题`, 'head'],
       ['唤醒历史缺口', `${impact.awakened?.length ?? 0} 题`, 'good'],
       ['冲突阻断', conflictCount, conflictCount ? 'blocked' : 'good'],
+      ['策略规则停用', `${probationRules.length} 条`],
     ]} /> : null}
     {impact?.updated?.length > 0 ? (
       <div className="vb-change-cases">
@@ -635,6 +639,21 @@ function ChangeAudit({ change }) {
           <tbody>
             {impact.updated.map((row) => (
               <tr key={row.id}><td>{row.question}</td><td>{row.summary}</td></tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    ) : null}
+    {probationRules.length > 0 ? (
+      <div className="vb-change-cases">
+        <table className="vb-ci-table">
+          <thead><tr><th>类型</th><th>触发条件</th></tr></thead>
+          <tbody>
+            {probationRules.map((rule) => (
+              <tr key={JSON.stringify([rule.bucket, rule.id, rule.alias])}>
+                <td>{PROBATION_TYPES[rule.kind] ?? rule.kind}</td>
+                <td>{rule.trigger ?? `${rule.alias} → ${rule.canonical}`}</td>
+              </tr>
             ))}
           </tbody>
         </table>

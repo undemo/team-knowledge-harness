@@ -579,7 +579,8 @@ export function readChange(store, {
     const gap = context.gaps.get(gapId);
     return gap && canRead(gap, access) && (includeTeam || gap.asked_by_users.includes(userId));
   });
-  return { ...detail, document, report, diff, cases, signals: sources.signals, reopenedGapIds, comparisonAvailable };
+  const probationRules = change.probationRules?.filter((rule) => canRead(parseBucket(rule.bucket), access));
+  return { ...detail, document, report, diff, cases, signals: sources.signals, reopenedGapIds, probationRules, comparisonAvailable };
 }
 
 function requireSha(store, sha) {

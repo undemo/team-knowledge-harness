@@ -483,8 +483,8 @@ export function openWorkspace(dir) {
     return {
       buckets,
       retrieval: readHarness('retrieval'),
-      aliases: buckets.flatMap((b) => (allAliases[b] ?? []).map((e) => ({ ...e, bucket: b }))),
-      playbook: allRules.filter((r) => rank.has(r.bucket)).sort((a, b) => rank.get(a.bucket) - rank.get(b.bucket)),
+      aliases: buckets.flatMap((b) => (allAliases[b] ?? []).filter((e) => !e.probation).map((e) => ({ ...e, bucket: b }))),
+      playbook: allRules.filter((r) => !r.probation && rank.has(r.bucket)).sort((a, b) => rank.get(a.bucket) - rank.get(b.bucket)),
     };
   };
 
