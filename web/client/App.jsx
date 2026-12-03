@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from 'react';
 import {
   Building2, Check, ChevronDown, GitBranch, Layers3, Moon,
-  PanelRightClose, PanelRightOpen, Sun, UserCog,
+  PanelLeft, PanelRightClose, PanelRightOpen, Plus, Sun, TriangleAlert, UserCog,
 } from 'lucide-react';
 import { resolveMountedDocs } from '../../src/knowledge-versions.mjs';
 import WorkspaceDialog, { Avatar, permissionLabels } from './WorkspaceDialog';
@@ -29,6 +29,7 @@ const VERSION_VIEWS = [
 ];
 
 const THEME_KEY = 'evo.verbose.theme.v1';
+const SESSION_DATE = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo' });
 
 function useTheme() {
   const [theme, setTheme] = useState(() => localStorage.getItem(THEME_KEY) || 'dark');
@@ -90,6 +91,16 @@ function shiftDate(date, days) {
   return utc.toISOString().split('T')[0];
 }
 
+function groupSessions(sessions, today) {
+  const yesterday = shiftDate(today, -1);
+  const groups = { 今天: [], 昨天: [], 更早: [] };
+  for (const session of sessions) {
+    const date = session.updated_at && SESSION_DATE.format(new Date(session.updated_at));
+    groups[date === today ? '今天' : date === yesterday ? '昨天' : '更早'].push(session);
+  }
+  return Object.entries(groups);
+}
+
 function getDateAnchors(repoTree, project, today) {
   if (repoTree?.activeScope.project !== project) return [];
   const { base, projects } = repoTree.kb;
@@ -134,6 +145,7 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
   const { api } = actions;
   const [dialogPanel, setDialogPanel] = useState(null);
   const [dialogTrigger, setDialogTrigger] = useState(null);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
 
   const [{ project: selectedProject, asOf, contextVersion }, setScope] = useState({
     project: workspace.projects[0] ?? null,
@@ -145,7 +157,7 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
   const [previousMemberId, setPreviousMemberId] = useState(memberId);
   const [showMemberNotice, setShowMemberNotice] = useState(false);
   const [switchingMember, setSwitchingMember] = useState(false);
-  const [memberSwitchError, setMemberSwitchError] = useState(null);
+  const [actionError, setActionError] = useState(null);
   const [newSessions, setNewSessions] = useState([]);
   const [activeSessionId, setActiveSessionId] = useState(workspace.sessions[0]?.id ?? null);
   const sessionCreationRef = useRef(null);
@@ -302,6 +314,19 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
     return pending;
   }, [api]);
 
+  function closeSidebarOnMobile() {
+    if (window.matchMedia('(max-width: 600px)').matches) setSidebarOpen(false);
+  }
+
+  async function startConversation() {
+    setActionError(null);
+    try {
+      if (await createSession()) closeSidebarOnMobile();
+    } catch (error) {
+      setActionError(`无法新建对话。${error.message}`);
+    }
+  }
+
   const handleSessionTurnRecorded = useCallback((sid, turn) => {
     setNewSessions((curr) => {
       const existing = sessions.find((s) => s.id === sid);
@@ -393,12 +418,12 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
 
   async function selectMember(nextId) {
     setSwitchingMember(true);
-    setMemberSwitchError(null);
+    setActionError(null);
     try {
       await actions.selectMember(nextId);
       return true;
     } catch (error) {
-      setMemberSwitchError(error.message);
+      setActionError(`无法切换身份。${error.message}`);
       return false;
     } finally {
       setSwitchingMember(false);
@@ -423,8 +448,70 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
 
   return (
     <div className="vb-shell">
+      {sidebarOpen ? (
+        <>
+          <button type="button" className="vb-sidebar-backdrop" aria-label="收起侧栏" onClick={() => setSidebarOpen(false)} />
+          <nav className="vb-sidebar" id="session-sidebar" aria-label="工作区与历史会话">
+            <div className="vb-sidebar-header">
+              <button type="button" className="vb-chip-btn vb-workspace-trigger" disabled={switchingMember} onClick={(event) => {
+                setDialogTrigger(event.currentTarget);
+                setDialogPanel('workspace');
+              }}>
+                <Building2 size={15} aria-hidden="true" />
+                <span>{workspace.name}</span>
+                <ChevronDown size={12} aria-hidden="true" />
+              </button>
+              <button type="button" className="vb-chip-btn vb-sidebar-icon" aria-label="收起侧栏" title="收起侧栏"
+                onClick={() => setSidebarOpen(false)}>
+                <PanelLeft size={16} aria-hidden="true" />
+              </button>
+            </div>
+            <button type="button" className="vb-chip-btn vb-sidebar-new" disabled={switchingMember} onClick={startConversation}>
+              <Plus size={15} aria-hidden="true" /> 新对话
+            </button>
+            <div className="vb-sidebar-history">
+              {groupSessions(sessions, workspace.asOf).map(([label, group]) => group.length ? (
+                <section key={label} aria-label={label}>
+                  <h2>{label}</h2>
+                  {group.map((session) => (
+                    <button type="button" className="vb-sidebar-session" key={session.id}
+                      aria-current={session.id === activeSessionId ? 'true' : undefined}
+                      title={session.title || '新会话'} disabled={switchingMember} onClick={() => {
+                        setActiveSessionId(session.id);
+                        closeSidebarOnMobile();
+                      }}>
+                      {session.title || '新会话'}
+                    </button>
+                  ))}
+                </section>
+              ) : null)}
+            </div>
+            <footer className="vb-sidebar-footer">
+              {workspace.model?.available ? (
+                <span className="vb-session-model vb-mono" title={workspace.model.label}>{workspace.model.label}</span>
+              ) : (
+                <span className="vb-badge vb-badge--guard" title="未配置 OPENROUTER_API_KEY；跨项目澄清、文档浏览与基础校验仍可使用">
+                  <TriangleAlert size={11} /> 未配置模型密钥
+                </span>
+              )}
+            </footer>
+          </nav>
+        </>
+      ) : null}
       <header className="vb-topbar">
         <div className="vb-topbar-group">
+          {!sidebarOpen ? (
+            <>
+              <button type="button" className="vb-chip-btn vb-sidebar-icon" aria-label="展开侧栏" title="展开侧栏"
+                aria-expanded={false} aria-controls="session-sidebar" onClick={() => setSidebarOpen(true)}>
+                <PanelLeft size={16} aria-hidden="true" />
+              </button>
+              <button type="button" className="vb-chip-btn vb-sidebar-icon" aria-label="新对话" title="新对话"
+                disabled={switchingMember} onClick={startConversation}>
+                <Plus size={17} aria-hidden="true" />
+              </button>
+            </>
+          ) : null}
           <span className="vb-brand">
             <span className="vb-brand-mark">
               <Layers3 size={13} strokeWidth={2} />
@@ -432,19 +519,6 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
             <span>知序</span>
           </span>
 
-          <button
-            type="button"
-            className="vb-chip-btn vb-workspace-trigger"
-            disabled={switchingMember}
-            onClick={(e) => {
-              setDialogTrigger(e.currentTarget);
-              setDialogPanel('workspace');
-            }}
-          >
-            <Building2 size={13} />
-            <span>{workspace.name}</span>
-            <ChevronDown size={12} />
-          </button>
         </div>
 
         <div className="vb-topbar-group">
@@ -476,9 +550,9 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
           </button>
         </div>
 
-        {memberSwitchError ? (
+        {actionError ? (
           <div className="vb-member-notice vb-member-notice--error" role="alert">
-            无法切换身份。{memberSwitchError}
+            {actionError}
           </div>
         ) : memberNoticeVisible ? (
           <div className="vb-member-notice" role="status">
@@ -493,9 +567,7 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
           <ExecutionFeed
             key={memberId}
             workspace={workspace}
-            sessions={sessions}
             sessionId={activeSessionId}
-            onSelectSession={setActiveSessionId}
             onCreateSession={createSession}
             onSessionTurnRecorded={handleSessionTurnRecorded}
             project={project}

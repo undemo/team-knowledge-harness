@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { ChevronDown, CornerDownLeft, Plus, Square, Terminal, TriangleAlert } from 'lucide-react';
+import { ChevronDown, CornerDownLeft, Square } from 'lucide-react';
 import { streamSse } from '../lib/sse';
 import { DateScopeControl, Loading, Notice, Select } from '../ui';
 import AnswerBlock from './AnswerBlock';
@@ -163,9 +163,7 @@ function TurnPrompt({ question, project, role, asOf }) {
 
 export default function ExecutionFeed({
   workspace,
-  sessions,
   sessionId,
-  onSelectSession,
   onCreateSession,
   onSessionTurnRecorded,
   project,
@@ -467,57 +465,10 @@ export default function ExecutionFeed({
 
   return (
     <>
-      {/* Compact Session Strip */}
-      <div className="vb-session-bar">
-        <div className="vb-session-left">
-          <Terminal size={13} style={{ color: 'var(--ink-muted)' }} />
-          <Select
-            className="vb-session-select"
-            aria-label="切换对话会话"
-            value={sessionId || ''}
-            onChange={(e) => onSelectSession(e.target.value)}
-          >
-            {!sessions.length ? <option value="">当前新会话</option> : null}
-            {sessions.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.title || '新会话'}
-              </option>
-            ))}
-          </Select>
-          <button
-            type="button"
-            className="vb-chip-btn"
-            style={{ height: '25px', padding: '0 8px' }}
-            onClick={() => runCommand('/new')}
-          >
-            <Plus size={12} /> 新会话
-          </button>
-          {isSample ? (
-            <ScenarioPopover
-              workspace={workspace}
-              disabled={isBlockingStream}
-              switchingMember={switchingMember}
-              onSelectMember={onSelectMember}
-              onRunScenario={runScenario}
-              onOpenReview={onOpenReview}
-              onTriggerSleep={onTriggerSleep}
-            />
-          ) : null}
-          {readOnly ? <span className="vb-badge vb-badge--guard">只读查看其他成员记录</span> : null}
-        </div>
-
-        {workspace.model?.available ? (
-          <span className="vb-session-model vb-mono" title={workspace.model.label}>{workspace.model.label}</span>
-        ) : (
-          <span className="vb-badge vb-badge--guard" title="未配置 OPENROUTER_API_KEY；跨项目澄清、文档浏览与基础校验仍可使用">
-            <TriangleAlert size={11} /> 未配置模型密钥
-          </span>
-        )}
-      </div>
-
       {/* Main Scrollable Verbose Stream */}
       <div className={showColdStart ? 'vb-feed-scroll vb-feed-scroll--empty' : 'vb-feed-scroll'}>
         <div className="vb-feed-inner">
+          {readOnly ? <span className="vb-badge vb-badge--guard vb-read-only">只读查看其他成员记录</span> : null}
           {sessionError ? <Notice title="无法加载会话记录">{sessionError.message}</Notice> : null}
           {showSessionLoading ? <Loading>加载会话记录…</Loading> : null}
 
@@ -637,7 +588,7 @@ export default function ExecutionFeed({
             }}
             placeholder={
               readOnly
-                ? '当前为只读模式，点左上角「+ 新会话」即可开始提问…'
+                ? '当前为只读模式，点左上角「+ 新对话」即可开始提问…'
                 : '问一个问题…'
             }
           />
