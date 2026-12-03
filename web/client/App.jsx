@@ -194,7 +194,7 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
   // Split layout & Inspector state
   const [splitRatio, setSplitRatio] = useState(57);
   const [dragging, setDragging] = useState(false);
-  const [inspectorOpen, setInspectorOpen] = useState(true);
+  const [governanceOpen, setGovernanceOpen] = useState(() => window.location.hash === '#review');
   const [inspectorTab, setInspectorTab] = useState(() => window.location.hash === '#review' ? 'review' : 'repo');
   const [searchFocusRequested, setSearchFocusRequested] = useState(false);
 
@@ -209,10 +209,11 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
   const workbenchRef = useRef(null);
   const repoPaneRef = useRef(null);
   const clearSearchFocus = useCallback(() => setSearchFocusRequested(false), []);
-  const toggleInspector = useCallback(() => {
-    setInspectorOpen((open) => !open);
+  const toggleGovernance = useCallback(() => {
+    if (governanceOpen) setSelectedFile(null);
+    setGovernanceOpen(!governanceOpen);
     clearSearchFocus();
-  }, [clearSearchFocus]);
+  }, [clearSearchFocus, governanceOpen]);
 
   if (memberId !== previousMemberId) {
     setPreviousMemberId(memberId);
@@ -235,7 +236,7 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
     if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || dialogPanel) return;
     if (event.key === 'Escape') {
       if (document.querySelector(':popover-open')) return;
-      if (inspectorOpen && inspectorTab === 'versions' && versionView === 'timeline' && selectedChangeId) {
+      if (governanceOpen && inspectorTab === 'versions' && versionView === 'timeline' && selectedChangeId) {
         setSelectedChangeId(null);
         event.preventDefault();
       } else if (repoPaneRef.current?.closeDrawer()) {
@@ -246,12 +247,12 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
     if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
     if (event.key.toLowerCase() === 'k') {
       event.preventDefault();
-      setInspectorOpen(true);
+      setGovernanceOpen(true);
       setInspectorTab('repo');
       setSearchFocusRequested(true);
     } else if (event.key === ']') {
       event.preventDefault();
-      if (!event.repeat) toggleInspector();
+      if (!event.repeat) toggleGovernance();
     }
   });
 
@@ -356,39 +357,38 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
   }, [sessions]);
 
   const handleSelectDocFromStream = useCallback((sel) => {
-    setInspectorOpen(true);
-    setInspectorTab('repo');
+    if (governanceOpen) setInspectorTab('repo');
     setSelectedFile({ ...sel, ref: sel.ref ?? 'main' });
-  }, []);
+  }, [governanceOpen]);
 
   const openReview = useCallback(() => {
-    setInspectorOpen(true);
+    setGovernanceOpen(true);
     setInspectorTab('review');
   }, []);
 
   const handleOpenEditor = useCallback((req) => {
     if (req.draft?.kind === 'conflict' && !req.decision) return openReview();
-    setInspectorOpen(true);
+    setGovernanceOpen(true);
     setInspectorTab('repo');
     setEditorRequest(req);
   }, [openReview]);
 
   const handleRunStarted = useCallback((runId) => {
-    setInspectorOpen(true);
+    setGovernanceOpen(true);
     setInspectorTab('versions');
     setVersionView('live_run');
     setActiveRunId(runId);
   }, []);
 
   const handleInspectChange = useCallback((changeId) => {
-    setInspectorOpen(true);
+    setGovernanceOpen(true);
     setInspectorTab('versions');
     setVersionView('timeline');
     setSelectedChangeId(changeId ?? null);
   }, []);
 
   const handleOpenCompare = useCallback((seed) => {
-    setInspectorOpen(true);
+    setGovernanceOpen(true);
     setInspectorTab('versions');
     setVersionView('compare');
     setCompareSeed({
@@ -402,7 +402,7 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
   }, [asOf, project]);
 
   const handleTriggerSleepView = useCallback(() => {
-    setInspectorOpen(true);
+    setGovernanceOpen(true);
     setInspectorTab('evolution');
   }, []);
 
@@ -559,11 +559,11 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
             type="button"
             className="vb-chip-btn"
             style={{ padding: '0 7px' }}
-            onClick={toggleInspector}
-            aria-label={inspectorOpen ? '收起右侧面板' : '展开右侧面板'}
-            title={inspectorOpen ? '收起右侧面板' : '展开右侧面板'}
+            onClick={toggleGovernance}
+            aria-label={governanceOpen ? '收起右侧面板' : '展开右侧面板'}
+            title={governanceOpen ? '收起右侧面板' : '展开右侧面板'}
           >
-            {inspectorOpen ? <PanelRightClose size={14} /> : <PanelRightOpen size={14} />}
+            {governanceOpen ? <PanelRightClose size={14} /> : <PanelRightOpen size={14} />}
           </button>
         </div>
 
@@ -603,7 +603,7 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
             onSelectMember={selectMember}
             switchingMember={switchingMember}
             onSelectDoc={handleSelectDocFromStream}
-            activeCite={inspectorOpen && inspectorTab === 'repo' ? selectedFile?.cite : undefined}
+            activeCite={(!governanceOpen || inspectorTab === 'repo') ? selectedFile?.cite : undefined}
             onOpenEditor={handleOpenEditor}
             onCompareGeneric={handleOpenCompare}
             onTriggerSleep={handleTriggerSleepView}
@@ -617,7 +617,7 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
           />
         </section>
 
-        {inspectorOpen ? (
+        {governanceOpen ? (
           <>
             <div
               className={`vb-resizer ${dragging ? 'vb-resizer--dragging' : ''}`}
@@ -740,6 +740,25 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
               </div>
             </aside>
           </>
+        ) : selectedFile ? (
+          <aside className="vb-right-pane vb-reader-pane" aria-label="引用原文">
+            <RepoTreePane
+              ref={repoPaneRef}
+              reader
+              workspace={workspace}
+              api={api}
+              project={project}
+              asOf={asOf}
+              repoTree={live.repoTree}
+              pulses={live.pulses}
+              selectedFile={selectedFile}
+              onSelectFile={setSelectedFile}
+              onOpenGovernance={() => {
+                setGovernanceOpen(true);
+                setInspectorTab('repo');
+              }}
+            />
+          </aside>
         ) : null}
       </div>
 

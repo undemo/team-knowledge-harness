@@ -552,6 +552,17 @@ pre,
   overflow: hidden;
 }
 
+.vb-reader-pane {
+  flex: 0 0 min(44%, 560px);
+  min-width: 0;
+  border-left: 1px solid var(--border-hairline);
+}
+
+.vb-reader-pane .vb-file-drawer {
+  border-top: 0;
+  background: var(--bg-surface);
+}
+
 /* Session Strip inside Left Pane */
 .vb-session-bar {
   height: 36px;
@@ -3095,6 +3106,11 @@ button.vb-diff-head[aria-expanded='false'] { border-bottom: 0; }
   .vb-compare-split {
     grid-template-columns: 1fr;
   }
+  .vb-reader-pane {
+    flex-basis: 60vh;
+    border-left: 0;
+    border-top: 1px solid var(--border-hairline);
+  }
 }
 
 @media (max-width: 600px) {
@@ -3104,5 +3120,12 @@ button.vb-diff-head[aria-expanded='false'] { border-bottom: 0; }
   }
   .vb-topbar-group {
     display: contents;
+  }
+  .vb-reader-pane .vb-file-drawer-head {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .vb-reader-pane .vb-file-drawer-title {
+    max-width: 100%;
   }
 }

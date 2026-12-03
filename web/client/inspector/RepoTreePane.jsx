@@ -52,6 +52,8 @@ function PulseBadge({ pulse }) {
 
 export default function RepoTreePane({
   ref,
+  reader,
+  onOpenGovernance,
   workspace,
   api,
   project,
@@ -104,6 +106,7 @@ export default function RepoTreePane({
   const editing = editor !== null;
   const treeReady = Boolean(repoTree);
   const drawerOpen = treeReady && (editing || Boolean(selectedFile));
+  const fullHeight = reader || drawerExpanded;
 
   const closeDrawer = useCallback(() => {
     if (!drawerOpen) return false;
@@ -714,11 +717,11 @@ export default function RepoTreePane({
 
   return (
     <div className="vb-repo-pane" ref={paneRef}>
-      <div className="vb-repo-content" hidden={drawerOpen && drawerExpanded && !searchFocusRequested}>{tree}</div>
+      {!reader ? <div className="vb-repo-content" hidden={drawerOpen && fullHeight && !searchFocusRequested}>{tree}</div> : null}
 
       {drawerOpen ? (
-        <div className="vb-file-drawer" style={{ height: drawerExpanded ? '100%' : `${drawerHeight}%` }}>
-          {!drawerExpanded ? (
+        <div className="vb-file-drawer" style={{ height: fullHeight ? '100%' : `${drawerHeight}%` }}>
+          {!fullHeight ? (
             <div
               className="vb-file-resizer"
               role="separator"
@@ -761,27 +764,33 @@ export default function RepoTreePane({
                     <button type="button" className="vb-chip-btn" aria-pressed={!showSource} onClick={() => setSourceSelection(null)}>渲染</button>
                     <button type="button" className="vb-chip-btn" aria-pressed={showSource} onClick={() => setSourceSelection(selectedFile)}>源码</button>
                   </div>
-                  <button type="button" className="vb-chip-btn vb-chip-btn--evolve" onClick={() => startReviseCurrentDoc(fileContent.document)}>
-                    <Edit3 size={11} /> 修订此文档
-                  </button>
+                  {!reader ? (
+                    <button type="button" className="vb-chip-btn vb-chip-btn--evolve" onClick={() => startReviseCurrentDoc(fileContent.document)}>
+                      <Edit3 size={11} /> 修订此文档
+                    </button>
+                  ) : null}
                 </>
               ) : null}
+              {reader ? (
+                <button type="button" className="vb-chip-btn" onClick={onOpenGovernance}>在治理台打开</button>
+              ) : (
+                <button
+                  type="button"
+                  className="vb-chip-btn vb-drawer-icon"
+                  aria-label={drawerExpanded ? '还原抽屉高度' : '展开至整栏'}
+                  title={drawerExpanded ? '还原抽屉高度' : '展开至整栏'}
+                  onClick={() => setDrawerExpanded((expanded) => !expanded)}
+                >
+                  {drawerExpanded ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
+                </button>
+              )}
               <button
                 type="button"
-                className="vb-chip-btn vb-drawer-icon"
-                aria-label={drawerExpanded ? '还原抽屉高度' : '展开至整栏'}
-                title={drawerExpanded ? '还原抽屉高度' : '展开至整栏'}
-                onClick={() => setDrawerExpanded((expanded) => !expanded)}
-              >
-                {drawerExpanded ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
-              </button>
-              <button
-                type="button"
-                className="vb-chip-btn vb-drawer-icon"
+                className={reader ? 'vb-chip-btn' : 'vb-chip-btn vb-drawer-icon'}
                 aria-label={editor ? '关闭编辑器' : '关闭文档抽屉'}
                 onClick={closeDrawer}
               >
-                <X size={12} />
+                <X size={12} aria-hidden="true" />{reader ? '关闭' : null}
               </button>
             </div>
           </div>
