@@ -276,7 +276,7 @@ export async function createWebServer({
       if (method === 'POST' && resource === 'cases') return addCase(ws, actor, field(body.turnId, '问答编号'));
       if (method === 'GET' && resource === 'evolution') return evolution(ws, actor, project);
       if (resource === 'changes') {
-        if (method === 'GET' && !item) return { changes: listChanges(ws, actor, project) };
+        if (method === 'GET' && !item) return { changes: listChanges(ws, actor, project), headSha: ws.store.head() };
         if (method === 'GET' && (!action || action === 'export')) return getChange(ws, actor, item);
         if (method === 'POST' && action === 'revert') return revert(ws, actor, item, body.requestId);
       }

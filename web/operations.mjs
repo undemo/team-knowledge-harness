@@ -1,3 +1,4 @@
+import { HARNESS_FILES } from '../src/store.mjs';
 import { displayMember, permits, requireMaintainer, requireScope } from './access.mjs';
 import {
   createKnowledgeChange, listDocuments, markSignalsProcessed, publishKnowledgeChange, readChange,
@@ -32,10 +33,70 @@ export function getChange(ws, actor, id) {
   return { ...detail, ...shapeChange(item, actor), restoredCaseIds: visibleCases.filter((c) => item.restoredCaseIds.includes(c.id)).map((c) => c.id) };
 }
 
+function countDiffStats(diffText) {
+  let additions = 0;
+  let deletions = 0;
+  let inHunk = false;
+  for (const line of diffText.split('\n')) {
+    if (line.startsWith('diff --git ')) inHunk = false;
+    else if (line.startsWith('@@ ')) inHunk = true;
+    else if (inHunk && line.startsWith('+')) additions++;
+    else if (inHunk && line.startsWith('-')) deletions++;
+  }
+  return { additions, deletions };
+}
+
+function readTimelineChange(ws, actor, change) {
+  if (!change.baseSha || !change.proposalSha) return null;
+  try {
+    return readChange(ws.store, { ...actor, change });
+  } catch {
+    return null;
+  }
+}
+
+function changeAuthor(ws, actor, change) {
+  if (change.kind === 'knowledge') {
+    const owner = permits(actor, change.document) && change.document.owner;
+    if (owner) return owner;
+    const job = change.jobId && ws.log.get('job', change.jobId);
+    return displayMember(job?.userId).name || '知识维护';
+  }
+  if (change.kind === 'verifier') {
+    const verified = change.cases?.find((c) => c.origin === 'verified' && permits(actor, c) &&
+      (actor.includeTeam || c.user_id === actor.userId));
+    return verified ? displayMember(verified.user_id).name || '问答沉淀' : '系统校验';
+  }
+  return { strategy: '规则整理', revert: '维护者' }[change.kind];
+}
+
+function proposalSummary(change, detail) {
+  if (change.kind === 'knowledge') {
+    if (change.status === 'merged') return `${change.scope?.project || '通用'}文档修订（语义校验通过）`;
+    if (change.status === 'blocked') return detail?.report?.conflicts?.length
+      ? '语义冲突拦截，未合入主干' : '校验未通过，未合入主干';
+  }
+  if (change.kind !== 'strategy' || !detail?.report?.changed_files?.length || !detail.comparisonAvailable) return null;
+  const headers = new Set(detail.diff.match(/^diff --git .+$/gm));
+  const targets = [
+    [HARNESS_FILES.aliases, '别名表'], [HARNESS_FILES.playbook, '应答规则'],
+    [HARNESS_FILES.retrieval, '检索策略'], [HARNESS_FILES['ci-suite'], '校验题库'],
+  ].filter(([path]) => detail.report.changed_files.includes(path) && headers.has(`diff --git a/${path} b/${path}`))
+    .map(([, label]) => label);
+  return targets.length ? `${targets.join(' / ')} · ${change.status === 'merged' ? '门禁通过' : '门禁未通过'}` : null;
+}
+
 export function listChanges(ws, actor, project) {
   return ws.log.all('change').reverse().filter((c) => accessibleChange(c, actor) &&
-    (!project || c.scope?.project === project || (!c.scope && c.cases?.some((item) => item.project === project))))
-    .map((c) => shapeChange(c, actor));
+    (!project || c.scope?.project === project || (!c.scope && c.cases?.some((item) => item.project === project && permits(actor, item)))))
+    .map((change) => {
+      const detail = readTimelineChange(ws, actor, change);
+      return {
+        ...shapeChange(change, actor), branch: change.branch ?? null, author: changeAuthor(ws, actor, change),
+        diffStats: detail && detail.comparisonAvailable !== false ? countDiffStats(detail.diff) : null,
+        proposalSummary: proposalSummary(change, detail),
+      };
+    });
 }
 
 function draftVisible(draft, actor) {
@@ -46,17 +107,30 @@ function draftAuthor(draft) {
   return (draft.users ?? [draft.userId]).filter(Boolean).map((id) => displayMember(id).name).join('、') || '睡眠进化';
 }
 
+function draftDiffStats(ws, actor, draft) {
+  const detail = readTimelineChange(ws, actor, { ...draft, kind: 'draft' });
+  const path = detail?.document?.path;
+  if (path && detail.comparisonAvailable !== false) {
+    const headers = [`diff --git a/${path} b/${path}`, `diff --git ${JSON.stringify(`a/${path}`)} ${JSON.stringify(`b/${path}`)}`];
+    const block = detail.diff.split(/(?=^diff --git )/m).find((part) => headers.includes(part.split('\n', 1)[0]));
+    if (block) return countDiffStats(block);
+  }
+  const body = draft.document.body.trimEnd();
+  return { additions: body ? body.split(/\r\n?|\n/).length : 0, deletions: 0 };
+}
+
 export function documents(ws, actor, project, asOf) {
   const docs = listDocuments(ws.store, { allowedProjects: actor.allowedProjects, allowedRoles: actor.allowedRoles, project, asOf });
   const publications = new Map(ws.log.all('change').filter((c) => c.kind === 'knowledge' && c.mergeSha && c.document)
     .map((c) => [c.document.id, c]));
   const drafts = ws.log.all('draft').filter((d) => d.status === 'draft' && draftVisible(d, actor) && (!project || d.scope.project === project))
     .map((draft) => {
-      const { id, title, document, status, signalIds, created_at } = draft;
+      const { id, title, document, status, signalIds, created_at, baseSha = null, proposalSha = null, branch = null, scope = null } = draft;
       const supersedesDocs = summarizeSources(document.supersedes, docs);
       const supersedes = supersedesDocs.map((doc) => doc.id);
       return {
         id, title, document: { ...document, supersedes }, status, signalIds, created_at, canPublish: actor.includeTeam,
+        baseSha, proposalSha, branch, scope, diffStats: draftDiffStats(ws, actor, draft),
         createdBy: draft.createdBy ?? draftAuthor(draft),
         kind: draft.kind === 'draft' ? (signalIds?.length ? 'pushback' : 'revision') : draft.kind,
         note: draft.note ?? '', conflictDocIds: (draft.conflictDocIds ?? []).filter((id) => supersedes.includes(id)), supersedesDocs,
