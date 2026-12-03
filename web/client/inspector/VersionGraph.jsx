@@ -274,7 +274,7 @@ export default function VersionGraph({ changes, drafts, headSha, loading, select
       <section className="vb-vg-card" aria-label="版本演进图谱" data-expanded={expanded}>
         <header className="vb-vg-card-head">
           <strong>版本演进图谱</strong>
-          <small>悬停联动分支路径 · 表头分隔线可拖宽</small>
+          {scrolled ? <button type="button" onClick={() => scroll.current.scrollTo({ top: 0 })}>↑ 回到最新</button> : null}
         </header>
         <div className="vb-vg-scroll" ref={scroll} onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 0)}>
           <div role="table" aria-label="版本演进图谱" id={tableId} style={{ '--vg-grid': grid, '--vg-row-h': `${ROW_H}px`, minWidth }}>
@@ -304,11 +304,6 @@ export default function VersionGraph({ changes, drafts, headSha, loading, select
           </div>
         </div>
         {!rows.length ? <div className="vb-vg-empty">{loading ? <Loading>读取变更历史…</Loading> : '暂无变更记录。'}</div> : null}
-        <footer className="vb-vg-footer">
-          <span>{expanded ? '再点同行、点「× 收起」或按 Esc 关闭' : '点击记录展开审计详情与 Diff'}</span>
-          {scrolled ? <button type="button" onClick={() => scroll.current.scrollTo({ top: 0 })}>↑ 回到最新</button>
-            : <span>{expanded ? '已展开详情' : '全览态'}</span>}
-        </footer>
       </section>
     </>
   );

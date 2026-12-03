@@ -2479,30 +2479,25 @@ button.vb-diff-head[aria-expanded='false'] { border-bottom: 0; }
   overflow: hidden;
 }
 
-.vb-vg-card-head,
-.vb-vg-footer {
+.vb-vg-card-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 4px 12px;
   padding: 7px 12px;
   background: var(--vg-subtle);
+  border-bottom: 1px solid var(--vg-row-line);
+  font-size: 12px;
 }
-.vb-vg-card-head { border-bottom: 1px solid var(--vg-row-line); font-size: 12px; }
 .vb-vg-card-head strong { white-space: nowrap; }
-.vb-vg-card-head small,
-.vb-vg-footer { color: var(--ink-muted); font-size: 11px; }
-.vb-vg-card-head small { text-align: right; }
-.vb-vg-footer { flex-wrap: wrap; border-top: 1px solid var(--vg-row-line); padding-block: 5px; }
-.vb-vg-footer span:last-child { color: var(--ink-secondary); }
-.vb-vg-footer button {
+.vb-vg-card-head button {
   border: 0;
   padding: 0;
   background: transparent;
   color: var(--ink-secondary);
   cursor: pointer;
 }
-.vb-vg-footer button:hover { color: var(--vg-head); }
+.vb-vg-card-head button:hover { color: var(--vg-head); }
 
 .vb-vg-scroll { overflow: auto; max-height: clamp(160px, 53dvh, 520px); }
 .vb-vg-card[data-expanded='true'] .vb-vg-scroll { max-height: clamp(150px, 31dvh, 230px); }
@@ -2713,7 +2708,6 @@ button.vb-diff-head[aria-expanded='false'] { border-bottom: 0; }
 .vb-gate-box dd::before { width: 6px; height: 6px; }
 
 @media (max-width: 600px) {
-  .vb-vg-card-head small { display: none; }
   .vb-change-title { flex-basis: 100%; }
   .vb-version-toolbar--timeline, .vb-timeline { padding-inline: 10px; }
 }
