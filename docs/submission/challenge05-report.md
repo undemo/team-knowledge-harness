@@ -1,6 +1,6 @@
 # EvoHarness：面向多项目并行团队的双轨 Git 与睡眠自进化知识问答 Agent（赛题 5 交付总报告）
 
-> **仓库分支**：`feat/evo-harness` · **核心代码**：`src/` 仅 6 个零重依赖 ESM 模块（共 3,103 行）· **核心基座**：Node.js 22+ 内置 `node:sqlite`（FTS5）+ 原生 Git + Pi Agent Core（DeepSeek V4.1 Flash 1017）
+> **仓库分支** `codex/evo-harness-frontend` · **核心代码** `src/` 的 7 个 ESM 模块 · **核心基座** Node.js 22+ 内置 `node:sqlite`（FTS5）、Git、Pi Agent Core（DeepSeek V4.1 Flash 1017）及可选的 OpenAI Decisions API（gpt-6-luna）
 > **设计信条**：极简、可审计、零冗余、**每一项架构决策均有仓库内可复跑的实证与消融门禁支撑，负面结果与边界如实报告、绝不包装。**
 
 ---
@@ -262,7 +262,7 @@ index 8ac1c20..b1e6a7a 100644
 ### 2.4 一键运行与交互命令
 
 ```sh
-npm test                                               # 43 项零 LLM 确定性单元测试（覆盖 Phase 1–5，约 7s）
+npm test                                               # 全量确定性回归测试
 npm run harness -- demo                                # 一键实跑完整双轨 Git -> 日间 -> 夜间按桶 RSI -> 复测 -> 单桶 revert
 npm run harness -- init                                # 初始化 .runtime/workspace 双轨 Git 工作区
 npm run harness -- ingest --id ... --body ...          # 写入文档（加 --pr <id> 直接起草 Knowledge PR 分支）
@@ -398,6 +398,28 @@ Phase 5I 复核 Qwen3-235B 逐题 `reason` 后发现，Phase 5B `conflict_strict
   2. **结构 + 语义双层冲突 & 未来生效 PR 拦截**：PR 2（`pr/kb-alder-meal-conflict`，同 `rule_key` 结构冲突）**0 次 LLM 调用**阻断并输出 `@ops-lead / @travel-lead` 确认单；PR 3（`pr/kb-alder-semantic-conflict`，无 `rule_key`）经真 LLM 复答（3 次调用，5,612 tok）检出 `kind: 'semantic'` 冲突并输出 `@finance-ops / @ops-lead` 确认单；确定性单测同步验证未来生效 `valid_from > asOf` PR 按 `eval_as_of` 触发 Semantic CI、非 `kb/` 改动 0 调用拦截、低层级 `supersedes` 不可覆写高层级；
   3. **同一 `main` 时间旅行 + 回退账本同步一致性**：PR 1 合入主干 `9175898` 后，同一 `HEAD` 查询 `asOf: 2026-11-01` 仍返回 **18 席 `[alder-seats-v1]`**，`asOf: 2026-11-05` 返回 **27 席 `[alder-seats-v2]`**；调用 `revertCommitWithLedger`（`4f88df3`）一键回退后，不仅回答即时还原为 `18 席 / 45 分钟 / GAP`，且 **`logs/gaps.json` 中原 `gap_909b0c57` 同步恢复为 `status: "open"`（`reopened_by: 4f88df3`）**。
 
+#### （3）决策模型接入、知识漂移与策略差分复用的隔离实测
+
+本轮六阶段实测使用 DeepSeek V4.1 Flash 1017 生成与评审，并在配置 `OPENAI_API_KEY` 时用 gpt-6-luna 做反馈分类和答案比对。日志记录各提供商实际返回的总 Token。以下为小样本实测，历史 24 题 Semantic CI 仍沿用 §3.3（2）的统计范围。详见[本轮设计](../spec/decisions-and-drift.md)。
+
+| 阶段与场景 | 旧 → 新 Token | 旧 → 新耗时 | 实测行为 |
+| --- | ---: | ---: | --- |
+| Phase 1 决策适配 | 165 | 0.576 秒 | 一次真实 predicate，概率 1.0，耗时含日志落盘 |
+| Phase 2 无关追问 | 581 → 427 | 1.404 → 0.860 秒 | 判定一次，跳过生成 |
+| Phase 2 澄清 | 751 → 1,313 | 1.380 → 1.666 秒 | 判定后抽取 |
+| Phase 2 反驳 | 945 → 1,696 | 1.698 → 2.968 秒 | 判定后抽取，分流至待核实草案 |
+| Phase 2 推进 | 940 → 1,694 | 1.685 → 1.997 秒 | 判定后抽取 |
+| Phase 3 签到奖励 8 → 12 枚 | 295 → 630 | 1.370 → 2.449 秒 | 两路径均更新同一题 |
+| Phase 3 数值与纯措辞两题 | 574 → 1,055 | 1.850 → 1.860 秒 | 真实 trace ID 下仅数值题生成摘要 |
+| Phase 4 灰名单发布 | 9,408 | 18.124 秒 | 停用 1 条规则，无关差旅规则保留 |
+| Phase 4 发布前 → 后 → 回退后问答 | 2,057 → 1,180 → 2,061 | 3.168 → 2.484 → 4.195 秒 | 生效规则数 2 → 1 → 2，回退恢复人工申诉指引 |
+| Phase 5 单项目策略 | 7,121 → 4,792 | 17.378 → 11.931 秒 | 两侧门禁通过，主干复用 3/4 题，抽屉显示省 2,058 问答 Token |
+| Phase 5 全局 `top_k` 5 → 4 | 7,055 → 7,057 | 17.050 → 18.066 秒 | 两侧均因无净修复拦截，复用 0 题 |
+
+Phase 2 与 3 用相同输入配对，耗时只覆盖相应分类或比对阶段。答案比对用概率 ≥ 0.5 判定实质变化，再生成变化项摘要。两组 Phase 3 对照均增加 Token。混合批次的纯措辞题在真实 trace ID 下概率为 0.01，在另一次人工短 ID 探索批次中为 0.98，发生误判。Phase 5 耗时包含完整策略审查和结果落盘，实际用量含裁判，`saved_tokens` 单独记录复用题的问答用量。Token 倍率门禁仍把复用题计入主干预算分母。
+
+规则停用沿反馈与回答引用追溯到被替代的灰名单阈值文档和人工申诉手册。无新信号时保持停用（旧版独立实测为 0 Token、0.255 秒）。再次发布后，两轮整理未清理旧规则，第三轮因新用例未净修复而被拦截，最终轮增补差旅别名并删除停用规则（13,232 Token、27.175 秒）。发布用量取知识 CI 报告，问答取 trace，睡眠整理累加反思和策略 CI。隔离样本设置 `top_k=2`、策略 CI 倍率上限 2.5。
+
 ### 3.4 C5 & C6 实测：双消融、4/4 恶意 Patch 拦截、双时点演进与跨日共振（Phase 4 + Phase 5G）
 
 在加硬至 **13 篇业务文档**（确定性验证 `alder-approval-flow` 初始不在 `top_k=5` 候选内）的多项目多角色工作区中，实跑 **C5 双消融（单人无共振 vs 聚类共振 + 无分桶 vs 权限分桶）**、**实测轮次与一轮完整率**、**4/4 恶意 Patch 拦截**及 **Day 1 → Night 1 → Day 2（18→27 席双时点漂移 + 跨日凑共振）→ Night 2（游标幂等）→ 单桶 `git revert`** 全闭环（[eval/phase4-collective-rsi.mjs](../../eval/phase4-collective-rsi.mjs)，[phase4-collective-rsi/metrics.json](../experiments/phase4-collective-rsi/metrics.json)）：
@@ -413,6 +435,8 @@ Phase 5I 复核 Qwen3-235B 逐题 `reason` 后发现，Phase 5B `conflict_strict
 | **Day 2→Night 2 双时点漂移 + 游标幂等** | Day-2 合入 `pr/kb-alder-seats-27`（`ab45eb7`）**仅标脏浮动现行用例 `seed_alder_seats_current`**，固定 11/05 历史用例（`seed_alder_seats` / `co_adv_f3f3a0`）保持活跃 | Night-2 游标幂等（`draft_pushbacks = 0`、仅反思 `Alder::team`）、CI `base 7/9 → pr 9/9`（`token_ratio = 0.803`）；同一 `HEAD` 上 `11/05 → 18 席 + Form L-2`、`11/06 → 27 席 + Form L-2`；Night-2b 空跑 **0 次 LLM 调用** | PASS |
 | **跨日凑共振（Day-1 Carol + Day-2 Dave）** | Night 1 `Blue tunnel` 因仅 Carol 1 人归入 `subthreshold` 未晋升 | Day 2 Dave 触发 `Blue tunnel`（`sig_c6bb446a`）与 Day 1 保留的 Carol 信号（`sig_7d3a782f`）跨日凑齐 `minUsers=2`，Night 2 与 `Green lane` 一同合并生效（Day 3 均 `RESOLVED`） | PASS |
 | **单桶原子 `git revert`（回退 Night-2 团队桶）** | Day 3 `Green lane` 与 `Blue tunnel` 均为 `RESOLVED` | 一键回退（`8fa7a71`）后二者恢复 `GAP`，同时 Day-1 `Silver desk`、`Alder::finance` 与 Track A `27 seats` **全部完好无损** | PASS |
+
+夜间召回自测在 Verifier 阶段为最近变更的正式文档出题，代码检查证据是原文子串，沿正常问答链路记录召回与引用。三轮各 3 题、9 条证据通过核对。首轮和夜班增补分别全引用，耗费 4,401 / 5,443 Token，用时 8.964 / 7.210 秒。受控缩短预览并关闭全文展开后，3 题均召回、1 题引用，2 个漏引用例入库，耗费 5,923 Token、11.565 秒。两轮无变更复跑各为 0 模型调用、0 Token，用时 0.084 / 0.186 秒。指定作用域外的对照文档未出题。独立策略 CI 恢复全文展开后净修复两题，用量 9,223 Token、16.628 秒，倍率 1.262×。夜间用时为 Web 任务全程，Token 含出题与作答。
 
 ### 3.5 C1–C6 验收门禁总览
 
@@ -430,6 +454,7 @@ Phase 5I 复核 Qwen3-235B 逐题 `reason` 后发现，Phase 5B `conflict_strict
 1. **多文档完备性与大规模跨词汇语义召回上限**：在平均需要 6.5 篇标注文档的 `completeness`（12 题）上，即便 `k8_m3_compact` 也仅达 **5/12**，且 R3d 实证多子查询拆分在 SQLite 上召回反降 `-5.4 pp`（`37.3%` vs `42.7%`）；在 51.2 万篇语料 `semantic` 类上，解耦 `rewrite_search` 虽将准确率推至 **7/12**（反超 `fulltext` `6/12`），但平均 Token 微涨 `+1.9%` 且本地 SQLite 离线召回（6/12 → 7/12）仍低于企业混合语义检索上限——跨词汇语义召回与多文档聚合仍需 Stage 2 通过既有 `ask(..., { retriever })` 接口接入混合/向量检索底座。
 2. **默认超参晋升的保守边界**：`k8_m3_compact` 在 126 题总正确率（71.4%）、未见 78 题盲测（64.1%）、省 Token（-25.6%）与 Qwen3-235B 异构核验（62.5%）四项中通过了 3 项，仅在首批 48 题因 `qst_0074` / `qst_0417` 两道可答题过度保守返回 `GAP`（`grounded_pct = 94.4%`）未满足 `100.0%` 严苛晋升门槛；`query_passage` 虽在 `ext48` 冲至 `32/48`（-33.8% Token），但 `conflicting_info` 出现 1 题退化（`qst_0426`）。我们坚持**未过全门禁绝不改默认配置**，将二者作为已验证配置开关保留。
 3. **大规模长周期生产验证与 Playbook 容量**：当前已加固至 126 题 10/10 公开题型、24 条多项目 CI、13 篇干扰文档与 2 日连环漂移/跨日共振，但真实百人团队数月周期的 200–1,000 条动态主张规模、以及数百条非参数 Playbook 规则的指令稀释与自动 `PRUNE` / 参数蒸馏，留待 Stage 2–3（Phase 6–8）推进。
+4. **夜间自测跨项目覆盖**。自测游标 `self_test_head` 由工作区共享。两项目同时发布后，先只运行项目甲的自测会推进全局游标，随后项目乙单独运行可能跳过本应自测的文档。隔离桩模型已复现这一路径。
 
 ---
 
@@ -443,20 +468,20 @@ Phase 5I 复核 Qwen3-235B 逐题 `reason` 后发现，Phase 5B `conflict_strict
 | **Stage 2：企业扩展期** | 1–3 个月<br>50–300 人、10–30 个项目 | 保持双轨数据契约与 CI 门禁不变，仅做两项低侵入扩展：① 直接复用 Phase 5H 已收口的 `ask(..., { retriever })` 热插拔接口接入 OpenSearch/混合检索 + 权限元数据前置过滤（补齐大规模 `semantic` 与 `completeness` 上限）；② `ci.mjs` 引入分层 CI 用例抽样（全量安全探针 + 变更桶相关用例），并加入过期 Playbook 命中率统计与自动 `PRUNE` 建议 | 检索 P95 < 1.5s；CI 复测耗时控制在 5 分钟内；Playbook 单桶条目 ≤ 30 条 |
 | **Stage 3：神经互补学习期**（Phase 6–8 科研延展） | 3–12 个月<br>300+ 人大规模组织 | 基于双卡 RTX 5090 训练轻量神经部件（不破坏现有声明式契约）：① 对比微调非对称 `Delta→Claim` 影响检索器 + 保形风险控制（Conformal Risk Control），按漏检上界 $\alpha$ 动态分配 CI 预算；② 用权限分桶 Next-State 隐式奖励离线训练 7B/8B 局部策略（GRPO / Hindsight OPD），将高频稳定 Playbook 蒸馏进权重，并严格区分非平稳知识变迁（Expected Shift）与能力退化 | 在 200–1,000 条/项目动态基准上漏检率满足保形上界；旧能力保持率 ≥ 99%；跨角色泄漏率 = 0% |
 
-### 4.2 真实运行与维护成本测算（以 100 人、5 项目并行团队为例）
+### 4.2 运行与维护预算估算（以 100 人、5 项目并行团队为例）
 
-单价严格取自仓库 [agent/index.mjs](../../agent/index.mjs) 实际路由（DeepSeek V4.1 Flash 1017，`$0.05 / 1M input`、`$0.30 / 1M output`、`$0.003 / 1M cacheRead`；RAG 问答输入占比约 90%，保守综合单价按 **\$0.075–\$0.10 / 1M tokens** 计）：
+下表保留 DeepSeek 路径的历史测算假设。按 RAG 问答输入约占 90%，综合单价假设为 **\$0.075–\$0.10 / 1M tokens**。启用 Decisions API 的计价和新加的夜间召回自测未纳入此预算模型。§3.3（3）与 §3.4 的小样本实测单列实际用量。历史路由见 [agent/index.mjs](../../agent/index.mjs)。
 
-| 成本项 | 月度估算假设（100 人 × 22 工作日） | 实测口径消耗 | 月度估算成本 |
+| 成本项 | 月度估算假设（100 人 × 22 工作日） | 用量假设与历史实测取值 | 月度估算成本 |
 | :--- | :--- | :--- | :--- |
 | **日间在线问答（Awake）** | 每人每日 5 问 = 11,000 问/月 | 短规章均值 ~1,200 tok/问（13.2M tok）；长工单默认 `k5_m2` 126 题实测均值 5,521 tok/问（60.7M tok，较全读省 36.4%；48 题上界 6,478 tok/问 = 71.3M tok） | **\$1.00 – \$7.13 / 月** |
-| **隐式反馈分类（Signals）** | 30% 多轮追问率 = 3,300 条/月 | ~500 tok/条（1.65M tok） | **\$0.12 – \$0.17 / 月** |
+| **隐式反馈分类（Signals）** | 30% 多轮追问率 = 3,300 条/月 | 生成模型路径假设 ~500 tok/条（1.65M tok） | **\$0.12 – \$0.17 / 月** |
 | **夜间 Knowledge PR CI** | 2 个 PR/工作日 = 44 个 PR/月 | 24 条规模实测 ~10,868 tok/PR（0.48M tok，较全量省 62.5%，挂载未变项目 0 Token 排除） | **\$0.04 – \$0.05 / 月** |
 | **夜间 Harness PR 进化 + CI** | 22 晚/月（共振游标幂等仅反思增量桶，含活跃 CI 用例双分支复测） | 约 15k–60k tok/晚（0.33M–1.32M tok） | **\$0.03 – \$0.13 / 月** |
 | **基础设施运维** | Stage 1 纯本地 Node + Git + 内置 SQLite | 无需独立向量库、图数据库或 GPU 推理机 | **\$0（复用现有 CI/主机）** |
 | **人工治理（真正主成本）** | 5 位项目 Owner 审批冲突单与 `PUSHBACK` 草案 PR | 仅审 CI 标红项，每人约 15–30 分钟/周 | **5–10 人时 / 月** |
 
-> **关键财务洞察**：在 DeepSeek Flash 级 API 定价下，100 人团队的完整日间问答 + 夜间自进化 API 月费仅 **\$1.2 – \$7.5**；真正决定系统能否可持续运转的是**人工维护摩擦**。EvoHarness 用双轨 Git 隔离、分槽影响排序与 Semantic CI 自动化门禁把人工介入严格压缩到“仅裁决真实冲突与高价值事实变更”，从而使团队维护成本可控且随知识演进线性有界。
+> 按上述假设，100 人团队的历史 DeepSeek 路径 API 预算约 **\$1.2 – \$7.5 / 月**。人工预算另计项目 Owner 审核冲突和待核实草案的时间。
 
 ---
 

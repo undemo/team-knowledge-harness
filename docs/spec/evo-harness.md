@@ -66,7 +66,7 @@ flowchart LR
 
 ---
 
-## 3. 极简模块与文件结构（仅 5 个核心模块 + 1 个 CLI）
+## 3. 极简模块与文件结构
 
 全部新建代码集中在 `src/`，运行期演示/评测工作区是一个独立的真 Git 目录（默认 `.runtime/workspace/`，加入 `.gitignore`，避免污染主代码库提交历史）。零新增 npm 依赖，只使用 Node 22+ 内置 `node:sqlite`、`node:child_process`（调 `git`）及仓库现有 `@earendil-works/pi-agent-core`。
 
@@ -74,9 +74,10 @@ flowchart LR
 src/
 ├── store.mjs       # 双轨 Git 仓库管理（含 revParse/--no-renames）、层级 supersedes Overlay 挂载与分桶读写
 ├── awake.mjs       # 日间服务：作用域 FTS5 + 热插拔 retriever、解耦 Page-In/补搜、四态与真二轮澄清、黑匣子与缺口池
-├── signals.mjs     # 全链同域/同人/同会话校验、Next-State 分类与单源话题聚类共振聚合
-├── ci.mjs          # 统一 Semantic CI：非 kb/ 与未来生效 eval_as_of 知识回归；强制溯源、多角色隔离与防越权门禁
-├── sleep.mjs       # 夜间三阶段调度：Knowledge PR/统一 caseDate 标脏/回退账本同步 -> Verifier 共进化 -> 按桶 Harness PR
+├── decide.mjs      # 可选 Decisions API 适配和工作区调用账本
+├── signals.mjs     # 同域/同人/同会话校验、Next-State 分类与分桶共振
+├── ci.mjs          # 知识 PR 影响回归与答案比对、策略 PR 溯源门禁与差分复用
+├── sleep.mjs       # 夜间三阶段调度、规则观察态与回退、Verifier 召回自测
 └── cli.mjs         # 极简统一命令行入口（init / ingest / ask / feedback / sleep / revert / demo）
 ```
 
@@ -158,14 +159,18 @@ owner: ops-lead
    }
    ```
 4. `harness/ci-suite.json` — 随日间纠错协同生长的自动化回归与安全测试集：
-   - `cases[]`：含 `id, project, role, as_of, question, expected_state, expected_answer, must_cite, forbidden_doc_ids, origin (seed | co_evolved)` 及知识漂移标脏可选字段 `stale, stale_by`（按统一评估日 `caseDate = c.as_of || asOf` 守护固定历史 `as_of` 用例，安全探针永不标脏、永不跳过，回退时同步恢复）。
+   - `cases[]`：含 `id, project, role, as_of, question, expected_state, expected_answer, must_cite, forbidden_doc_ids, origin (seed | co_evolved | self_test)` 及知识漂移标脏可选字段 `stale, stale_by`（按统一评估日 `caseDate = c.as_of || asOf` 守护固定历史 `as_of` 用例，安全探针永不标脏、永不跳过，回退时同步恢复）。
+
+规则和别名可带 `probation`，值为导致停用的知识合入 SHA。记录保留在原有策略工件中，有效策略读取会跳过这些条目。
 
 #### 运行账本：`logs/`（追加记录，不污染源码）
 
 - `logs/traces.jsonl`：每次问答完整轨迹（`trace_id, session_id, user_id, role, project, as_of, question, mounted_doc_ids, retrieved_doc_ids, page_in_doc_ids, state, answer, citations, tokens, calls`，二轮澄清续接附加 `clarified_from`）。
 - `logs/signals.jsonl`：每条 Next-State 隐式反馈（`signal_id, prev_trace_id, next_trace_id, user_id, bucket, type: ADVANCE|REPAIR|PUSHBACK|NEUTRAL, reward, hindsight_hint, alias, next_hop, claimed_fact`；注：纯缺失证据重复追问已由 `logs/gaps.json` 的 `asked_by_users` 覆盖，不再冗余维护 `GAP_ECHO`）。
+- `logs/decisions.jsonl` 保存决策模型的用途、输入、问题、判定与 API 返回的 token。决策分类启用时，信号同时记录四类 `type_probs`，其 `tokens` 合计判定及抽取调用。
 - `logs/gaps.json`：仅记录 `state === "GAP"` 的未决问题及其缺失前提（`gap_id, project, role, question, missing_premise, asked_by_users[], status: open|resolved`；`revertCommitWithLedger` 回退已合入 Knowledge PR 时同步恢复 `open` 并记录 `reopened_by / reopened_at`）。
-- `logs/sleep-state.json`：夜间共振消费游标（`processed_signal_ids[], last_run_at`），仅吞已达 `minUsers` 共振并消费的信号，未达阈值单人信号保留以支持跨日凑共振与幂等重跑。
+- `logs/sleep-state.json` 记录共振消费游标 `processed_signal_ids`、`last_run_at` 和自测游标 `self_test_head`。未达阈值的单人信号保留以支持跨日共振。
+- `logs/self-tests.jsonl` 逐题保存原文证据、范围、生效日、召回和引用结果及作答 token。出题用量计入任务汇总。
 - `logs/rejected-prs.jsonl`：被 Semantic CI 门禁拦截的 Harness PR 审计记录（含分支、拒绝原因与复测摘要）。
 
 ---
@@ -234,7 +239,9 @@ owner: ops-lead
      - 轻量静态检查 + 冲突拦截：复用 `store.readDoc` 做必要字段检查，直接复用 `store.mountKnowledge().conflicts` 检测同层同生效期 `rule_key` 冲突（命中即零 LLM 短路阻断并生成 `@Owner` 确认单）；
      - 精确挂载 Diff + 爆炸半径靶向回归：先按 `(project, role, asOf)` 比对 `main` 与 PR 分支的挂载视图（零挂载变化的邻近项目/角色/草案直接 0 Token 排除）；对挂载发生变化的去重历史问答（统一合并 `traces.jsonl` 与未决 `gaps.json`），复用 `awake.searchDocs` 做引用原文扩展 BM25 初筛 + 1 次 LLM 影响排序（识别无引用关联、旧 `GAP` 唤醒与独立凭证保底稳态项），在 `ci_review_budget` 内调用 `awake.ask(..., { record: false })` 独立复答并识别语义冲突；
      - 生成结构化 **PR Diff & Impact Report**（更新项 `updated`、唤醒项 `awakened`、稳定保持项 `preserved`、零开销排除项 `unaffected_count`、冲突阻断与 `@Owner` 确认单）；
+     - 配置 `OPENAI_API_KEY` 后，gpt-6-luna 以 `predicate` 比对新旧答案，每请求最多 400 题，只对概率 ≥ 0.5 的答案对调用生成模型写摘要。`decide` 为 `null` 时走原有生成模型比对。单题和混合批次实测均增加 token。混合批次用真实 trace ID 判定纯措辞变化的概率为 0.01，人工短 ID 探索批次曾以 0.98 的概率误判。
   3. 完整闭环验证：绿灯合入后复答立即生效，冲突 PR 被精准阻断，`git revert` 后回答与引用立刻回退。
+     - 知识发布沿 `evidence_signal_ids → signals → traces.citations` 查找依赖变更、删除或被替代文档的策略。命中条目进入观察态，由变更抽屉列出并从有效策略中排除。撤销知识变更时恢复其对应的观察态条目，新信号可触发后续修订或清理。
 - **验收门禁**：
   - 单元测试 `test/phase3-knowledge-ci.test.mjs` 确定性覆盖静态冲突阻断、挂载零开销隔离、旧拒答唤醒、独立凭证稳态保底、合入与 `git revert` 回滚；
   - 实测脚本 `eval/phase3-knowledge-ci.mjs` 在多项目样例库（公司通用政策 + 并行项目 Alder/Birch + 草案 + 财务例外 + 无显式引用更新 + 无引用旧拒答 + 独立凭证保底稳态问答）上真实调用 DeepSeek，跑通 **接入 → 问答 → Knowledge PR CI 报告（对比沿引用传播 / 全量重答 / Semantic CI）→ Merge → 复答变化 → 一键 Revert 还原 + 冲突 PR 阻断**，验证受影响项更新、旧拒答唤醒、邻近项目与凭证保底项 **0 误改**。
@@ -246,14 +253,16 @@ owner: ops-lead
 - **实现文件**：`src/signals.mjs` + `src/ci.mjs`（Harness 防遗忘与防越权门禁）+ `src/sleep.mjs`（Stage 1 草案分流 + Stage 2 & 3 夜间进化调度）+ 单元测试 `test/phase4-collective-rsi.test.mjs` + 实测脚本 `eval/phase4-collective-rsi.mjs`（`src/awake.mjs` 仅补充命中作用域别名提示，零冗余改动）。
 - **交付内容**：
   1. **Next-State 隐式信号捕获与分桶聚合（`src/signals.mjs`）**：
-     - 监听用户后续轮次 `(prevTrace, nextInput, nextTrace?)`，单次 LLM 分类输出 `ADVANCE / REPAIR / PUSHBACK / NEUTRAL`、`reward` 与结构化线索（`hindsight_hint`, `alias`, `next_hop`, `claimed_fact`），严格按 `prevTrace` 确定性推导的 `project::role` 桶追加写入 `logs/signals.jsonl`（拒绝由调用方跨桶写入，避免与 `logs/gaps.json` 重复维护 `GAP_ECHO`）；
+     - 监听用户后续轮次 `(prevTrace, nextInput, nextTrace?)`，按 `prevTrace` 推导的 `project::role` 桶写入 `logs/signals.jsonl`。配置决策模型时先判定 `ADVANCE / REPAIR / PUSHBACK / NEUTRAL`，无关信号跳过生成，其余三类调用生成模型抽取 `hindsight_hint, alias, next_hop, claimed_fact`。未配置时由原生成模型一次完成分类和抽取；
      - 确定性按 `bucket` 分桶聚合 `ADVANCE / REPAIR / PUSHBACK`：要求 `ADVANCE / REPAIR` 桶内不同 `user_id` 达共振阈值 `≥ 2` 才允许提报群体进化；`PUSHBACK` 强制分流至未合并的 `status: draft` Knowledge PR，绝不进入 Harness 进化或篡改 `kb/` 真值。
   2. **Capability-Preserving Harness CI 门禁（`src/ci.mjs`）**：
      - 静态边界与防侧信道校验（0 Token）：限定 Harness PR 只能修改 `harness/*.json`、Schema 与数值边界合法、每条携带 `evidence_signal_ids` 的条目其信号真实存在且 `bucket` 严格一致、`::team` 桶不得夹带高权限/草案文档 ID；
      - 沙盒对照复测：在 `base` 与 PR 分支分别重放 `harness/ci-suite.json`（`record: false`），结合确定性检查（`expected_state`、`must_cite`、`forbidden_doc_ids` 硬拦截）与分分支批量语义/越权评审，同时满足 **0 退化 + 0 越权（含正文侧信道泄漏）+ 目标净修复 ≥ 1 + Token 在 `ci_max_token_multiplier` 预算内** 才放行。
+     - 只删除已停用条目的夜间整理可免净修复要求，仍需通过退化、权限和 Token 门禁。包含新增或修改的整理仍须有净修复。
+     - 同次审查内，主干按用例与作用域内有效策略的 SHA-256 指纹复用 PR 的答案及评审。检索配置也进入指纹。`base_tokens` 保留复用题的问答用量作为倍率分母，`saved_tokens` 只汇总复用题的问答用量。实际调用总量由 `report.tokens` 记录，含两侧实际问答和裁判。
   3. **夜间 Sleep-Time RSI 完整三阶段（`src/sleep.mjs`）**：
      - Stage 1：消化待合入 `Knowledge PR`，并将白天 `PUSHBACK` 信号起草为 `pr/kb-draft-*` 分支（`status: draft`，绝不自动合并）；
-     - Stage 2（Verifier Co-Evolution）：仅从已达共振且经授权文档验证的 `REPAIR / ADVANCE` 轨迹对中提炼去重的 `co_evolved` 用例写入 `harness/ci-suite.json`（绝不采纳 `PUSHBACK`）；
+     - Stage 2（Verifier Co-Evolution）：从已达共振且经授权文档验证的 `REPAIR / ADVANCE` 轨迹对提炼 `co_evolved` 用例。按主干游标选最近变更的正式文档，按任务作用域过滤，每轮最多 3 篇，每篇最多 3 个通过原文子串检查的自测题。按文档作用域走正常问答，使用任务日期与文档生效日中的较晚日期，分别记录召回和引用。漏引题去重后作为 `self_test` 用例写入 `harness/ci-suite.json`。自测游标由工作区共享，项目级运行会将游标推至当前主干，期间其他项目的变更可能跳过自测。
      - Stage 3（ACE 风格 `Harness PR`）：按 `bucket` 物理隔离执行单步 Reflect+Curate（高权限桶与低权限桶上下文完全不见面，`retrieval.json` 仅允许 `team` 桶修改可调检索键且静态锁死 CI 治理键），代码层确定性校验每条原子 Patch（`ADD / PATCH / PRUNE`）引用的 `evidence_signal_ids` 均属于该桶且覆盖 `≥ minUsers` 名不同用户，按桶独立写入 `pr/harness-<id>-<bucketSlug>` 交由 `reviewHarnessPR` 裁决——Pass 自动 `--no-ff` 合入，Fail 拦截并归档失败原因至 `logs/rejected-prs.jsonl`。
 - **验收门禁（三组硬测试，杜绝“嘴上说有用”）**：
   1. **群体协作提效测试**：模拟多名同事（3 名普通成员 + 2 名财务 + 1 名次日新同事）多轮交互（含 1 名成员的单人噪声对照），验证单人噪声不被提升，夜间进化后次日新同事**解决轮次下降（2 轮 → 1 轮）**且命中别名；
