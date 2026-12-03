@@ -76,6 +76,7 @@ src/
 ├── awake.mjs       # 日间服务：作用域 FTS5 + 热插拔 retriever、解耦 Page-In/补搜、四态与真二轮澄清、黑匣子与缺口池
 ├── decide.mjs      # 可选 Decisions API 适配和工作区调用账本
 ├── signals.mjs     # 同域/同人/同会话校验、Next-State 分类与分桶共振
+├── knowledge-versions.mjs # 生效日期校验、版本挂载与冲突解析
 ├── ci.mjs          # 知识 PR 影响回归与答案比对、策略 PR 溯源门禁与差分复用
 ├── sleep.mjs       # 夜间三阶段调度、规则观察态与回退、Verifier 召回自测
 └── cli.mjs         # 极简统一命令行入口（init / ingest / ask / feedback / sleep / revert / demo）
@@ -169,7 +170,7 @@ owner: ops-lead
 - `logs/signals.jsonl`：每条 Next-State 隐式反馈（`signal_id, prev_trace_id, next_trace_id, user_id, bucket, type: ADVANCE|REPAIR|PUSHBACK|NEUTRAL, reward, hindsight_hint, alias, next_hop, claimed_fact`；注：纯缺失证据重复追问已由 `logs/gaps.json` 的 `asked_by_users` 覆盖，不再冗余维护 `GAP_ECHO`）。
 - `logs/decisions.jsonl` 保存决策模型的用途、输入、问题、判定与 API 返回的 token。决策分类启用时，信号同时记录四类 `type_probs`，其 `tokens` 合计判定及抽取调用。
 - `logs/gaps.json`：仅记录 `state === "GAP"` 的未决问题及其缺失前提（`gap_id, project, role, question, missing_premise, asked_by_users[], status: open|resolved`；`revertCommitWithLedger` 回退已合入 Knowledge PR 时同步恢复 `open` 并记录 `reopened_by / reopened_at`）。
-- `logs/sleep-state.json` 记录共振消费游标 `processed_signal_ids`、`last_run_at` 和自测游标 `self_test_head`。未达阈值的单人信号保留以支持跨日共振。
+- `logs/sleep-state.json` 记录共振消费游标 `processed_signal_ids`、`last_run_at` 和按作用域保存的自测游标 `self_test_heads`。键为 `project::role`，全工作区运行用 `*`。旧字段 `self_test_head` 忽略且不迁移。未达阈值的单人信号保留以支持跨日共振。
 - `logs/self-tests.jsonl` 逐题保存原文证据、范围、生效日、召回和引用结果及作答 token。出题用量计入任务汇总。
 - `logs/rejected-prs.jsonl`：被 Semantic CI 门禁拦截的 Harness PR 审计记录（含分支、拒绝原因与复测摘要）。
 
@@ -239,13 +240,24 @@ owner: ops-lead
      - 轻量静态检查 + 冲突拦截：复用 `store.readDoc` 做必要字段检查，直接复用 `store.mountKnowledge().conflicts` 检测同层同生效期 `rule_key` 冲突（命中即零 LLM 短路阻断并生成 `@Owner` 确认单）；
      - 精确挂载 Diff + 爆炸半径靶向回归：先按 `(project, role, asOf)` 比对 `main` 与 PR 分支的挂载视图（零挂载变化的邻近项目/角色/草案直接 0 Token 排除）；对挂载发生变化的去重历史问答（统一合并 `traces.jsonl` 与未决 `gaps.json`），复用 `awake.searchDocs` 做引用原文扩展 BM25 初筛 + 1 次 LLM 影响排序（识别无引用关联、旧 `GAP` 唤醒与独立凭证保底稳态项），在 `ci_review_budget` 内调用 `awake.ask(..., { record: false })` 独立复答并识别语义冲突；
      - 生成结构化 **PR Diff & Impact Report**（更新项 `updated`、唤醒项 `awakened`、稳定保持项 `preserved`、零开销排除项 `unaffected_count`、冲突阻断与 `@Owner` 确认单）；
-     - 配置 `OPENAI_API_KEY` 后，gpt-6-luna 以 `predicate` 比对新旧答案，每请求最多 400 题，只对概率 ≥ 0.5 的答案对调用生成模型写摘要。`decide` 为 `null` 时走原有生成模型比对。单题和混合批次实测均增加 token。混合批次用真实 trace ID 判定纯措辞变化的概率为 0.01，人工短 ID 探索批次曾以 0.98 的概率误判。
+     - 复答前后均为 `RESOLVED` 的答案一次交给生成模型批量比对，同次调用判定实质变化并生成摘要。决策模型仅用于反馈分类。
   3. 完整闭环验证：绿灯合入后复答立即生效，冲突 PR 被精准阻断，`git revert` 后回答与引用立刻回退。
-     - 知识发布沿 `evidence_signal_ids → signals → traces.citations` 查找依赖变更、删除或被替代文档的策略。命中条目进入观察态，由变更抽屉列出并从有效策略中排除。撤销知识变更时恢复其对应的观察态条目，新信号可触发后续修订或清理。
+     - 知识发布沿 `evidence_signal_ids → signals → traces.citations` 查找依赖变更、删除或被替代文档的策略。命中条目发布即停用，进入观察态并由变更抽屉列出。撤销知识变更时恢复对应条目。有新证据后，夜间整理可删除或重学，可能经过多轮提案和门禁。
 - **验收门禁**：
   - 单元测试 `test/phase3-knowledge-ci.test.mjs` 确定性覆盖静态冲突阻断、挂载零开销隔离、旧拒答唤醒、独立凭证稳态保底、合入与 `git revert` 回滚；
   - 实测脚本 `eval/phase3-knowledge-ci.mjs` 在多项目样例库（公司通用政策 + 并行项目 Alder/Birch + 草案 + 财务例外 + 无显式引用更新 + 无引用旧拒答 + 独立凭证保底稳态问答）上真实调用 DeepSeek，跑通 **接入 → 问答 → Knowledge PR CI 报告（对比沿引用传播 / 全量重答 / Semantic CI）→ Merge → 复答变化 → 一键 Revert 还原 + 冲突 PR 阻断**，验证受影响项更新、旧拒答唤醒、邻近项目与凭证保底项 **0 误改**。
 - **Commit 节点**：`Phase 3: 实现 Knowledge PR 语义 CI 门禁、爆炸半径回归与一键回退闭环`
+
+#### 决策模型集成 Phase 3 的撤回实验
+
+实验先由 gpt-6-luna 判定实质变化，再由生成模型为概率 ≥ 0.5 的答案对生成摘要。同输入对照只计比对调用，Token 为各提供商返回的总量。
+
+| 场景 | 生成模型 → 决策加摘要 Token | 生成模型 → 决策加摘要耗时 |
+| --- | ---: | ---: |
+| 签到金币 8 → 12 单题 | 295 → 630 | 1.370 → 2.449 秒 |
+| 数值与纯措辞双题 | 574 → 1,055 | 1.850 → 1.860 秒 |
+
+双题批次中，真实 trace ID 的纯措辞题概率为 0.01。短 ID 补测误判为实质变化，概率为 0.98。因两组用量均增加且出现误判，实验提交 `571535d` 已撤回。
 
 ---
 
@@ -262,7 +274,7 @@ owner: ops-lead
      - 同次审查内，主干按用例与作用域内有效策略的 SHA-256 指纹复用 PR 的答案及评审。检索配置也进入指纹。`base_tokens` 保留复用题的问答用量作为倍率分母，`saved_tokens` 只汇总复用题的问答用量。实际调用总量由 `report.tokens` 记录，含两侧实际问答和裁判。
   3. **夜间 Sleep-Time RSI 完整三阶段（`src/sleep.mjs`）**：
      - Stage 1：消化待合入 `Knowledge PR`，并将白天 `PUSHBACK` 信号起草为 `pr/kb-draft-*` 分支（`status: draft`，绝不自动合并）；
-     - Stage 2（Verifier Co-Evolution）：从已达共振且经授权文档验证的 `REPAIR / ADVANCE` 轨迹对提炼 `co_evolved` 用例。按主干游标选最近变更的正式文档，按任务作用域过滤，每轮最多 3 篇，每篇最多 3 个通过原文子串检查的自测题。按文档作用域走正常问答，使用任务日期与文档生效日中的较晚日期，分别记录召回和引用。漏引题去重后作为 `self_test` 用例写入 `harness/ci-suite.json`。自测游标由工作区共享，项目级运行会将游标推至当前主干，期间其他项目的变更可能跳过自测。
+     - Stage 2（Verifier Co-Evolution）：从已达共振且经授权文档验证的 `REPAIR / ADVANCE` 轨迹对提炼 `co_evolved` 用例。只读取和推进本作用域的自测游标，按游标后的主干变更选文档。该作用域首次运行从主干历史选最近 3 篇符合范围的正式文档。每轮最多 3 篇，每篇最多 3 个通过原文子串检查的自测题。按文档作用域走正常问答，使用任务日期与文档生效日中的较晚日期，分别记录召回和引用。漏引题去重后作为 `self_test` 用例写入 `harness/ci-suite.json`。
      - Stage 3（ACE 风格 `Harness PR`）：按 `bucket` 物理隔离执行单步 Reflect+Curate（高权限桶与低权限桶上下文完全不见面，`retrieval.json` 仅允许 `team` 桶修改可调检索键且静态锁死 CI 治理键），代码层确定性校验每条原子 Patch（`ADD / PATCH / PRUNE`）引用的 `evidence_signal_ids` 均属于该桶且覆盖 `≥ minUsers` 名不同用户，按桶独立写入 `pr/harness-<id>-<bucketSlug>` 交由 `reviewHarnessPR` 裁决——Pass 自动 `--no-ff` 合入，Fail 拦截并归档失败原因至 `logs/rejected-prs.jsonl`。
 - **验收门禁（三组硬测试，杜绝“嘴上说有用”）**：
   1. **群体协作提效测试**：模拟多名同事（3 名普通成员 + 2 名财务 + 1 名次日新同事）多轮交互（含 1 名成员的单人噪声对照），验证单人噪声不被提升，夜间进化后次日新同事**解决轮次下降（2 轮 → 1 轮）**且命中别名；

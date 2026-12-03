@@ -6,7 +6,7 @@
 
 ## 快速开始
 
-需要 Node.js 22.19+ 和 Git。仓库根目录的 `.env` 提供 `OPENROUTER_API_KEY`，由服务端读取。可选的 `OPENAI_API_KEY` 启用 gpt-6-luna 决策模型，用于反馈分类与新旧答案比对。未配置时使用原有生成模型路径。
+需要 Node.js 22.19+ 和 Git。仓库根目录的 `.env` 提供 `OPENROUTER_API_KEY`，由服务端读取。可选的 `OPENAI_API_KEY` 启用 gpt-6-luna，仅用于反馈分类。未配置时由生成模型分类。
 
 ```sh
 npm ci
@@ -24,7 +24,9 @@ npm run dev
 
 工作区选择器支持创建带示例或空白的独立空间。示例工作区预置了贴合多项目产品与运营团队的 8 个并行项目（星火增长、青云创作者、本地团购、智能客服中台、极光电商、灵犀商业化、飞燕出海、妙笔AI助手）、通用规范层及 200 份真实 Markdown 文档（存放于 `web/sample-kb/`，涵盖产品 PRD、超长周会与商务谈判纪要、群聊转正记录、事故复盘、历史/现行/待生效/过期多版本、3 组双口径冲突、10 份未审批草案与 11 份财务机密层）以及 12 道基础回归题。每个空间有独立 Git 仓和 SQLite 运行记录，保存在 `.runtime/web/`，可用 `EVO_WEB_DATA` 指定目录。使用同一浏览器重新打开可继续自己的会话；成员菜单可生成绑定单一身份的一次性加入链接。
 
-在「版本与对照 → 变更记录」可查看知识发布停用的策略规则、夜间自测的召回与引用命中数，以及策略 CI 复用的题数。自测漏引题进入 Verifier 题库。策略 CI 的「省 X token」是复用题的问答用量。实际总用量还包含裁判，倍率门禁继续按全套题的问答用量计算。六阶段实测中，无关反馈跳过生成，两组答案比对的 Token 均增加。见[交付报告 §3.3](docs/submission/challenge05-report.md#33-c4-消融与帕累托成本曲线知识更新爆炸半径回归phase-0--phase-5f)。
+在「版本与对照 → 变更记录」可查看知识发布停用的策略规则、夜间自测的召回与引用命中数，以及策略 CI 复用的题数。知识发布立即停用依赖旧文档的规则，有新证据后夜间可删除或重学，可能需要多轮。夜间自测按项目与角色分别记录进度，漏引题进入 Verifier 题库。策略 CI 的「省 X token」是复用题的问答用量。实际总用量还包含裁判，倍率门禁继续按全套题的问答用量计算。
+
+决策模型的 Phase 3 答案比对实验因用量增加及纯措辞误判而撤回。知识发布恢复由生成模型批量比对并生成摘要。原始数据见[交付报告 §3.3](docs/submission/challenge05-report.md#33-c4-消融与帕累托成本曲线知识更新爆炸半径回归phase-0--phase-5f)。
 
 ### 统一 CLI 命令
 
@@ -45,7 +47,7 @@ npm run harness -- revert <commit>
 | --- | --- |
 | [赛题 5 交付总报告](docs/submission/challenge05-report.md) | 对照赛题 5 五项要求的一体化技术报告（架构、Prompt/按桶 diff、126 题 10/10 全题型与校准双裁判、24 条 CI 与多日漂移/跨日共振消融、成本与贡献声明） |
 | [架构与分阶段开发 Spec](docs/spec/evo-harness.md) | Phase 0–5 实现契约、四条架构不变量、C1–C6 验收门禁与 Phase 6–8 科研延展 |
-| [决策模型与知识漂移 Spec](docs/spec/decisions-and-drift.md) | 本轮六阶段设计，包括规则观察态、策略 CI 差分复用与夜间召回自测 |
+| [决策模型与知识漂移 Spec](docs/spec/decisions-and-drift.md) | 原始六阶段设计，现行行为见架构 Spec 与交付报告 |
 | [一轮精调与加固 Spec](docs/spec/evo-harness-refinement.md) | Phase 5A–5E 首轮审核精简、证伪回退纪律与量化门禁归档 |
 | [二轮深度精调与补全 Spec](docs/spec/evo-harness-refinement-r2.md) | Phase 5F–5J 二轮缺陷闭环、126 题全题型消融与异构双裁判 Schema 校准归档 |
 | [Verbose 动态交互工作台 Spec](docs/spec/evo-harness-verbose-ui.md) | 全链路真实 SSE 推流协议、嵌套执行树、活体双轨仓库树与双流对照控制台设计 |
