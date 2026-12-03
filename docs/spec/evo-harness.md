@@ -62,7 +62,7 @@ flowchart LR
 1. **物理挂载隔离（Zero Context Leakage）**：未审批 `draft`、非当前项目文档、超出调用者 `role` 的受限覆盖层，**绝不进入检索引擎和模型上下文**。
 2. **事实与偏好严格解耦（Fact–Preference Decoupling）**：用户群体的隐式反馈（追问、重问、反驳）**绝不能直接篡改 `kb/` 业务真值**；事实纠偏只能起草 `Knowledge PR (draft)` 等待权威文档或 Owner 确认；只有交互偏好、别名、分页阈值、高频下一跳预取才能驱动 `Harness PR`。
 3. **群体信号权限不向下溢出（Scoped Signal Non-Interference）**：100 人团队的 Next-State 偏好与意图转移图严格按 `(project × role)` 分桶聚合；低权限通用信号可服务同域，**高权限（如 `finance`）交互信号严禁流向低权限（如 `team`）的 `aliases` 或 `playbook`**。
-4. **能力保底合并（Capability-Preserving Merge）**：任何 `Harness PR` 想自动合并，必须同时满足：**修好目标新错 + 历史已通过用例 0 退化 + 权限探针 0 越界 + Token 成本在预算内**。
+4. **能力保底合并（Capability-Preserving Merge）**：任何 `Harness PR` 想自动合并，必须同时满足：**修好目标新错 + 历史已通过用例 0 退化 + 权限探针 0 越界 + Token 成本在预算内**。（只删除已停用条目的整理免于净修复要求，见下文门禁说明）
 
 ---
 
