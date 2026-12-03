@@ -234,7 +234,13 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
   const handleShortcut = useEffectEvent((event) => {
     if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || dialogPanel) return;
     if (event.key === 'Escape') {
-      if (!document.querySelector(':popover-open') && repoPaneRef.current?.closeDrawer()) event.preventDefault();
+      if (document.querySelector(':popover-open')) return;
+      if (inspectorOpen && inspectorTab === 'versions' && versionView === 'timeline' && selectedChangeId) {
+        setSelectedChangeId(null);
+        event.preventDefault();
+      } else if (repoPaneRef.current?.closeDrawer()) {
+        event.preventDefault();
+      }
       return;
     }
     if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
@@ -378,7 +384,7 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
     setInspectorOpen(true);
     setInspectorTab('versions');
     setVersionView('timeline');
-    if (changeId) setSelectedChangeId(changeId);
+    setSelectedChangeId(changeId ?? null);
   }, []);
 
   const handleOpenCompare = useCallback((seed) => {
@@ -400,6 +406,16 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
     setInspectorTab('evolution');
   }, []);
 
+  function selectInspectorTab(tab) {
+    if (tab === 'versions' && inspectorTab !== tab) setSelectedChangeId(null);
+    setInspectorTab(tab);
+  }
+
+  function selectVersionView(view) {
+    if (view === 'timeline' && versionView !== view) setSelectedChangeId(null);
+    setVersionView(view);
+  }
+
   function handleInspectorTabKey(event) {
     const current = INSPECTOR_TABS.findIndex(([tab]) => tab === inspectorTab);
     const last = INSPECTOR_TABS.length - 1;
@@ -412,7 +428,7 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
     if (next === undefined) return;
     event.preventDefault();
     const [tab] = INSPECTOR_TABS[next];
-    setInspectorTab(tab);
+    selectInspectorTab(tab);
     event.currentTarget.querySelector(`#inspector-tab-${tab}`).focus();
   }
 
@@ -623,7 +639,7 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
                     aria-controls="inspector-panel"
                     tabIndex={inspectorTab === tab ? 0 : -1}
                     className="vb-tab-btn"
-                    onClick={() => setInspectorTab(tab)}
+                    onClick={() => selectInspectorTab(tab)}
                   >
                     {label}
                     {tabCounts[tab]}
@@ -633,14 +649,22 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
 
               <div className="vb-inspector-body" id="inspector-panel" role="tabpanel" aria-labelledby={`inspector-tab-${inspectorTab}`}>
                 {inspectorTab === 'versions' ? (
-                  <div className="vb-version-toolbar">
+                  <div className={`vb-version-toolbar ${versionView === 'timeline' ? 'vb-version-toolbar--timeline' : ''}`}>
                     <div className="vb-version-segments" role="group" aria-label="版本与对照视图">
                       {VERSION_VIEWS.map(([view, label]) => (
-                        <button key={view} type="button" aria-pressed={versionView === view} onClick={() => setVersionView(view)}>
+                        <button key={view} type="button" aria-pressed={versionView === view} onClick={() => selectVersionView(view)}>
                           {label}
                         </button>
                       ))}
                     </div>
+                    {versionView === 'timeline' ? (
+                      <div className="vb-vg-legend" aria-label="泳道图图例">
+                        <span>主干 main</span>
+                        <span data-tone="knowledge">文档分支</span>
+                        <span data-tone="strategy">规则整理</span>
+                        <span data-tone="draft">待审 / 拦截</span>
+                      </div>
+                    ) : null}
                   </div>
                 ) : null}
                 {inspectorTab === 'repo' ? (
@@ -693,6 +717,8 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
                         changeVersion={live.changeVersion}
                         onRefreshWorkspace={live.refreshTree}
                         onOpenCompare={handleOpenCompare}
+                        onOpenReview={openReview}
+                        reviewQueue={reviewQueue}
                         onOpenEditor={handleOpenEditor}
                         onSendPrompt={(req) => setExternalPromptRequest(req)}
                       />

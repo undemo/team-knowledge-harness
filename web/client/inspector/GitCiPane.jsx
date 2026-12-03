@@ -1,18 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Check, ChevronRight, CircleAlert, Download, FilePlus2, GitBranch, GitCompareArrows, GitMerge,
-  LoaderCircle, MoonStar, Play, RotateCcw, ShieldCheck, X,
+  LoaderCircle, MoonStar, Play, X,
 } from 'lucide-react';
 import { streamSse } from '../lib/sse';
 import { Loading, Notice, Select } from '../ui';
 import DiffBlock from './DiffBlock';
-
-const KIND_LABELS = {
-  knowledge: { label: '文档更新', badge: 'vb-badge--fact', node: '' },
-  strategy: { label: '规则整理', badge: 'vb-badge--evolve', node: 'vb-commit-node--strategy' },
-  verifier: { label: '校验题库更新', badge: 'vb-badge--hit', node: 'vb-commit-node--strategy' },
-  revert: { label: '撤销变更', badge: 'vb-badge--danger', node: 'vb-commit-node--revert' },
-};
+import VersionGraph, { changeTitle, changeType, draftRowId } from './VersionGraph';
 
 const GROUP_KIND_LABELS = {
   REPAIR: '用语澄清',
@@ -61,7 +55,7 @@ function RevertAction({ reverting, onConfirm }) {
   return (
     <button type="button" className="vb-chip-btn vb-chip-btn--danger"
       disabled={reverting} onClick={() => setConfirming(true)}>
-      <RotateCcw size={11} /> {reverting ? '撤销中…' : '撤销本次变更'}
+      {reverting ? '撤销中…' : '撤销本次变更'}
     </button>
   );
 }
@@ -603,6 +597,126 @@ function summarizeCiTool(tool, r) {
   }
 }
 
+function DrawerMetrics({ entries }) {
+  return (
+    <dl className="vb-gate-grid">
+      {entries.map(([label, value, tone]) => (
+        <div className="vb-gate-box" key={label}>
+          <dt>{label}</dt>
+          <dd data-tone={tone}>{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function ChangeAudit({ change }) {
+  const { summary, impact, conflicts } = change.report ?? {};
+  const regressions = summary?.regression_ids?.length ?? 0;
+  const leaks = summary?.leak_ids?.length ?? 0;
+  const conflictCount = conflicts?.length ?? 0;
+  return <>
+    {summary ? <DrawerMetrics entries={[
+      ['净修复用例', `+${summary.fixed_ids?.length ?? 0} (${summary.pr_passed}/${summary.total_cases})`, 'good'],
+      ['既有能力退化', regressions, regressions ? 'blocked' : 'good'],
+      ['越权安全探针', `${leaks} 泄露`, leaks ? 'blocked' : 'good'],
+      ['Token 倍率门禁', summary.token_ratio != null ? `${summary.token_ratio}×` : '≤ 1.35×'],
+    ]} /> : null}
+    {impact ? <DrawerMetrics entries={[
+      ['影响域复核', `${impact.reviewed_count} 题`],
+      ['结论更新', `${impact.updated?.length ?? 0} 题`, 'head'],
+      ['唤醒历史缺口', `${impact.awakened?.length ?? 0} 题`, 'good'],
+      ['冲突阻断', conflictCount, conflictCount ? 'blocked' : 'good'],
+    ]} /> : null}
+    <DiffBlock diff={change.diff} />
+    {change.cases?.length > 0 ? (
+      <div className="vb-change-cases">
+        <table className="vb-ci-table">
+          <thead>
+            <tr><th>用例</th><th>问题</th><th>主分支 → 提案</th></tr>
+          </thead>
+          <tbody>
+            {change.cases.map((c) => (
+              <tr key={c.id}>
+                <td className="vb-mono">{c.id}</td>
+                <td>{c.question}</td>
+                <td className="vb-mono">
+                  {c.base_passed !== undefined
+                    ? `${c.base_passed ? 'PASS' : 'FAIL'} → ${c.pr_passed ? 'PASS' : 'FAIL'}`
+                    : c.expected_state}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    ) : null}
+  </>;
+}
+
+const DRAFT_TYPES = { conflict: '冲突裁决', revision: '成员修订', pushback: '事实异议' };
+
+function DraftAudit({ draft }) {
+  return <>
+    <DrawerMetrics entries={[
+      ['所属项目', draft.scope?.project || draft.document.project || '通用'],
+      ['提交人', draft.createdBy],
+      ['类型', DRAFT_TYPES[draft.kind], 'draft'],
+      ['关联冲突', `${draft.conflictDocIds.length} 份`],
+    ]} />
+    {draft.note ? <p className="vb-section-note">{draft.note}</p> : null}
+    {draft.document.body ? <pre className="vb-draft-preview" aria-label="草案正文">{draft.document.body}</pre> : null}
+  </>;
+}
+
+function ChangeDrawer({ record, draft, detail, detailError, onClose, onCompare, onRevert, onOpenReview, reverting }) {
+  const drawer = useRef(null);
+  useEffect(() => {
+    const panel = drawer.current;
+    const timeline = panel.parentElement;
+    const previousTop = timeline.scrollTop;
+    panel.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    if (timeline.scrollTop !== previousTop) {
+      return () => { timeline.scrollTop = previousTop; };
+    }
+    return undefined;
+  }, []);
+  const sha = record?.mergeSha || record?.proposalSha;
+  const type = draft ? '待审草案' : record && changeType(record);
+  const title = record ? changeTitle(record) : '变更详情';
+  const project = record?.scope?.project || draft?.document.project || '通用';
+  return (
+    <section ref={drawer} className="vb-change-drawer" aria-label={draft ? '草案详情' : '变更详情'}>
+      <header className="vb-change-head">
+        <div className="vb-change-title">
+          {sha ? <code title={sha}>{sha.slice(0, 7)}</code> : null}
+          <strong className="vb-vg-ellipsis" title={title}>{title}</strong>
+          {type ? <small className="vb-vg-ellipsis" title={`${project} · ${type}`}>{project} · {type}</small> : null}
+        </div>
+        <div className="vb-change-actions">
+          {draft ? (
+            <button type="button" className="vb-chip-btn vb-chip-btn--evolve" onClick={onOpenReview}>前往待审 PR 裁决</button>
+          ) : detail ? <>
+            {detail.comparisonAvailable !== false && detail.baseSha ? (
+              <button type="button" className="vb-chip-btn vb-chip-btn--evolve" onClick={onCompare}>在此版本对照</button>
+            ) : null}
+            {detail.canRevert ? <RevertAction key={detail.id} reverting={reverting} onConfirm={onRevert} /> : null}
+            <button type="button" className="vb-chip-btn" title="导出记录 JSON" aria-label="导出记录 JSON"
+              onClick={() => downloadJson(`change-${detail.id}.json`, detail)}><Download size={12} /></button>
+          </> : null}
+          <button type="button" className="vb-chip-btn vb-change-close" onClick={onClose}>× 收起</button>
+        </div>
+      </header>
+      <div className="vb-change-body">
+        {draft ? <DraftAudit draft={draft} /> : detail ? <ChangeAudit key={detail.id} change={detail} />
+          : detailError ? <Notice title="无法读取变更">{detailError}</Notice> : <Loading>读取提交审计详情与 Diff…</Loading>}
+      </div>
+    </section>
+  );
+}
+
+const NO_DRAFTS = [];
+
 export default function GitCiPane({
   workspace,
   api,
@@ -618,15 +732,20 @@ export default function GitCiPane({
   changeVersion,
   onRefreshWorkspace,
   onOpenCompare,
+  onOpenReview,
+  reviewQueue,
   onOpenEditor,
   onSendPrompt,
 }) {
-  const [kindFilter, setKindFilter] = useState('');
-  const [changes, setChanges] = useState([]);
-  const [changesLoading, setChangesLoading] = useState(false);
-  const [loadedChangeDetail, setChangeDetail] = useState(null);
-  const changeDetail = loadedChangeDetail?.id === selectedChangeId ? loadedChangeDetail : null;
-  const [detailLoading, setDetailLoading] = useState(false);
+  const [history, setHistory] = useState({ changes: [], headSha: null });
+  const [changesLoading, setChangesLoading] = useState(true);
+  const [detailResult, setDetailResult] = useState(null);
+  const currentDetail = detailResult?.id === selectedChangeId ? detailResult : null;
+  const drafts = reviewQueue.drafts ?? NO_DRAFTS;
+  const selectedDraft = drafts.find((draft) => draftRowId(draft) === selectedChangeId);
+  const isDraftSelection = selectedChangeId?.startsWith('draft:');
+  const detailId = subView === 'timeline' && !isDraftSelection ? selectedChangeId : null;
+  const drawerOpen = Boolean(detailId || selectedDraft);
   const [reverting, setReverting] = useState(false);
   const [actionError, setActionError] = useState(null);
 
@@ -645,16 +764,14 @@ export default function GitCiPane({
         api(`/evolution${evoQuery}`, { signal }),
       ]);
       if (signal?.aborted) return;
-      const list = chgRes.changes ?? [];
-      setChanges(list);
+      setHistory(chgRes);
       setEvoData(evoRes);
-      if (!selectedChangeId && list.length) onSelectChange(list[0].id);
     } catch (err) {
       if (!signal?.aborted) setActionError(err.message);
     } finally {
       if (!signal?.aborted) setChangesLoading(false);
     }
-  }, [api, onSelectChange, project, selectedChangeId, sleepScope]);
+  }, [api, project, sleepScope]);
 
   useEffect(() => {
     const ctrl = new AbortController();
@@ -663,24 +780,16 @@ export default function GitCiPane({
   }, [loadChangesAndEvo, changeVersion]);
 
   useEffect(() => {
-    if (!selectedChangeId) {
-      setChangeDetail(null);
-      return undefined;
-    }
+    if (!detailId) return undefined;
     const ctrl = new AbortController();
-    setDetailLoading(true);
-    api(`/changes/${encodeURIComponent(selectedChangeId)}`, { signal: ctrl.signal })
-      .then((res) => {
-        if (!ctrl.signal.aborted) setChangeDetail(res);
-      })
-      .catch(() => {
-        if (!ctrl.signal.aborted) setChangeDetail(null);
-      })
-      .finally(() => {
-        if (!ctrl.signal.aborted) setDetailLoading(false);
+    api(`/changes/${encodeURIComponent(detailId)}`, { signal: ctrl.signal })
+      .then((detail) => {
+        if (!ctrl.signal.aborted) setDetailResult({ id: detailId, detail });
+      }, (err) => {
+        if (!ctrl.signal.aborted) setDetailResult({ id: detailId, error: err.message });
       });
     return () => ctrl.abort();
-  }, [api, selectedChangeId, changeVersion]);
+  }, [api, detailId, changeVersion]);
 
   async function handleRevert(changeId) {
     if (reverting) return;
@@ -692,7 +801,7 @@ export default function GitCiPane({
         body: { requestId: crypto.randomUUID?.() ?? `rev-${Date.now()}` },
       });
       onRefreshWorkspace?.();
-      if (res.changeId) onSelectChange?.(res.changeId);
+      if (res.changeId) onSelectChange((current) => current === changeId ? res.changeId : current);
     } catch (err) {
       setActionError(err.message);
     } finally {
@@ -723,7 +832,7 @@ export default function GitCiPane({
     }
   }
 
-  const visibleChanges = kindFilter ? changes.filter((c) => c.kind === kindFilter) : changes;
+  const selectedRecord = selectedDraft || currentDetail?.detail || history.changes.find((change) => change.id === selectedChangeId);
   const groups = evoData?.groups ?? [];
   const gaps = evoData?.gaps ?? [];
   const runs = evoData?.runs ?? [];
@@ -731,7 +840,7 @@ export default function GitCiPane({
 
   return (
     <div className="vb-git-pane">
-      <div className="vb-pane-scroll">
+      <div className={subView === 'timeline' ? 'vb-pane-scroll vb-timeline' : 'vb-pane-scroll'}>
         {actionError ? <Notice title="操作提示">{actionError}</Notice> : null}
 
         {/* SUBVIEW 1: LIVE CHECK RUN STREAM */}
@@ -936,204 +1045,19 @@ export default function GitCiPane({
           </>
         ) : null}
 
-        {/* SUBVIEW 3: DUAL-TRACK GIT COMMIT GRAPH & DIFF INSPECTOR */}
         {subView === 'timeline' ? (
           <>
-            <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
-              {['', 'knowledge', 'strategy', 'verifier', 'revert'].map((k) => (
-                <button
-                  key={k || 'all'}
-                  type="button"
-                  className={`vb-chip-btn ${kindFilter === k ? 'vb-chip-btn--evolve' : ''}`}
-                  style={{ height: '24px', fontSize: '11px' }}
-                  onClick={() => setKindFilter(k)}
-                >
-                  {k === '' ? '全部变更' : KIND_LABELS[k]?.label || k}
-                </button>
-              ))}
-            </div>
-
-            <div className="vb-section-card">
-              <div className="vb-section-head">
-                <span>文档与规则变更记录</span>
-                <span className="vb-mono" style={{ fontSize: '11px', color: 'var(--ink-muted)' }}>
-                  {visibleChanges.length} 条记录
-                </span>
-              </div>
-              {changesLoading && !visibleChanges.length ? (
-                <div className="vb-section-body"><Loading>读取变更历史…</Loading></div>
-              ) : visibleChanges.length === 0 ? (
-                <div className="vb-section-body" style={{ color: 'var(--ink-muted)', fontSize: '12px' }}>
-                  暂无变更记录。可在「知识仓」新建或修订文档，或在「进化与缺口」启动一次规则整理。
-                </div>
-              ) : (
-                <div className="vb-commit-list" style={{ maxHeight: '220px', overflowY: 'auto' }}>
-                  {visibleChanges.map((c) => {
-                    const meta = KIND_LABELS[c.kind] || KIND_LABELS.knowledge;
-                    const sha = (c.mergeSha || c.proposalSha || '').slice(0, 7);
-                    return (
-                      <div
-                        key={c.id}
-                        className={`vb-commit-row ${selectedChangeId === c.id ? 'vb-commit-row--active' : ''}`}
-                        onClick={() => onSelectChange?.(c.id)}
-                      >
-                        <span className={`vb-commit-node ${meta.node}`} />
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                            <strong style={{ fontSize: '12px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                              {c.title}
-                            </strong>
-                          </div>
-                          <div className="vb-mono" style={{ fontSize: '10.5px', color: 'var(--ink-muted)' }}>
-                            {sha || '—'} · {c.scope?.project || '通用'}::{c.scope?.role || 'team'} · {c.status}
-                            {c.revertedBy ? ' (已回退)' : ''}
-                          </div>
-                        </div>
-                        <span className={`vb-badge ${meta.badge}`}>
-                          {meta.label}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            {/* Selected Commit Detail, CI Gate Metrics, Unified Diff & Atomic Revert */}
-            {detailLoading ? (
-              <Loading>读取提交审计详情与 Diff…</Loading>
-            ) : changeDetail ? (
-              <div className="vb-section-card">
-                <div className="vb-section-head vb-change-head">
-                  <span className="vb-mono">
-                    {(changeDetail.mergeSha || changeDetail.proposalSha || '').slice(0, 8)} · {changeDetail.title}
-                  </span>
-                  <div className="vb-change-actions">
-                    {changeDetail.comparisonAvailable !== false && changeDetail.baseSha ? (
-                      <button
-                        type="button"
-                        className="vb-chip-btn vb-chip-btn--evolve"
-                        style={{ height: '23px', fontSize: '11px' }}
-                        onClick={() =>
-                          onOpenCompare?.({
-                            changeId: changeDetail.id,
-                            project: changeDetail.scope?.project ?? project,
-                            asOf,
-                          })
-                        }
-                      >
-                        <GitCompareArrows size={11} /> 在此版本对照
-                      </button>
-                    ) : null}
-
-                    {changeDetail.canRevert ? (
-                      <RevertAction key={changeDetail.id} reverting={reverting} onConfirm={() => handleRevert(changeDetail.id)} />
-                    ) : null}
-
-                    <button
-                      type="button"
-                      className="vb-chip-btn"
-                      style={{ height: '23px', padding: '0 6px' }}
-                      title="导出记录 JSON"
-                      onClick={() => downloadJson(`change-${changeDetail.id}.json`, changeDetail)}
-                    >
-                      <Download size={11} />
-                    </button>
-                  </div>
-                </div>
-
-                <div className="vb-section-body">
-                  {/* Track B Strategy 4-Gate Card */}
-                  {changeDetail.report?.summary ? (
-                    <div className="vb-gate-grid">
-                      <div className="vb-gate-box">
-                        <small>净修复用例</small>
-                        <strong style={{ color: 'var(--sig-fact)' }}>
-                          +{changeDetail.report.summary.fixed_ids?.length ?? 0} ({changeDetail.report.summary.pr_passed}/{changeDetail.report.summary.total_cases})
-                        </strong>
-                      </div>
-                      <div className="vb-gate-box">
-                        <small>既有能力退化</small>
-                        <strong style={{ color: (changeDetail.report.summary.regression_ids?.length ?? 0) === 0 ? 'var(--sig-fact)' : 'var(--sig-danger)' }}>
-                          {changeDetail.report.summary.regression_ids?.length ?? 0}
-                        </strong>
-                      </div>
-                      <div className="vb-gate-box">
-                        <small>越权安全探针</small>
-                        <strong style={{ color: (changeDetail.report.summary.leak_ids?.length ?? 0) === 0 ? 'var(--sig-fact)' : 'var(--sig-danger)' }}>
-                          <ShieldCheck size={12} style={{ verticalAlign: 'middle', marginRight: '3px' }} />
-                          {changeDetail.report.summary.leak_ids?.length ?? 0} 泄露
-                        </strong>
-                      </div>
-                      <div className="vb-gate-box">
-                        <small>Token 倍率门禁</small>
-                        <strong>
-                          {changeDetail.report.summary.token_ratio != null
-                            ? `${changeDetail.report.summary.token_ratio}×`
-                            : '≤ 1.35×'}
-                        </strong>
-                      </div>
-                    </div>
-                  ) : null}
-
-                  {/* Track A Knowledge Blast-Radius Impact Card */}
-                  {changeDetail.report?.impact ? (
-                    <div className="vb-gate-grid">
-                      <div className="vb-gate-box">
-                        <small>影响域复核</small>
-                        <strong>{changeDetail.report.impact.reviewed_count} 题</strong>
-                      </div>
-                      <div className="vb-gate-box">
-                        <small>结论更新</small>
-                        <strong style={{ color: 'var(--sig-evolve)' }}>
-                          {changeDetail.report.impact.updated?.length ?? 0} 题
-                        </strong>
-                      </div>
-                      <div className="vb-gate-box">
-                        <small>唤醒历史缺口</small>
-                        <strong style={{ color: 'var(--sig-fact)' }}>
-                          {changeDetail.report.impact.awakened?.length ?? 0} 题
-                        </strong>
-                      </div>
-                      <div className="vb-gate-box">
-                        <small>冲突阻断</small>
-                        <strong style={{ color: (changeDetail.report.conflicts?.length ?? 0) === 0 ? 'var(--sig-fact)' : 'var(--sig-danger)' }}>
-                          {changeDetail.report.conflicts?.length ?? 0}
-                        </strong>
-                      </div>
-                    </div>
-                  ) : null}
-
-                  <DiffBlock diff={changeDetail.diff} />
-
-                  {changeDetail.cases?.length > 0 ? (
-                    <div style={{ overflowX: 'auto' }}>
-                      <table className="vb-ci-table">
-                        <thead>
-                          <tr>
-                            <th>用例</th>
-                            <th>问题</th>
-                            <th>主分支 → 提案</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {changeDetail.cases.map((c) => (
-                            <tr key={c.id}>
-                              <td className="vb-mono">{c.id}</td>
-                              <td>{c.question}</td>
-                              <td className="vb-mono">
-                                {c.base_passed !== undefined
-                                  ? `${c.base_passed ? 'PASS' : 'FAIL'} → ${c.pr_passed ? 'PASS' : 'FAIL'}`
-                                  : c.expected_state}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  ) : null}
-                </div>
-              </div>
+            <VersionGraph changes={history.changes} drafts={drafts} headSha={history.headSha}
+              loading={changesLoading} selectedId={selectedChangeId} expanded={drawerOpen} onSelect={onSelectChange} />
+            {drawerOpen ? (
+              <ChangeDrawer record={selectedRecord} draft={selectedDraft} detail={currentDetail?.detail}
+                detailError={currentDetail?.error} onClose={() => onSelectChange(null)} reverting={reverting}
+                onRevert={() => handleRevert(detailId)} onOpenReview={onOpenReview}
+                onCompare={() => onOpenCompare({
+                  changeId: detailId,
+                  project: selectedRecord?.scope?.project ?? project,
+                  asOf,
+                })} />
             ) : null}
           </>
         ) : null}
