@@ -34,12 +34,22 @@ function renderWithCitations(answerText, citations, citationTitles, onSelectCita
     );
   }
 
-  // Replace [doc-id] with markdown link tokens (#cite:index:docId) so ReactMarkdown renders inline buttons cleanly
+  const citationPattern = /\[([A-Za-z0-9_-]{3,80})\]/g;
   const indexById = new Map(citations.map((id, idx) => [id, idx + 1]));
-  const transformed = answerText.replace(/\[([A-Za-z0-9_-]{3,80})\]/g, (full, id) => {
+  const quotes = [];
+  const transformed = answerText.replace(citationPattern, (full, id, offset) => {
     const num = indexById.get(id);
     if (!num) return full;
-    return `[${num}](#cite:${encodeURIComponent(id)})`;
+    const quote = answerText.slice(0, offset)
+      .replace(citationPattern, (token, citedId) => indexById.has(citedId) ? '' : token)
+      .replace(/\*\*|`/g, '')
+      .replace(/[。！？；\s]+$/, '')
+      .split(/[。！？；\n]/)
+      .at(-1)
+      .trim();
+    const quoteIndex = quotes.length;
+    quotes.push(quote);
+    return `[${num}](#cite:${encodeURIComponent(id)}:${quoteIndex})`;
   });
 
   return (
@@ -48,14 +58,15 @@ function renderWithCitations(answerText, citations, citationTitles, onSelectCita
       components={{
         a({ href, children }) {
           if (href?.startsWith('#cite:')) {
-            const docId = decodeURIComponent(href.slice(6));
+            const [, encodedId, index] = href.split(':');
+            const docId = decodeURIComponent(encodedId);
             const title = citationTitles?.[docId] ?? docId;
             return (
               <button
                 type="button"
                 className="vb-cite-chip"
                 title={`点击在右栏定位原文：${title} (${docId})`}
-                onClick={() => onSelectCitation?.(docId)}
+                onClick={() => onSelectCitation?.(docId, quotes[index])}
               >
                 [{children}]
               </button>
@@ -216,13 +227,14 @@ export default function AnswerBlock({
 
   if (!text && !isStreaming) return null;
 
-  function selectCitation(docId) {
+  function selectCitation(docId, quote) {
     onSelectDoc?.({
       docId,
       ref: trace.revision,
       asOf: trace.as_of,
       tail: trace.page_in_doc_ids?.includes(docId),
       title: citationTitles[docId] ?? docId,
+      quote,
     });
   }
 

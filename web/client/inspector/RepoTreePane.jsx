@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { locatePassage } from '../lib/passage';
 import { Loading, Notice, Select } from '../ui';
 import DiffBlock from './DiffBlock';
 
@@ -166,6 +167,15 @@ export default function RepoTreePane({
   useLayoutEffect(() => {
     if (editing || !treeReady || !fileContent) return;
     const body = drawerBody.current;
+    const passage = fileText.current && selectedFile.quote
+      ? locatePassage(fileText.current, selectedFile.quote)
+      : null;
+    if (passage) {
+      const rect = passage.getBoundingClientRect();
+      body.scrollTop += rect.top - body.getBoundingClientRect().top - (body.clientHeight - rect.height) / 2;
+      CSS.highlights?.set('zx-cite', new Highlight(passage));
+      return () => CSS.highlights?.delete('zx-cite');
+    }
     const match = fileText.current && selectedFile.terms?.length
       ? findTextMatch(fileText.current, selectedFile.terms)
       : null;

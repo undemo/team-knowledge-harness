@@ -1284,6 +1284,8 @@ pre,
   filter: brightness(1.12);
 }
 
+::highlight(zx-cite) { background-color: var(--sig-fact-border); }
+
 .vb-answer-footer {
   display: flex;
   flex-wrap: wrap;
