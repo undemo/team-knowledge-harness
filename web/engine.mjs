@@ -475,8 +475,11 @@ function filterStrategyReport(report, cases, context, fullCaseCount) {
       /bounds/.test(err.message) ? '检索参数超出允许范围' :
       /existing CI case/i.test(err.message) ? '变更修改了既有回归用例' : '文件未通过静态校验',
   }));
+  if (summary?.reused_case_ids) {
+    summary.reused_case_ids = summary.reused_case_ids.filter((id) => caseIds.has(id));
+  }
   if (summary && rows.length !== fullCaseCount) {
-    for (const key of ['base_tokens', 'pr_tokens', 'token_ratio']) delete summary[key];
+    for (const key of ['base_tokens', 'pr_tokens', 'token_ratio', 'saved_tokens']) delete summary[key];
   }
   return {
     pass: report.pass, as_of: report.as_of, changed_files: report.changed_files,

@@ -77,6 +77,13 @@ export function sanitizeEventForActor(event, rawData, actor, buildForActor = nul
     return cleaned;
   }
 
+  if (event === 'job.stage' && rawData.summary?.reused_case_ids) {
+    const summary = { ...rawData.summary };
+    delete summary.reused_case_ids;
+    delete summary.saved_tokens;
+    return { ...rawData, summary };
+  }
+
   if (rawData.purpose === 'sleep_reflect_curate' && !actor.includeTeam) {
     return null;
   }

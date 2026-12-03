@@ -368,6 +368,35 @@ describe('Phase 4 — Scoped Collective Implicit Signals & Sleep-Time RSI', () =
     assert.equal(rejectedLog.length, 3);
   });
 
+  it('reuses unchanged scoped cases without asking or grading again on main', async () => {
+    store.writeDoc(doc({ body: 'Company VPN policy.' }));
+    store.writeHarness('playbook', {
+      rules: [{ id: 'pb_001', bucket: '星火增长::team', kind: 'answer_policy', trigger: 'VPN', instruction: 'Mention SSO' }],
+    });
+    store.writeHarness('ci-suite', { cases: ['星火增长', '青云创作者'].map((project, i) => ({
+      id: `vpn-${i}`, project, question: `VPN for ${project}?`, expected_state: 'RESOLVED', expected_answer: 'VPN',
+    })) });
+    store.commit('Seed scoped CI cases');
+    store.createBranch('pr/scoped');
+    store.writeHarness('playbook', { rules: [] });
+    store.commit('Remove project rule');
+    store.checkout('main');
+
+    const llm = mockRouter([
+      [(s) => s.includes('Semantic CI grader'), (_, u) => ({
+        results: JSON.parse(u).map(({ id }) => ({ id, answer_ok: true, leaked: false })),
+      })],
+      [() => true, { action: 'answer', state: 'RESOLVED', answer: 'VPN', citations: ['doc-1'] }],
+    ]);
+    const report = await reviewHarnessPR(store, { branch: 'pr/scoped', asOf: '2026-11-05', complete: llm.complete });
+    assert.deepEqual(report.summary.reused_case_ids, ['vpn-1']);
+    assert.equal(report.summary.saved_tokens, 100);
+    assert.equal(report.summary.base_tokens, 200);
+    assert.equal(report.tokens, 500);
+    assert.equal(llm.calls.filter(({ userPrompt }) => userPrompt.includes('Question: VPN for 青云创作者?')).length, 1);
+    assert.deepEqual(JSON.parse(llm.calls.at(-1).userPrompt).map(({ id }) => id), ['vpn-0']);
+  });
+
   it('blocks CI governance knob tampering and retrieval bound violations at 0 LLM calls', async () => {
     store.writeDoc(doc({ id: 'alder-seats', project: 'Alder', body: 'Alder limit is 18 seats.' }));
     store.writeHarness('ci-suite', {

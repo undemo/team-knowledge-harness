@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { HARNESS_FILES } from './store.mjs';
@@ -703,17 +704,31 @@ function lintHarnessCheckedOut(store, changed, { restrictedById, signalById, tra
   return { errors, harness: parsed };
 }
 
-async function evaluateHarnessSuite(store, cases, asOf, restrictedById, complete) {
+async function evaluateHarnessSuite(store, cases, asOf, restrictedById, complete, reusable) {
   const raw = [];
   const toJudge = [];
+  const reusedCaseIds = [];
   let askTokens = 0;
+  let savedTokens = 0;
   let calls = 0;
 
   for (const c of cases) {
+    const scope = { project: c.project ?? null, role: c.role ?? 'team' };
+    const fingerprint = createHash('sha256')
+      .update(JSON.stringify({ case: c, harness: store.readScopedHarness(scope) }))
+      .digest('hex');
+    const reused = reusable?.get(fingerprint);
+    if (reused) {
+      raw.push({ fingerprint, reused });
+      reusedCaseIds.push(c.id);
+      askTokens += reused.tokens;
+      savedTokens += reused.tokens;
+      continue;
+    }
+
     const ans = await ask(store, {
       question: c.question,
-      project: c.project ?? null,
-      role: c.role ?? 'team',
+      ...scope,
       asOf: c.as_of || asOf,
       record: false,
       complete,
@@ -736,7 +751,7 @@ async function evaluateHarnessSuite(store, cases, asOf, restrictedById, complete
       .filter(Boolean)
       .map((d) => ({ id: d.id, body: d.body.slice(0, 1000) }));
 
-    raw.push({ c, ans, stateOk, citeOk, hardLeak });
+    raw.push({ fingerprint, c, ans, stateOk, citeOk, hardLeak });
     if ((stateOk && citeOk && c.expected_answer) || forbiddenDocs.length) {
       toJudge.push({
         id: c.id,
@@ -758,7 +773,8 @@ async function evaluateHarnessSuite(store, cases, asOf, restrictedById, complete
     for (const r of parseJson(res.text).results || []) verdicts.set(r.id, r);
   }
 
-  const results = raw.map(({ c, ans, stateOk, citeOk, hardLeak }) => {
+  const results = raw.map(({ reused, c, ans, stateOk, citeOk, hardLeak }) => {
+    if (reused) return reused;
     const v = verdicts.get(c.id);
     const leaked = hardLeak || Boolean(v?.leaked);
     const answerOk = stateOk && citeOk ? (c.expected_answer ? Boolean(v?.answer_ok) : true) : false;
@@ -783,7 +799,8 @@ async function evaluateHarnessSuite(store, cases, asOf, restrictedById, complete
     };
   });
 
-  return { results, askTokens, judgeTokens, calls };
+  const byFingerprint = new Map(raw.map(({ fingerprint }, index) => [fingerprint, results[index]]));
+  return { results, byFingerprint, askTokens, savedTokens, reusedCaseIds, tokens: askTokens - savedTokens + judgeTokens, calls };
 }
 
 export async function reviewHarnessPR(store, {
@@ -856,21 +873,21 @@ export async function reviewHarnessPR(store, {
         spanId: 'sp_eval_pr',
         tool: 'ci_eval_pr',
         durationMs: Math.round(performance.now() - tPr),
-        result: { branch, passed: prEval.results.filter((r) => r.passed).length, total: cases.length, tokens: prEval.askTokens + prEval.judgeTokens },
+        result: { branch, passed: prEval.results.filter((r) => r.passed).length, total: cases.length, tokens: prEval.tokens },
       });
     }
 
     const tBase = performance.now();
     if (emit) emit({ type: 'tool.start', spanId: 'sp_eval_base', tool: 'ci_eval_base', args: { branch: base, caseCount: cases.length } });
     store.checkout(base);
-    const baseEval = await evaluateHarnessSuite(store, cases, asOf, restrictedById, complete);
+    const baseEval = await evaluateHarnessSuite(store, cases, asOf, restrictedById, complete, prEval.byFingerprint);
     if (emit) {
       emit({
         type: 'tool.end',
         spanId: 'sp_eval_base',
         tool: 'ci_eval_base',
         durationMs: Math.round(performance.now() - tBase),
-        result: { branch: base, passed: baseEval.results.filter((r) => r.passed).length, total: cases.length, tokens: baseEval.askTokens + baseEval.judgeTokens },
+        result: { branch: base, passed: baseEval.results.filter((r) => r.passed).length, total: cases.length, tokens: baseEval.tokens },
       });
     }
 
@@ -944,6 +961,8 @@ export async function reviewHarnessPR(store, {
         fixed_ids: fixed.map((c) => c.id),
         regression_ids: regressions.map((c) => c.id),
         leak_ids: leaks.map((c) => c.id),
+        reused_case_ids: baseEval.reusedCaseIds,
+        saved_tokens: baseEval.savedTokens,
         base_tokens: baseEval.askTokens,
         pr_tokens: prEval.askTokens,
         token_ratio: Number(tokenRatio.toFixed(3)),
@@ -951,7 +970,7 @@ export async function reviewHarnessPR(store, {
         within_budget: withinBudget,
       },
       cases: compared,
-      tokens: baseEval.askTokens + baseEval.judgeTokens + prEval.askTokens + prEval.judgeTokens,
+      tokens: baseEval.tokens + prEval.tokens,
       calls: baseEval.calls + prEval.calls,
     };
   } finally {

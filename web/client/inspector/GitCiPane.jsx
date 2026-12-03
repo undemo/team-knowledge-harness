@@ -618,12 +618,18 @@ function ChangeAudit({ change }) {
   const regressions = summary?.regression_ids?.length ?? 0;
   const leaks = summary?.leak_ids?.length ?? 0;
   const conflictCount = conflicts?.length ?? 0;
+  const reusedCases = summary?.reused_case_ids?.length;
+  const savedTokens = summary?.saved_tokens;
   return <>
     {summary ? <DrawerMetrics entries={[
       ['净修复用例', `+${summary.fixed_ids?.length ?? 0} (${summary.pr_passed}/${summary.total_cases})`, 'good'],
       ['既有能力退化', regressions, regressions ? 'blocked' : 'good'],
       ['越权安全探针', `${leaks} 泄露`, leaks ? 'blocked' : 'good'],
       ['Token 倍率门禁', summary.token_ratio != null ? `${summary.token_ratio}×` : '≤ 1.35×'],
+      ...(reusedCases != null ? [[
+        '差分复用',
+        savedTokens != null ? `${reusedCases} 题 · 省 ${savedTokens} token` : `${reusedCases} 题`,
+      ]] : []),
     ]} /> : null}
     {impact ? <DrawerMetrics entries={[
       ['影响域复核', `${impact.reviewed_count} 题`],
