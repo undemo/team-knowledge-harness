@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { ChevronDown, CornerDownLeft, Square } from 'lucide-react';
+import { ArrowUp, ChevronDown, CornerDownLeft, Square } from 'lucide-react';
 import { streamSse } from '../lib/sse';
-import { DateScopeControl, Loading, Notice, Select } from '../ui';
+import { DateScopeControl, Loading, Notice, ProjectControl } from '../ui';
 import AnswerBlock from './AnswerBlock';
 import TraceTree, { applyTraceEvent, createInitialLiveTrace } from './TraceTree';
 
@@ -608,18 +608,7 @@ export default function ExecutionFeed({
           ) : null}
           <div className="vb-composer-bar">
             <div className="vb-composer-scopes">
-              <label className="vb-scope-control">
-                <span className="vb-scope-label">项目</span>
-                <Select
-                  className="vb-scope-select"
-                  aria-label="当前项目范围"
-                  value={project ?? ''}
-                  onChange={(event) => onProjectChange(event.target.value || null)}
-                >
-                  <option value="">自动识别</option>
-                  {projects.map((name) => <option key={name} value={name}>{name}</option>)}
-                </Select>
-              </label>
+              <ProjectControl project={project} projects={projects} onProjectChange={onProjectChange} />
               <DateScopeControl asOf={asOf} anchors={dateAnchors} onChange={onDateChange} />
             </div>
             <div style={{ display: 'flex', gap: '6px' }}>
@@ -635,11 +624,11 @@ export default function ExecutionFeed({
               ) : (
                 <button
                   type="submit"
-                  className="vb-chip-btn vb-btn-primary"
-                  style={{ height: '25px' }}
+                  className="vb-chip-btn vb-send-button"
+                  aria-label="发送"
                   disabled={readOnly || !input.trim()}
                 >
-                  发送 <CornerDownLeft size={12} />
+                  <ArrowUp size={17} aria-hidden="true" />
                 </button>
               )}
             </div>

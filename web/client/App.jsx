@@ -56,8 +56,12 @@ function MemberMenu({ workspace, switching, onSelect, onManage }) {
   return (
     <>
       <button ref={trigger} type="button" className="vb-chip-btn vb-member-trigger" popoverTarget={id}>
-        <span className="vb-scope-label">身份</span>
-        <span>{member.name} · {member.role}</span>
+        <span className="vb-member-avatar">
+          <Avatar member={member} />
+          {member.permission === 'maintainer' ? <span className="vb-member-status" aria-hidden="true" /> : null}
+        </span>
+        <strong>{member.name}</strong>
+        <small>{permissionLabels[member.permission]}</small>
         <ChevronDown size={12} aria-hidden="true" />
       </button>
       <div ref={menu} id={id} popover="auto" className="vb-popover vb-member-popover" role="group" aria-label="切换身份">

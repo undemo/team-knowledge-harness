@@ -1,5 +1,5 @@
 import { useId, useRef } from 'react';
-import { ChevronDown, CircleAlert, History, LoaderCircle } from 'lucide-react';
+import { Check, ChevronDown, CircleAlert, LoaderCircle } from 'lucide-react';
 
 export function Button({ children, variant = 'secondary', size = 'md', className = '', type = 'button', ...props }) {
   return (
@@ -26,30 +26,45 @@ export function Select({ children, ...props }) {
   );
 }
 
+export function ProjectControl({ project, projects, onProjectChange }) {
+  const id = useId();
+  const trigger = useRef(null);
+  const menu = useRef(null);
+
+  return (
+    <>
+      <button ref={trigger} type="button" className="vb-scope-control vb-project-trigger" popoverTarget={id}>
+        <span>项目 · {project ?? '自动识别'}</span><ChevronDown size={12} aria-hidden="true" />
+      </button>
+      <div ref={menu} id={id} popover="auto" className="vb-popover vb-scope-popover vb-project-popover" role="group" aria-label="当前项目范围">
+        {[null, ...projects].map((name) => (
+          <button key={name ?? ''} type="button" className="vb-popover-option" aria-pressed={project === name} onClick={() => {
+            onProjectChange(name);
+            menu.current.hidePopover();
+            trigger.current.focus();
+          }}>
+            {name ?? '自动识别'}{project === name ? <Check size={14} aria-hidden="true" /> : null}
+          </button>
+        ))}
+      </div>
+    </>
+  );
+}
+
 export function DateScopeControl({ asOf, anchors, onChange }) {
   const id = useId();
   const trigger = useRef(null);
   const menu = useRef(null);
 
   return (
-    <div className="vb-date-control vb-scope-control">
-      <label className="vb-date-field">
-        <span className="vb-scope-label">日期</span>
-        <input
-          type="date"
-          className="vb-scope-date"
-          aria-label="业务生效日期"
-          value={asOf}
-          onChange={(e) => onChange(e.target.value)}
-        />
-      </label>
-      {anchors.length ? (
-        <>
-          <button ref={trigger} type="button" className="vb-chip-btn vb-date-anchor-trigger" popoverTarget={id}
-            aria-label="时间轴锚点" title="时间轴锚点">
-            <History size={14} aria-hidden="true" />
-          </button>
-          <div ref={menu} id={id} popover="auto" className="vb-popover vb-date-popover" role="group" aria-label="时间轴锚点">
+    <>
+      <button ref={trigger} type="button" className="vb-scope-control vb-date-trigger" popoverTarget={id}>
+        日期 · {asOf} <ChevronDown size={12} aria-hidden="true" />
+      </button>
+      <div ref={menu} id={id} popover="auto" className="vb-popover vb-scope-popover vb-date-popover" role="group" aria-label="业务生效日期">
+        {anchors.length ? (
+          <section className="vb-date-anchors" aria-label="业务时间锚点">
+            <h2>业务时间锚点</h2>
             {anchors.map(({ date, label }) => (
               <button key={date} type="button" className="vb-popover-option" aria-pressed={date === asOf} onClick={() => {
                 onChange(date);
@@ -60,10 +75,14 @@ export function DateScopeControl({ asOf, anchors, onChange }) {
                 <time className="vb-mono" dateTime={date}>{date}</time>
               </button>
             ))}
-          </div>
-        </>
-      ) : null}
-    </div>
+          </section>
+        ) : null}
+        <label className="vb-date-field">
+          自定义日期
+          <input type="date" className="vb-scope-date" value={asOf} onChange={(event) => onChange(event.target.value)} />
+        </label>
+      </div>
+    </>
   );
 }
 
