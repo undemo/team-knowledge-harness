@@ -628,6 +628,18 @@ function ChangeAudit({ change }) {
       ['唤醒历史缺口', `${impact.awakened?.length ?? 0} 题`, 'good'],
       ['冲突阻断', conflictCount, conflictCount ? 'blocked' : 'good'],
     ]} /> : null}
+    {impact?.updated?.length > 0 ? (
+      <div className="vb-change-cases">
+        <table className="vb-ci-table">
+          <thead><tr><th>问题</th><th>更新摘要</th></tr></thead>
+          <tbody>
+            {impact.updated.map((row) => (
+              <tr key={row.id}><td>{row.question}</td><td>{row.summary}</td></tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    ) : null}
     <DiffBlock diff={change.diff} />
     {change.cases?.length > 0 ? (
       <div className="vb-change-cases">
