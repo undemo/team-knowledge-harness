@@ -74,7 +74,6 @@ flowchart LR
 src/
 ├── store.mjs       # 双轨 Git 仓库管理（含 revParse/--no-renames）、层级 supersedes Overlay 挂载与分桶读写
 ├── awake.mjs       # 日间服务：作用域 FTS5 + 热插拔 retriever、解耦 Page-In/补搜、四态与真二轮澄清、黑匣子与缺口池
-├── decide.mjs      # 可选 Decisions API 适配和工作区调用账本
 ├── signals.mjs     # 同域/同人/同会话校验、Next-State 分类与分桶共振
 ├── knowledge-versions.mjs # 生效日期校验、版本挂载与冲突解析
 ├── ci.mjs          # 知识 PR 影响回归与答案比对、策略 PR 溯源门禁与差分复用
@@ -168,7 +167,6 @@ owner: ops-lead
 
 - `logs/traces.jsonl`：每次问答完整轨迹（`trace_id, session_id, user_id, role, project, as_of, question, mounted_doc_ids, retrieved_doc_ids, page_in_doc_ids, state, answer, citations, tokens, calls`，二轮澄清续接附加 `clarified_from`）。
 - `logs/signals.jsonl`：每条 Next-State 隐式反馈（`signal_id, prev_trace_id, next_trace_id, user_id, bucket, type: ADVANCE|REPAIR|PUSHBACK|NEUTRAL, reward, hindsight_hint, alias, next_hop, claimed_fact`；注：纯缺失证据重复追问已由 `logs/gaps.json` 的 `asked_by_users` 覆盖，不再冗余维护 `GAP_ECHO`）。
-- `logs/decisions.jsonl` 保存决策模型的用途、输入、问题、判定与 API 返回的 token。决策分类启用时，信号同时记录四类 `type_probs`，其 `tokens` 合计判定及抽取调用。
 - `logs/gaps.json`：仅记录 `state === "GAP"` 的未决问题及其缺失前提（`gap_id, project, role, question, missing_premise, asked_by_users[], status: open|resolved`；`revertCommitWithLedger` 回退已合入 Knowledge PR 时同步恢复 `open` 并记录 `reopened_by / reopened_at`）。
 - `logs/sleep-state.json` 记录共振消费游标 `processed_signal_ids`、`last_run_at` 和按作用域保存的自测游标 `self_test_heads`。键为 `project::role`，全工作区运行用 `*`。旧字段 `self_test_head` 忽略且不迁移。未达阈值的单人信号保留以支持跨日共振。
 - `logs/self-tests.jsonl` 逐题保存原文证据、范围、生效日、召回和引用结果及作答 token。出题用量计入任务汇总。
@@ -240,7 +238,7 @@ owner: ops-lead
      - 轻量静态检查 + 冲突拦截：复用 `store.readDoc` 做必要字段检查，直接复用 `store.mountKnowledge().conflicts` 检测同层同生效期 `rule_key` 冲突（命中即零 LLM 短路阻断并生成 `@Owner` 确认单）；
      - 精确挂载 Diff + 爆炸半径靶向回归：先按 `(project, role, asOf)` 比对 `main` 与 PR 分支的挂载视图（零挂载变化的邻近项目/角色/草案直接 0 Token 排除）；对挂载发生变化的去重历史问答（统一合并 `traces.jsonl` 与未决 `gaps.json`），复用 `awake.searchDocs` 做引用原文扩展 BM25 初筛 + 1 次 LLM 影响排序（识别无引用关联、旧 `GAP` 唤醒与独立凭证保底稳态项），在 `ci_review_budget` 内调用 `awake.ask(..., { record: false })` 独立复答并识别语义冲突；
      - 生成结构化 **PR Diff & Impact Report**（更新项 `updated`、唤醒项 `awakened`、稳定保持项 `preserved`、零开销排除项 `unaffected_count`、冲突阻断与 `@Owner` 确认单）；
-     - 复答前后均为 `RESOLVED` 的答案一次交给生成模型批量比对，同次调用判定实质变化并生成摘要。决策模型仅用于反馈分类。
+     - 复答前后均为 `RESOLVED` 的答案一次交给生成模型批量比对，同次调用判定实质变化并生成摘要。
   3. 完整闭环验证：绿灯合入后复答立即生效，冲突 PR 被精准阻断，`git revert` 后回答与引用立刻回退。
      - 知识发布沿 `evidence_signal_ids → signals → traces.citations` 查找依赖变更、删除或被替代文档的策略。命中条目发布即停用，进入观察态并由变更抽屉列出。撤销知识变更时恢复对应条目。有新证据后，夜间整理可删除或重学，可能经过多轮提案和门禁。
 - **验收门禁**：
@@ -248,24 +246,13 @@ owner: ops-lead
   - 实测脚本 `eval/phase3-knowledge-ci.mjs` 在多项目样例库（公司通用政策 + 并行项目 Alder/Birch + 草案 + 财务例外 + 无显式引用更新 + 无引用旧拒答 + 独立凭证保底稳态问答）上真实调用 DeepSeek，跑通 **接入 → 问答 → Knowledge PR CI 报告（对比沿引用传播 / 全量重答 / Semantic CI）→ Merge → 复答变化 → 一键 Revert 还原 + 冲突 PR 阻断**，验证受影响项更新、旧拒答唤醒、邻近项目与凭证保底项 **0 误改**。
 - **Commit 节点**：`Phase 3: 实现 Knowledge PR 语义 CI 门禁、爆炸半径回归与一键回退闭环`
 
-#### 决策模型集成 Phase 3 的撤回实验
-
-实验先由 gpt-6-luna 判定实质变化，再由生成模型为概率 ≥ 0.5 的答案对生成摘要。同输入对照只计比对调用，Token 为各提供商返回的总量。
-
-| 场景 | 生成模型 → 决策加摘要 Token | 生成模型 → 决策加摘要耗时 |
-| --- | ---: | ---: |
-| 签到金币 8 → 12 单题 | 295 → 630 | 1.370 → 2.449 秒 |
-| 数值与纯措辞双题 | 574 → 1,055 | 1.850 → 1.860 秒 |
-
-双题批次中，真实 trace ID 的纯措辞题概率为 0.01。短 ID 补测误判为实质变化，概率为 0.98。因两组用量均增加且出现误判，实验提交 `571535d` 已撤回。
-
 ---
 
 ### Phase 4：群体 Next-State 隐式反馈 + 夜间 Sleep-Time RSI（预计 1 天）
 - **实现文件**：`src/signals.mjs` + `src/ci.mjs`（Harness 防遗忘与防越权门禁）+ `src/sleep.mjs`（Stage 1 草案分流 + Stage 2 & 3 夜间进化调度）+ 单元测试 `test/phase4-collective-rsi.test.mjs` + 实测脚本 `eval/phase4-collective-rsi.mjs`（`src/awake.mjs` 仅补充命中作用域别名提示，零冗余改动）。
 - **交付内容**：
   1. **Next-State 隐式信号捕获与分桶聚合（`src/signals.mjs`）**：
-     - 监听用户后续轮次 `(prevTrace, nextInput, nextTrace?)`，按 `prevTrace` 推导的 `project::role` 桶写入 `logs/signals.jsonl`。配置决策模型时先判定 `ADVANCE / REPAIR / PUSHBACK / NEUTRAL`，无关信号跳过生成，其余三类调用生成模型抽取 `hindsight_hint, alias, next_hop, claimed_fact`。未配置时由原生成模型一次完成分类和抽取；
+     - 监听用户后续轮次 `(prevTrace, nextInput, nextTrace?)`，按 `prevTrace` 推导的 `project::role` 桶写入 `logs/signals.jsonl`。生成模型一次完成反馈分类和字段提取；
      - 确定性按 `bucket` 分桶聚合 `ADVANCE / REPAIR / PUSHBACK`：要求 `ADVANCE / REPAIR` 桶内不同 `user_id` 达共振阈值 `≥ 2` 才允许提报群体进化；`PUSHBACK` 强制分流至未合并的 `status: draft` Knowledge PR，绝不进入 Harness 进化或篡改 `kb/` 真值。
   2. **Capability-Preserving Harness CI 门禁（`src/ci.mjs`）**：
      - 静态边界与防侧信道校验（0 Token）：限定 Harness PR 只能修改 `harness/*.json`、Schema 与数值边界合法、每条携带 `evidence_signal_ids` 的条目其信号真实存在且 `bucket` 严格一致、`::team` 桶不得夹带高权限/草案文档 ID；

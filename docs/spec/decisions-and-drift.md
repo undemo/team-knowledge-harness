@@ -1,9 +1,8 @@
-# 知序：决策模型接入 + 知识漂移下的策略失效、差分 CI 与夜间自测 Spec
+# 知识漂移下的策略失效、差分 CI 与夜间自测 Spec
 
 - **仓库与分支**：`/Users/shiyunqi/Desktop/大生意`，分支 `codex/evo-harness-frontend`，基线 `2c7f092`
 - **工作树约定**：4 份既有未追踪 `docs/` 文件保持原样，不暂存、不提交
 - **范围（主人已定）**：
-  - 决策模型接两处：反馈信号分类、新旧答案比对
   - 创新 1：知识更新后，让依据旧文档学到的规则失效
   - 创新 3：夜间召回自测，不含红队攻防
   - 创新 4：策略 CI 差分复用
@@ -14,132 +13,16 @@
 
 | Phase | 内容 | 依赖 | 评委可见点 |
 | --- | --- | --- | --- |
-| 1 | 决策模型适配层与调用日志 | — | 无 |
-| 2 | 反馈信号分类改用决策模型 | 1 | 信号带四类概率 |
-| 3 | 新旧答案比对改用决策模型 | 1 | 知识 CI 更快、更省 |
 | 4 | 规则随文档失效（观察态） | — | 发布文档后列出哪些规则被停用 |
 | 5 | 策略 CI 差分复用 | — | 抽屉显示复用了几题、省了多少 token |
 | 6 | 夜间召回自测 | — | 睡眠周期自己出题、自己找盲区 |
 
-Phase 4–6 与 1–3 互不依赖，可以并行。每个 Phase 一个本地提交。
+Phase 4–6 互不依赖，可以并行。每个 Phase 一个本地提交。
 
 **全局约束**：
-- 不加 npm 依赖：决策模型用原生 `fetch`。
+- 不加 npm 依赖。
 - 测试按需要加，每个 Phase 最多追加 1 个用例到现有测试文件，测试代码不超过业务代码。
 - `npm run build`、`npm test` 和 `git diff --check` 每个 Phase 都要全部通过。
-
----
-
-## 一、Phase 1：决策模型适配层
-
-### 背景
-
-决策模型是 OpenAI Decisions API，接口为 `POST /v1/decisions`，模型 `gpt-6-luna`。
-
-- **题型**：是非判断（`predicate`，返回 `probability`）、多选一（`choice`，返回 `choice`、各选项的 `probabilities` 和 `confidence`）、分级打分（`score`）。
-- **一次请求**：可以带最多 400 个问题，这些问题共用一份 `input`。
-- **输出**：不生成文字，输出不计费。
-
-现有生成模型通过注入参数 `complete` 传递，决策模型照同样的方式注入 `decide`。赛后换成自训模型时，只需替换这一个函数。
-
-### 改动
-
-新增 `src/decide.mjs`，预计约 50 行：
-
-```js
-export async function decideWithOpenAI(input, questions) {
-  // POST https://api.openai.com/v1/decisions
-  // { model: 'gpt-6-luna', input, questions }
-  // 返回 { answers: Map<name, answer>, tokens }
-  // 同时追加一行日志到 logs/decisions.jsonl：{ ts, purpose, input, questions, answers, tokens }
-}
-export const defaultDecide = process.env.OPENAI_API_KEY ? decideWithOpenAI : null;
-```
-
-- **开关**：`decide` 为 `null` 时走原有生成模型路径。它既是「API 与自训模型」之间的切换点，也是论文消融实验的开关，不另设配置项。测试环境没有 Key，自动走原路径，现有 56 项测试不受影响。
-- **日志写在哪**：`logs/decisions.jsonl` 写在工作区的 `logs/` 下，与 `signals.jsonl` 同处。日志函数需要 `root`，所以 `decideWithOpenAI` 的第三个参数接收 `{ root, purpose }`。
-- **Key 放在哪**：`OPENAI_API_KEY` 写进 `.env`，`npm start` 已经通过 `--env-file-if-exists=.env` 读取。不得提交 `.env`。
-
-### 验收
-
-1. 配置 Key 后，用一个 `predicate` 问题真实调用一次，`logs/decisions.jsonl` 新增一行，内容包含概率和 token 数。
-2. 去掉 Key 后，`defaultDecide` 为 `null`。
-3. 测试全部通过。
-
-### Commit
-
-`feat(decide): add decisions API adapter with call log`
-
----
-
-## 二、Phase 2：反馈信号分类
-
-### 现状
-
-`captureSignal`（`src/signals.mjs:77`）对每次同会话追问都调用一次生成模型，既分类（推进、澄清、反驳、无关），又抽取别名、下一步需求和用户声称的事实。
-
-### 改动
-
-`captureSignal` 增加参数 `decide = defaultDecide`：
-
-1. **分类**：用 `decide` 发一个 `choice` 问题 `type`，四个选项的 description 直接取自现有 `CLASSIFY_SYSTEM_PROMPT` 里四类的定义；`input` 为现有 `payload` 的 JSON。
-2. **无关类直接结束**：结果为 `NEUTRAL` 时不再调用生成模型，`hindsight_hint`、`alias`、`next_hop`、`claimed_fact` 都为 `null`。
-3. **其余三类**：照旧调用 `complete(CLASSIFY_SYSTEM_PROMPT, …)` 抽取字段，但 `type` 以决策模型的结果为准。
-4. **新字段**：signal 增加 `type_probs`（四类概率）。`tokens` 记两次调用的合计。
-5. **透传**：`web/engine.mjs` 的 `classifyTurn` 和 `src/cli.mjs` 调用 `captureSignal` 时不用改，因为默认值已经生效。
-
-**不做**：不用概率去拦截低置信信号。概率只记录下来，供报告和论文使用，因为现在还没有数据支持定多高的阈值。
-
-### 实测须知
-
-`.runtime/web` 现有 9 条信号，其中 8 条是澄清、1 条是无关。所以在演示数据上，**省 token 的主要来源是无关类跳过生成**，比例不大，实测多少就报多少，不要夸大。真实使用中换话题等无关追问会更多。
-
-### 验收
-
-真实模型，同会话里依次构造四种追问：
-- 换一个无关话题
-- 说出团队黑话
-- 反驳上一轮答案里的数字
-- 问下一步怎么办
-
-检查以下几点：
-1. 四类判定都正确。
-2. 无关类只有一次决策调用，没有生成调用。
-3. 每条信号都带 `type_probs`。
-4. 夜间睡眠周期照常聚合这些信号。
-5. 记录改动前后单条信号的 token 和耗时，写进提交说明。
-
-### Commit
-
-`feat(signals): classify feedback with decision model`
-
----
-
-## 三、Phase 3：新旧答案比对
-
-### 现状
-
-`compareAnswers`（`src/ci.mjs:296`）调用一次生成模型，判断每对新旧答案的实质结论是否改变，并各写一句总结。
-
-### 改动
-
-`reviewKnowledgePR` 增加参数 `decide = defaultDecide`，传给 `compareAnswers`：
-
-1. **一次请求判断全部**：`input` 为全部答案对的 JSON（字段同现有 `payload`）；每对一个 `predicate` 问题，`name` 用该题 `id`，`instructions` 为「Item <id>: the substantive conclusion, numeric value, eligibility, condition, or resolution changed between old_answer and new_answer」。
-2. **判定**：概率 ≥ 0.5 记为已改变。返回结构保持 `byId: Map<id, { changed, summary, probability }>`。
-3. **只给改变的写总结**：仅对已改变的子集调用现有 `COMPARE_SYSTEM_PROMPT` 生成总结；未改变的总结固定为 `'Substantive answer preserved after re-check'`，与现有回退文案一致。
-4. `decide` 为 `null` 时完全走原路径。
-
-### 验收
-
-找一个改了数字的知识 PR（例如把签到规则里的金币数改掉），在 `4173` 隔离环境发布：
-1. 结论更新的题数与改动前一致，抽屉里显示的总结正常。
-2. 措辞改了但结论没变的题，判为未改变。
-3. 记录改动前后比对阶段的 token 和耗时，写进提交说明。
-
-### Commit
-
-`feat(ci): judge answer drift with decision model`
 
 ---
 
@@ -252,10 +135,9 @@ export const defaultDecide = process.env.OPENAI_API_KEY ? decideWithOpenAI : nul
 ## 七、全部完成后
 
 - 更新 `4173`，保留现有工作区和会话数据。
-- 给主人一份人工验收脚本，按 Phase 4 → 6 → 5 → 2/3 的顺序在界面上走一遍。它也是演示给评委看的顺序。
+- 给主人一份人工验收脚本，按 Phase 4 → 6 → 5 的顺序在界面上走一遍。它也是演示给评委看的顺序。
 - 各 Phase 提交说明里的 token 和耗时数据汇总成一张表，供报告引用。报告本身是否修改由主人另定，不在本次范围。
 
 ## 八、不在本次范围
 
-- 决策模型的其余接入点：知识影响排序、策略门禁评分、追问前判断、白天是否展开全文。
-- 规则「毕业」进原文（创新 2）、红队攻防、跨次 CI 持久缓存、自训决策模型。以上写进报告第四章，作为演进规划。
+- 规则「毕业」进原文（创新 2）、红队攻防、跨次 CI 持久缓存。以上写进报告第四章，作为演进规划。
