@@ -15,16 +15,20 @@ const captured = (signal) => ({
   label: { REPAIR: '已记下用语澄清', ADVANCE: '已记下后续步骤', PUSHBACK: '待负责人核实', NEUTRAL: '普通追问' }[signal.type],
 });
 
-function previousTurn(ws, actor, { session, project, asOf, resetContext }, cached) {
-  if (resetContext) return null;
-  const last = cached ? (cached.prevId && ws.log.get('turn', cached.prevId)) : ws.log.turns(session.id).at(-1);
-  return last?.userId === actor.userId && last.trace.role === actor.role && permits(actor, last.trace) &&
-    (last.as_of === asOf || last.trace.requested_as_of === asOf) && (!project || last.trace.project === project) ? last : null;
+function previousTurns(ws, actor, { session, project, asOf, resetContext }, cached) {
+  if (cached ? !cached.prevId : resetContext) return [];
+  const turns = ws.log.turns(session.id);
+  const end = cached ? turns.findIndex((turn) => turn.id === cached.prevId) : turns.length - 1;
+  const inScope = (turn) => turn?.userId === actor.userId && turn.trace.role === actor.role && permits(actor, turn.trace) &&
+    (turn.as_of === asOf || turn.trace.requested_as_of === asOf) && (!project || turn.trace.project === project);
+  if (!inScope(turns[end])) return [];
+  const history = turns.slice(0, end + 1);
+  return history.slice(Math.max(0, history.findLastIndex((turn) => turn.context_reset))).filter(inScope);
 }
 
 function canClassify(previous, trace) {
   return previous && previous.trace.project === trace.project && previous.as_of === trace.as_of &&
-    previous.trace.role === trace.role && !trace.clarified_from;
+    previous.trace.role === trace.role && previous.trace.state !== 'CLARIFY' && trace.state !== 'CLARIFY';
 }
 
 async function classify(ws, previous, next, complete) {
@@ -68,17 +72,18 @@ export function sessionTurns(ws, actor, id) {
 
 export async function sendTurn(ws, actor, body, complete) {
   const prepared = prepareTurn(ws, actor, body);
-  const { session, question, asOf, project, key } = prepared;
+  const { session, question, asOf, project, key, resetContext } = prepared;
   const cached = ws.log.recalled(actor.userId, 'turn', key);
   const finished = cached && ws.log.get('turn', cached.id);
   if (finished) return visibleTurn(ws, finished);
-  const previous = previousTurn(ws, actor, prepared, cached);
-  const reservation = cached ?? { id: `tr_${uid()}`, sessionId: session.id, question, project, asOf, prevId: previous?.id };
+  const history = previousTurns(ws, actor, prepared, cached);
+  const previous = history.at(-1);
+  const reservation = cached ?? { id: `tr_${uid()}`, sessionId: session.id, question, project, asOf, resetContext, prevId: previous?.id };
   if (!cached) ws.log.remember(actor.userId, 'turn', key, reservation);
   const savedTrace = cached && loadTraces(ws.store.root).find((trace) => trace.trace_id === cached.id &&
     trace.user_id === actor.userId && trace.session_id === session.id);
   const trace = savedTrace || await askTurn(ws.store, { question, asOf, project, sessionId: session.id, role: actor.role, traceId: reservation.id,
-    userId: actor.userId, previousTrace: previous?.trace ?? null, allowedProjects: actor.allowedProjects, complete });
+    userId: actor.userId, previousTraces: history.map((turn) => turn.trace), allowedProjects: actor.allowedProjects, complete });
   const citationTitles = {};
   for (const docId of new Set([...(trace.citations ?? []), ...(trace.retrieved_doc_ids ?? []), ...(trace.page_in_doc_ids ?? [])])) {
     const doc = readEvidence(ws.store, { trace, docId, ...actor });
@@ -90,7 +95,7 @@ export async function sendTurn(ws, actor, body, complete) {
       gap.status === 'open' && gap.question === trace.question)?.gap_id;
   }
   const turn = { id: trace.trace_id, question, sessionId: session.id, userId: actor.userId,
-    as_of: trace.as_of, project: trace.project, trace };
+    as_of: trace.as_of, project: trace.project, trace, ...(reservation.resetContext && { context_reset: true }) };
   const classifyPrevious = canClassify(previous, trace);
   ws.log.transaction(() => {
     if (classifyPrevious) ws.log.put('turn', { ...previous, nextId: turn.id, feedback: { status: 'pending', label: '正在整理反馈' } });
@@ -118,7 +123,7 @@ export function prepareTurn(ws, actor, body) {
 }
 
 export async function executeTurnStream(ws, actor, prepared, complete, stream) {
-  const { session, question, asOf, project, key } = prepared;
+  const { session, question, asOf, project, key, resetContext } = prepared;
   const bus = workspaceBus(ws);
   const cached = ws.log.recalled(actor.userId, 'turn', key);
   const finished = cached && ws.log.get('turn', cached.id);
@@ -127,8 +132,9 @@ export async function executeTurnStream(ws, actor, prepared, complete, stream) {
     stream.send('turn.done', { turn: visibleTurn(ws, finished, feedbackGroups) });
     return;
   }
-  const previous = previousTurn(ws, actor, prepared, cached);
-  const reservation = cached ?? { id: `tr_${uid()}`, sessionId: session.id, question, project, asOf, prevId: previous?.id };
+  const history = previousTurns(ws, actor, prepared, cached);
+  const previous = history.at(-1);
+  const reservation = cached ?? { id: `tr_${uid()}`, sessionId: session.id, question, project, asOf, resetContext, prevId: previous?.id };
   if (!cached) ws.log.remember(actor.userId, 'turn', key, reservation);
 
   stream.send('turn.started', { traceId: reservation.id, sessionId: session.id, question, project, asOf });
@@ -137,7 +143,7 @@ export async function executeTurnStream(ws, actor, prepared, complete, stream) {
     trace.user_id === actor.userId && trace.session_id === session.id);
   const trace = savedTrace || await askTurn(ws.store, {
     question, asOf, project, sessionId: session.id, role: actor.role, traceId: reservation.id,
-    userId: actor.userId, previousTrace: previous?.trace ?? null, allowedProjects: actor.allowedProjects, complete,
+    userId: actor.userId, previousTraces: history.map((turn) => turn.trace), allowedProjects: actor.allowedProjects, complete,
     onEvent: (ev) => stream.send(ev.type, ev),
   });
 
@@ -152,7 +158,7 @@ export async function executeTurnStream(ws, actor, prepared, complete, stream) {
       gap.status === 'open' && gap.question === trace.question)?.gap_id;
   }
   const turn = { id: trace.trace_id, question, sessionId: session.id, userId: actor.userId,
-    as_of: trace.as_of, project: trace.project, trace };
+    as_of: trace.as_of, project: trace.project, trace, ...(reservation.resetContext && { context_reset: true }) };
   const classifyPrevious = canClassify(previous, trace);
   ws.log.transaction(() => {
     if (classifyPrevious) ws.log.put('turn', { ...previous, nextId: turn.id, feedback: { status: 'pending', label: '正在整理反馈' } });

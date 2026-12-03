@@ -121,6 +121,10 @@ export function applyTraceEvent(prev, eventName, data) {
 
 function buildSpansFromStoredTrace(trace) {
   if (!trace) return [];
+  if (trace.context_clarification) return [{
+    spanId: 'hist_context', kind: 'tool', tool: 'followup_rewrite', status: 'done', durationMs: null,
+    args: { input: trace.original_input }, result: { clarification: trace.answer },
+  }];
   const spans = [
     {
       spanId: 'hist_mount',
@@ -304,7 +308,8 @@ function summarizeSpan(span) {
       return `${r.mountedCount == null ? '挂载记录' : `${r.mountedCount} mounted`}${r.supersededCount ? ` · ${r.supersededCount} superseded` : ''}${isolated == null ? '' : ` · ${isolated} physically isolated`}`;
     }
     case 'followup_rewrite':
-      return `contextualized → "${r.rewrittenQuestion ?? ''}"`;
+      if (r.clarification) return '需要确认追问指向';
+      return r.parentTraceId ? `${r.rewrittenQuery} · ${r.asOf}` : '按当前问题检索';
     case 'fts5_search': {
       const first = r.hits[0];
       const topTitle = first?.title !== first?.docId ? first?.title : null;

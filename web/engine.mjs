@@ -89,13 +89,13 @@ export function listDocuments(store, {
 
 export async function askTurn(store, {
   question, project = null, role = 'team', asOf = today(), userId, sessionId,
-  previousTrace = null, allowedProjects = null, traceId, complete, onEvent = null,
+  previousTrace = null, previousTraces, allowedProjects = null, traceId, complete, onEvent = null,
 }) {
   if (typeof question !== 'string' || !question.trim()) throw requestError('请输入问题');
   checkDate(asOf);
   if (project && !canRead({ project, role }, { allowedProjects })) throw requestError('项目不可访问', 403);
   return ask(store, {
-    question, project, role, asOf, userId, sessionId, previousTrace, allowedProjects, traceId, complete, onEvent,
+    question, project, role, asOf, userId, sessionId, previousTrace, previousTraces, allowedProjects, traceId, complete, onEvent,
   });
 }
 

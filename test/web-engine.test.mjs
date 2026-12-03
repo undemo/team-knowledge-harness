@@ -107,14 +107,17 @@ test('clarifies within authorized projects, keeps the original date, and resolve
   const complete = async (system, prompt) => {
     if (system.includes('Rewrite a follow-up')) {
       assert.deepEqual(JSON.parse(prompt), {
-        topic_question: question, previous_project: project, previous_as_of: asOf,
-        requested_as_of: asOf, followup: '那下周一之后呢？',
+        requested_as_of: asOf, input: '那下周一之后呢？', conversation: [{
+          turn: 1, project, date: asOf, question, answer_reference: '由行政审核 [purchase-first]。',
+        }],
       });
       return { text: JSON.stringify({
-        continues_topic: true, question: '下周一之后供应商采购申请怎么审核？', date: '2026-12-07', relation: 'after',
+        action: 'followup', source_turn: 1, question: '下周一之后供应商采购申请怎么审核？',
+        date: '2026-12-07', date_expression: '下周一', relation: 'after',
       }), tokens: 7 };
     }
     if (prompt.includes(`Business date for this answer: ${future}`)) {
+      assert.match(prompt, /Question: 那 2026-12-08 呢？/);
       assert.match(prompt, /\[purchase-future\]/);
       assert.doesNotMatch(prompt, /purchase-first|purchase-other/);
       return answer('由负责人签字 [purchase-future]。', ['purchase-future']);
@@ -129,20 +132,30 @@ test('clarifies within authorized projects, keeps the original date, and resolve
   assert.equal(second.original_input, project);
   const third = await askTurn(store, { ...context, asOf, question: '那下周一之后呢？', previousTrace: second, complete });
   assert.equal(third.original_input, '那下周一之后呢？');
-  assert.equal(third.question, '下周一之后供应商采购申请怎么审核？');
+  assert.equal(third.question, `${question} 那下周一之后呢？`);
   assert.equal(third.project, project);
   assert.equal(third.as_of, future);
   assert.equal(third.requested_as_of, asOf);
   assert.equal(third.topic_question, question);
+  assert.deepEqual(third.calendar_reference, { expression: '下周一', date: '2026-12-07' });
   assert.equal(third.parent_trace_id, second.trace_id);
   assert.deepEqual(third.citations, ['purchase-future']);
   assert.equal(third.calls, 2);
   assert.equal(third.tokens, 22);
 
+  const again = await askTurn(store, {
+    ...context, project, asOf, question: '下周一之后需要准备什么？', previousTraces: [second, third],
+    complete: async (system) => system.includes('Rewrite a follow-up')
+      ? completion({ action: 'followup', source_turn: 2, question: '下周一之后采购申请需要准备什么？',
+          date: future, date_expression: '下周一之后', relation: 'after' })
+      : answer('由负责人签字 [purchase-future]。', ['purchase-future']),
+  });
+  assert.equal(again.as_of, future);
+
   const newTopic = await askTurn(store, {
     ...context, project, asOf, question: '那报销标准呢？', previousTrace: third,
     complete: async (system) => system.includes('Rewrite a follow-up')
-      ? completion({ continues_topic: true, question: `${project}的报销标准是什么？`, date: null })
+      ? completion({ action: 'followup', source_turn: 1, question: `${project}的报销标准是什么？`, date: null })
       : answer('缺少报销标准。', [], 'GAP'),
   });
   assert.equal(newTopic.question, newTopic.original_input);

@@ -249,7 +249,7 @@ export default function AnswerBlock({
 
   return (
     <div className="vb-answer">
-      {stateInfo ? <div><span className={stateInfo.cls}>{stateInfo.label}</span></div> : null}
+      {stateInfo ? <div><span className={stateInfo.cls}>{trace.context_clarification ? '请确认所指的内容' : stateInfo.label}</span></div> : null}
       {trace?.missing_premise ? (
         <div className="vb-guard-callout">
           <strong>缺少关键前提</strong>

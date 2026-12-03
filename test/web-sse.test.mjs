@@ -179,6 +179,64 @@ test('repo-tree and repo-file enforce strict physical role/draft desensitization
   assert.equal(ciFileForZhou.content.cases.some((c) => c.role === 'finance' || c.forbidden_doc_ids), false);
 });
 
+test('follows older topics and named answer references through persisted Web turns', async (t) => {
+  const signIn = '日常签到有什么奖励？';
+  const subsidy = '首单补贴上限是多少？';
+  const callback = '回到刚才的签到，那张卡怎么用？';
+  const ambiguous = '前面这两项里的其中一项，上限是多少？';
+  const app = await createTestApp(t, async (system, prompt) => {
+    let reply;
+    if (system.includes('Rewrite a follow-up')) {
+      const { input, conversation, pending_selection } = JSON.parse(prompt);
+      const first = conversation.find((turn) => turn.question === signIn);
+      if (input === callback) {
+        assert.match(first.answer_reference, /免费补签卡/);
+        assert.equal(conversation.at(-1).question, subsidy);
+        reply = { action: 'followup', source_turn: first.turn, question: '日常签到仅用于验证历史传递的免费补签卡怎么用？',
+          references: ['免费补签卡'], date: null };
+      } else if (input === ambiguous) {
+        reply = { action: 'clarify', question: '想问哪一项？', choices: ['签到', '首单补贴'] };
+      } else if (input === '首单补贴') {
+        assert.deepEqual(pending_selection, { question: ambiguous, choice: input });
+        reply = { action: 'standalone' };
+      } else {
+        reply = { action: 'standalone' };
+      }
+    } else if (system.includes('implicit feedback classifier')) {
+      reply = { type: 'NEUTRAL' };
+    } else {
+      assert.doesNotMatch(prompt, /仅用于验证历史传递/);
+      if (prompt.includes('Question: ' + callback)) assert.match(prompt, /Names of referenced objects: 免费补签卡/);
+      const cite = prompt.includes('Question: ' + subsidy) || prompt.includes('Selected subject: 首单补贴')
+        ? 'spark-subsidy-v2' : 'spark-checkin-coin-v2';
+      assert(prompt.includes('[' + cite + ']'));
+      reply = { action: 'answer', state: 'RESOLVED', citations: [cite],
+        answer: prompt.includes('Question: ' + signIn) ? '包括免费补签卡。仅用于验证历史传递。' : '已查到规则。' };
+    }
+    return { text: JSON.stringify(reply), tokens: 8 };
+  });
+  const client = app.createClient();
+  const { workspace } = await client.jsonCall('/api/workspaces', { body: { template: 'sample' } });
+  const root = '/api/workspaces/' + workspace.id;
+  const { id: sessionId } = await client.jsonCall(root + '/sessions', { body: {}, member: 'zhou' });
+  const scope = { sessionId, project: '星火增长', asOf: '2026-12-03' };
+  const json = (question) => client.jsonCall(root + '/turns', { body: { ...scope, question }, member: 'zhou' });
+  const stream = (question) => client.sseCall(root + '/turns/stream', { body: { ...scope, question }, member: 'zhou' });
+  const first = await json(signIn);
+  const second = await json(subsidy);
+  const reloaded = await client.jsonCall(`${root}/sessions/${sessionId}/turns`, { member: 'zhou' });
+  assert.equal(reloaded.turns.length, 2);
+  const continued = (await stream(callback)).find(({ event }) => event === 'turn.done').data.turn.trace;
+  assert.equal(continued.parent_trace_id, first.id);
+  assert.deepEqual(continued.citations, ['spark-checkin-coin-v2']);
+  const choices = await stream(ambiguous);
+  const clarification = choices.find(({ event }) => event === 'turn.done').data.turn.trace;
+  assert.equal(clarification.context_clarification, true);
+  assert.match(clarification.answer, /签到.*首单补贴/);
+  assert(!choices.some(({ event }) => event === 'repo.mount'));
+  assert.equal((await json('首单补贴')).trace.parent_trace_id, second.id);
+});
+
 test('POST /turns/stream streams real Page-In spans, incremental answer deltas, 0-LLM clarify, and async signal capture', async (t) => {
   let passCount = 0;
   const app = await createTestApp(t, async (system, prompt, opts) => {
