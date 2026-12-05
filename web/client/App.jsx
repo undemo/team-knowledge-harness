@@ -32,12 +32,16 @@ const THEME_KEY = 'evo.verbose.theme.v1';
 const SESSION_DATE = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo' });
 
 function useTheme() {
-  const [theme, setTheme] = useState(() => localStorage.getItem(THEME_KEY) || 'dark');
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    localStorage.setItem(THEME_KEY, theme);
-  }, [theme]);
-  return [theme, () => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))];
+  const [theme, setTheme] = useState(() => document.documentElement.dataset.theme);
+  function toggleTheme() {
+    const next = theme === 'light' ? 'dark' : 'light';
+    document.documentElement.dataset.theme = next;
+    document.querySelector('meta[name="theme-color"]').content =
+      getComputedStyle(document.documentElement).getPropertyValue('--bg-canvas').trim();
+    localStorage.setItem(THEME_KEY, next);
+    setTheme(next);
+  }
+  return [theme, toggleTheme];
 }
 
 function MemberMenu({ workspace, switching, onSelect, onManage }) {

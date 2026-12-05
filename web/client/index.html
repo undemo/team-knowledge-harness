@@ -1,9 +1,15 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="dark">
+<html lang="zh-CN" data-theme="light">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#0b0d10" />
+    <meta name="theme-color" content="#f8f9fb" />
+    <script>
+      if (localStorage.getItem('evo.verbose.theme.v1') === 'dark') {
+        document.documentElement.dataset.theme = 'dark';
+        document.querySelector('meta[name="theme-color"]').content = '#0b0d10';
+      }
+    </script>
     <meta name="description" content="知序 · 团队知识台：围绕团队最新文档直接作答，每条结论都能点回原文，支持权限隔离、变更校验与效果对照。" />
     <link rel="icon" type="image/svg+xml" href="/zhixu.svg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
