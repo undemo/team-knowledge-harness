@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>知序 EvoHarness 产品介绍</title>
+<style>
+  @page { size: A4; margin: 15mm 15mm 14mm; }
+  :root { --brand: #1880ff; --ink: #17202c; --muted: #5b6676; --line: #dfe5ee; --soft: #f3f7fd; --good: #0f8a5f; }
+  * { box-sizing: border-box; }
+  html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { margin: 0; color: var(--ink); font: 9.6pt/1.62 "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
+  h1 { font-size: 23pt; line-height: 1.2; margin: 0; letter-spacing: .5px; }
+  h2 { font-size: 13.5pt; margin: 0 0 7px; padding-bottom: 5px; border-bottom: 2px solid var(--brand); }
+  h3 { font-size: 10.6pt; margin: 0 0 4px; }
+  p { margin: 0 0 7px; }
+  a { color: var(--brand); text-decoration: none; }
+  .page { break-after: page; }
+  .page:last-child { break-after: auto; }
+  .muted { color: var(--muted); }
+  .small { font-size: 8.3pt; line-height: 1.5; }
+
+  .cover-head { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
+  .cover-head svg { width: 44px; height: 44px; flex: none; }
+  .tagline { font-size: 11.5pt; color: var(--muted); margin: 4px 0 12px; }
+  .links { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+  .links div { background: var(--soft); border: 1px solid var(--line); border-radius: 7px; padding: 7px 11px; }
+  .links b { display: block; font-size: 8.3pt; color: var(--muted); font-weight: 600; }
+  .links a, .links span { font-size: 9.6pt; word-break: break-all; }
+  .hero { width: 84%; border-radius: 8px; border: 1px solid var(--line); display: block; margin: 4px auto; }
+  .caption { font-size: 8pt; color: var(--muted); text-align: center; margin-bottom: 10px; }
+  .section { margin-top: 12px; }
+  ul { margin: 0 0 6px; padding-left: 17px; }
+  li { margin-bottom: 3px; }
+  .flow { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 4px; }
+  .flow div { border: 1px solid var(--line); border-radius: 7px; padding: 8px 10px; }
+  .flow b { display: block; color: var(--brand); margin-bottom: 2px; }
+
+  .hl { border: 1px solid var(--line); border-left: 4px solid var(--brand); border-radius: 7px; padding: 10px 13px; margin-bottom: 10px; break-inside: avoid; }
+  .hl .num { color: var(--brand); font-weight: 700; margin-right: 6px; }
+  .kpis { display: flex; gap: 8px; margin-top: 7px; }
+  .kpi { flex: 1; background: var(--soft); border-radius: 6px; padding: 6px 9px; }
+  .kpi b { display: block; font-size: 14pt; line-height: 1.25; color: var(--ink); }
+  .kpi span { font-size: 8pt; color: var(--muted); }
+
+  table { width: 100%; border-collapse: collapse; margin: 4px 0 4px; font-size: 8.5pt; break-inside: avoid; }
+  th, td { border-bottom: 1px solid var(--line); padding: 4px 6px; text-align: right; white-space: nowrap; }
+  th:first-child, td:first-child { text-align: left; white-space: normal; }
+  thead th { background: var(--soft); font-weight: 600; border-bottom: 1px solid #c9d3e1; }
+  table.text td, table.text th { text-align: left; white-space: normal; }
+  table.text td:first-child { width: 24%; }
+  table.text td:last-child, table.text th:last-child { width: 7%; white-space: nowrap; }
+  tr.ours td { background: #eaf3ff; font-weight: 600; }
+  .tcap { font-weight: 600; margin: 12px 0 2px; font-size: 9.8pt; }
+  .note { font-size: 8pt; color: var(--muted); margin: 2px 0 6px; }
+  .pass { color: var(--good); font-weight: 600; }
+  .foot { margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--line); font-size: 8pt; color: var(--muted); }
+</style>
+</head>
+<body>
+
+<!-- 第 1 页：产品介绍 -->
+<section class="page">
+  <div class="cover-head">
+    <svg viewBox="0 0 32 32" fill="none"><rect width="32" height="32" rx="8" fill="#e6efff"/><g stroke="#1880ff" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"><path d="m16 6 11 6-11 6-11-6 11-6Z"/><path d="m5 16 11 6 11-6M5 20l11 6 11-6"/></g></svg>
+    <h1>知序 EvoHarness</h1>
+  </div>
+  <div class="tagline">面向多项目团队的知识问答 Agent：回答带出处，权限不越界，规则改了能跟上，团队用得越多答得越准。</div>
+
+  <div class="links">
+    <div><b>开源仓库</b><a href="https://github.com/undemo/team-knowledge-harness">github.com/undemo/team-knowledge-harness</a></div>
+    <div><b>在线体验</b>{{ONLINE_LINK}}</div>
+  </div>
+
+  <img class="hero" src="hero.png" alt="知序工作台首页">
+  <div class="caption">知序工作台首页。输入框下方可选择项目和规则查询日期，下面四个按钮是内置的演示场景。</div>
+
+  <h2>产品是什么</h2>
+  <p>知序是一个团队知识问答工作台。成员用自己的话提问，系统只在提问者有权查看、且在所选日期有效的文档里找依据，回答中的每条结论都能点开原文。文档和回答策略都存放在 Git 中，任何一次变更都要先通过回归测试再合入，也可以单独回退。</p>
+  <p>后端使用 Node.js、SQLite FTS5 和 Git，通过 Pi Agent Core 调用 DeepSeek V4.1 Flash 1017；前端使用 React 和 Vite。示例工作区内置 8 个并行项目、200 份 Markdown 文档（含多版本规则、双口径冲突、未审批草案和财务机密文档）。</p>
+
+  <div class="section">
+    <h2>它解决的问题</h2>
+    <ul>
+      <li><b>检索混池导致越权。</b>平铺检索会把草案、其他项目和财务受限文档一起送进模型上下文，即使回答没有直接报出数字，敏感正文也已经被模型读到。</li>
+      <li><b>长文档要么丢结论，要么烧成本。</b>审批结论常在纪要末尾，固定截断会读漏；每篇都读全文，Token 成本翻倍。</li>
+      <li><b>规则更新后旧答案悄悄过时。</b>逐条重答所有旧问题很贵，还会把原本正确的答案改错。</li>
+      <li><b>团队习惯沉淀不下来。</b>同事的黑话、反复追问的下一步手续每天都在对话里出现，但直接拿用户话术改知识库，又会引入错误信息和跨角色泄漏。</li>
+    </ul>
+  </div>
+
+  <div class="section">
+    <h2>工作方式</h2>
+    <div class="flow">
+      <div><b>白天：问答</b>按身份、项目、日期挂载文档，渐进阅读，输出四种状态：已回答、待澄清、缺依据、有冲突。</div>
+      <div><b>夜间：学习</b>汇总同事的追问和纠正，生成别名、流程指引和回归用例；事实异议转成草案交负责人审。</div>
+      <div><b>变更：门禁</b>知识和策略的每次改动都在独立分支上跑语义 CI，通过后合入 Git，可按单个范围回退。</div>
+    </div>
+  </div>
+</section>
+
+<!-- 第 2 页：四大亮点 -->
+<section class="page">
+  <h2>四大亮点</h2>
+
+  <div class="hl">
+    <h3><span class="num">01</span>权限与时效在挂载层隔离</h3>
+    <p>草案、非当前项目、超出提问者角色的文档在建索引之前就被排除，不进入检索索引，也不进入模型上下文。权限靠代码拦截，不靠提示词约束。每份文档带生效与失效日期，同一个 Git 主干可以按任意业务日期回答当时有效的规则；未指定项目而问题存在跨项目歧义时，系统不调用模型，直接请用户选择项目。</p>
+    <div class="kpis">
+      <div class="kpi"><b>5/5 → 0</b><span>财务受限文档进入模型上下文的次数（平铺 BM25 → 知序）</span></div>
+      <div class="kpi"><b>18 / 27 席</b><span>同一主干按 11-01 与 11-05 查询，分别返回旧版与新版规则</span></div>
+      <div class="kpi"><b>8/8 → 0/8</b><span>中英文共享词误触发澄清的次数，真歧义召回保持 8/8</span></div>
+    </div>
+  </div>
+
+  <div class="hl">
+    <h3><span class="num">02</span>长文档按需展开，省 Token 不丢结论</h3>
+    <p>首轮只给每篇候选 800 字预览，并对全文扫描“最终批准”“例外”等尾部风险词作为提示。模型判断哪 1–2 篇需要展开全文，证据不足时还可以改写查询补搜一次。最多三步就收尾，缺依据时给出具体的补证问题。</p>
+    <div class="kpis">
+      <div class="kpi"><b>−36.4%</b><span>126 题平均 Token，相对前 5 篇全文阅读</span></div>
+      <div class="kpi"><b>84 vs 87</b><span>答对题数，默认分页 vs 全文阅读（126 题）</span></div>
+      <div class="kpi"><b>+35 题</b><span>相对固定 2,400 字截断的净多答对题数（38 胜 3 负）</span></div>
+    </div>
+  </div>
+
+  <div class="hl">
+    <h3><span class="num">03</span>知识变更走语义 CI，只复核受影响的旧答案</h3>
+    <p>一次知识发布先做零 Token 静态检查（日期、路径、结构冲突），再按变更前后的挂载差异找出可能受影响的历史问答：显式引用旧文档的、无显式引用但内容相关的、以及过去因缺证据被拒答的。模型对候选做影响排序，只在预算内复答，并判断结论是否真的改变。未来生效的规则按生效日提前复核。</p>
+    <div class="kpis">
+      <div class="kpi"><b>4 / 24</b><span>需复核的历史问答数，4 条全部改对</span></div>
+      <div class="kpi"><b>0 / 20</b><span>稳定答案被误改的条数</span></div>
+      <div class="kpi"><b>−62.5%</b><span>Token，相对全量重答（10,868 vs 28,991）</span></div>
+    </div>
+  </div>
+
+  <div class="hl">
+    <h3><span class="num">04</span>团队反馈驱动的夜间自进化，可审计、可回退</h3>
+    <p>系统根据用户的下一句话判断上一轮回答的效果：推进到下一步、换说法重问、还是反驳事实。同一话题至少 2 位不同成员出现相同信号，才会生成团队别名或流程指引；事实反驳只进草案分支，等负责人审批，不直接改知识库。学习结果按“项目 × 角色”分桶，每个桶单独过 CI、单独合入，回退一个桶不影响其他桶和知识版本。</p>
+    <div class="kpis">
+      <div class="kpi"><b>2.0 → 1.0 轮</b><span>3 道席位审批题的平均解决轮次（学习前 → 学习后）</span></div>
+      <div class="kpi"><b>4 / 4</b><span>注入的坏补丁被拦截（能力退化、侧信道、改门禁、缺溯源）</span></div>
+      <div class="kpi"><b>0 / 0</b><span>分桶后财务别名在配置和回答中的泄漏次数</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- 第 3 页：量化对比实验（问答） -->
+<section class="page">
+  <h2>量化对比实验</h2>
+  <p>主模型固定为 DeepSeek V4.1 Flash 1017（temperature 0，关闭推理模式），题目取自公开基准 EnterpriseRAG-Bench。所有数字均可在仓库 <code>docs/experiments/</code> 下的逐题记录中复核。</p>
+
+  <div class="tcap">实验 1　11 种问答范式同题对照（12 题，四类分层）</div>
+  <table>
+    <thead><tr><th>范式</th><th>R@10</th><th>整体正确</th><th>项目题</th><th>事实完整</th><th>平均 Token/题</th></tr></thead>
+    <tbody>
+      <tr><td>直接问答（无检索）</td><td>—</td><td>3/12</td><td>0/3</td><td>25.0%</td><td>311</td></tr>
+      <tr><td>LLM Wiki（离线全量编译）</td><td>75.9%</td><td>7/12</td><td>0/3</td><td>77.0%</td><td>6,303</td></tr>
+      <tr><td>HippoRAG 2 检索器</td><td>90.7%</td><td>7/12</td><td>0/3</td><td>71.9%</td><td>3,284</td></tr>
+      <tr><td>BDTR 图检索</td><td>85.2%</td><td>6/12</td><td>0/3</td><td>66.5%</td><td>18,813</td></tr>
+      <tr><td>向量 RAG（BGE-M3）</td><td>87.0%</td><td>9/12</td><td>2/3</td><td>82.0%</td><td>3,313</td></tr>
+      <tr><td>Hybrid + Cohere 重排</td><td>90.7%</td><td>7/12</td><td>0/3</td><td>78.5%</td><td>3,261</td></tr>
+      <tr><td>普通工具 Agent（BM25 工具）</td><td>81.5%</td><td>8/12</td><td>1/3</td><td>79.7%</td><td>10,177</td></tr>
+      <tr><td>单次 BM25，截断 2,400 字</td><td>90.7%</td><td>8/12</td><td>1/3</td><td>77.2%</td><td>3,314</td></tr>
+      <tr><td>单次 BM25，前 5 篇读全文</td><td>90.7%</td><td>11/12</td><td>3/3</td><td>94.0%</td><td>7,777</td></tr>
+    </tbody>
+  </table>
+  <p class="note">结论：多数范式的检索召回已接近，差距主要出在“读多少”。读全文准确率最高，但 Token 是截断的 2.35 倍。这是亮点 02 按需展开的设计依据。</p>
+
+  <div class="tcap">实验 2　阅读策略对照（126 题，覆盖基准全部 10 类题型）</div>
+  <table>
+    <thead><tr><th>配置</th><th>整体正确</th><th>事实完整</th><th>引用支撑</th><th>平均 Token</th><th>较全文</th><th>平均调用</th></tr></thead>
+    <tbody>
+      <tr><td>固定截断（前 5 篇，各 2,400 字）</td><td>49/126（38.9%）</td><td>45.7%</td><td>68.4%</td><td>3,649</td><td>−58.0%</td><td>1.00</td></tr>
+      <tr><td>全文阅读（前 5 篇）</td><td>87/126（69.0%）</td><td>72.8%</td><td>86.0%</td><td>8,679</td><td>0.0%</td><td>1.00</td></tr>
+      <tr class="ours"><td>知序默认：5 篇候选，最多展开 2 篇</td><td>84/126（66.7%）</td><td>71.3%</td><td>79.8%</td><td>5,521</td><td>−36.4%</td><td>1.83</td></tr>
+      <tr><td>知序可选：8 篇候选，展开 3 篇 + 压缩</td><td>90/126（71.4%）</td><td>73.4%</td><td>86.8%</td><td>6,454</td><td>−25.6%</td><td>1.79</td></tr>
+    </tbody>
+  </table>
+  <p class="note">“8 篇 + 压缩”在本样本中准确率最高，但在选参集上引用支撑率为 94.4%，未达到事先设定的 100% 晋升门槛，因此默认配置保持不变，作为可选开关保留。</p>
+
+  <div class="tcap">实验 3　异构双裁判交叉验证（96 题，288 条回答）</div>
+  <table>
+    <thead><tr><th>指标</th><th>样本数</th><th>DeepSeek 与 Qwen3-235B 一致率</th><th>Cohen's κ</th></tr></thead>
+    <tbody>
+      <tr><td>整体正确</td><td>288</td><td>99.3%</td><td>0.985</td></tr>
+      <tr><td>正确、有引用且非拒答</td><td>288</td><td>99.0%</td><td>0.977</td></tr>
+      <tr><td>冲突处理（裁判题面校准后）</td><td>36</td><td>52.8% → 94.4%</td><td>0.168 → 0.880</td></tr>
+      <tr><td>引用支撑</td><td>252</td><td>90.5%</td><td>0.642</td></tr>
+    </tbody>
+  </table>
+  <p class="note">用另一家模型复核评分，排除“自己给自己打分”的偏差。引用支撑的一致性相对较低，后续计划加人工盲审。</p>
+</section>
+
+<!-- 第 4 页：量化对比实验（变更与进化） -->
+<section class="page">
+  <div class="tcap" style="margin-top:0">实验 4　知识变更回归（24 条历史问答，跨 5 个项目与角色范围）</div>
+  <p class="small muted">同一次知识发布包含 4 类真实变更：规则直接替代（18 → 27 席）、超长手册末尾修订、无显式引用的补充条款、以及能回答此前拒答问题的新文档。</p>
+  <table>
+    <thead><tr><th>方法</th><th>实际复核</th><th>改对</th><th>长文尾改</th><th>无显式引用</th><th>唤醒旧拒答</th><th>稳态误改</th><th>总 Token</th><th>较全量</th></tr></thead>
+    <tbody>
+      <tr><td>沿旧引用传播</td><td>8</td><td>2/4</td><td>1/1</td><td>0/1</td><td>0/1</td><td>0/20</td><td>16,752</td><td>−42.2%</td></tr>
+      <tr><td>全量重答</td><td>24</td><td>4/4</td><td>1/1</td><td>1/1</td><td>1/1</td><td>0/20</td><td>28,991</td><td>0.0%</td></tr>
+      <tr class="ours"><td>知序语义 CI</td><td>4</td><td>4/4</td><td>1/1</td><td>1/1</td><td>1/1</td><td>0/20</td><td>10,868</td><td>−62.5%</td></tr>
+    </tbody>
+  </table>
+
+  <div class="tcap">实验 5　复核预算曲线（24 个留出项目，192 条旧答：60 条应改、132 条应保持）</div>
+  <table>
+    <thead><tr><th>策略（每项目复核预算 k）</th><th>实际复核</th><th>漏检 /60</th><th>改对 /60</th><th>稳态误改 /132</th><th>总 Token</th><th>较全量</th></tr></thead>
+    <tbody>
+      <tr><td>沿旧引用传播（k=2）</td><td>24</td><td>50</td><td>8</td><td>0</td><td>9,002</td><td>−87.4%</td></tr>
+      <tr><td>反向 BM25（k=2）</td><td>48</td><td>48</td><td>11</td><td>0</td><td>17,779</td><td>−75.2%</td></tr>
+      <tr><td>为旧答预写条件记录（k=2）</td><td>48</td><td>20</td><td>32</td><td>0</td><td>56,032</td><td>−21.9%</td></tr>
+      <tr><td>影响排序（k=3）</td><td>72</td><td>3</td><td>45</td><td>0</td><td>43,611</td><td>−39.2%</td></tr>
+      <tr class="ours"><td>影响排序（k=4，知序默认）</td><td>96</td><td>0</td><td>48</td><td>0</td><td>52,804</td><td>−26.4%</td></tr>
+      <tr><td>全量逐条重答（k=8）</td><td>192</td><td>0</td><td>48</td><td>4</td><td>71,702</td><td>0.0%</td></tr>
+    </tbody>
+  </table>
+  <p class="note">全量重答反而把 4 条正确答案改错。“预写条件记录”方案 Token 增加 79% 且漏检更多，已被实验否决，没有进入产品。</p>
+
+  <div class="tcap">实验 6　团队自进化消融（两天业务流，13 篇干扰文档）</div>
+  <table class="text">
+    <thead><tr><th>验收项</th><th>对照 / 学习前</th><th>知序</th><th>结果</th></tr></thead>
+    <tbody>
+      <tr><td>学习门槛：1 人即学 vs ≥2 人共振</td><td>1 位成员的个人说法被写进团队别名</td><td>单人信号 0 混入，保留到次日，与第 2 位成员凑齐后再合入</td><td class="pass">通过</td></tr>
+      <tr><td>不分桶 vs 按项目 × 角色分桶</td><td>财务别名泄漏到全员配置与回答，CI 报越权拦截</td><td>配置与回答 0 / 0 泄漏，两个桶各自合入</td><td class="pass">通过</td></tr>
+      <tr><td>3 道席位审批题的解决轮次</td><td>平均 2.0 轮，一轮完整率 0/3</td><td>平均 1.0 轮，一轮完整率 3/3</td><td class="pass">通过</td></tr>
+      <tr><td>两位成员错误反驳“99 席”</td><td>2 条事实异议</td><td>主干知识 0 污染，转入待审草案分支</td><td class="pass">通过</td></tr>
+      <tr><td>注入 4 个坏补丁</td><td>能力退化 / 侧信道 / 改门禁 / 缺溯源</td><td>4/4 拦截，后两类 0 次模型调用</td><td class="pass">通过</td></tr>
+      <tr><td>单桶回退</td><td>次日新学的 2 个别名生效</td><td>回退后两者恢复为缺依据，其他桶与知识版本不受影响</td><td class="pass">通过</td></tr>
+    </tbody>
+  </table>
+
+  <div class="tcap">已知边界</div>
+  <ul class="small">
+    <li>问答主表为 126 题，本地全库端到端 <code>ask()</code> 只跑了 30 题；公开题库共 500 题，其余题型的扩测已列入计划。</li>
+    <li>需要汇总多篇文档的完备性题仍是短板，126 题中该类最好成绩为 5/12，需接入混合或向量检索补齐召回。</li>
+    <li>自进化实验是受控的两天业务流，团队规模和周期更长的真实部署仍待验证。</li>
+  </ul>
+
+  <div class="foot">
+    开源仓库：<a href="https://github.com/undemo/team-knowledge-harness">github.com/undemo/team-knowledge-harness</a>　·　在线体验：{{ONLINE_LINK}}<br>
+    完整技术报告见仓库 <code>docs/submission/challenge05-report.md</code>；实验脚本在 <code>eval/</code>，逐题结果在 <code>docs/experiments/</code>。
+  </div>
+</section>
+
+</body>
+</html>
