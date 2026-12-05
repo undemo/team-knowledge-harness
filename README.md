@@ -2,7 +2,7 @@
 
 面向多项目团队的知识问答 Agent。成员用自己的话提问，系统只在提问者有权查看、且在所选日期有效的文档里找依据，每条结论都能点开原文。文档和回答策略都存放在 Git 中，每次变更先过回归测试再合入，也可以单独回退。
 
-**在线体验**：{{ONLINE_LINK}} · **产品介绍 PDF**：[docs/知序产品介绍.pdf](docs/知序产品介绍.pdf) · **完整技术报告**：[docs/submission/challenge05-report.md](docs/submission/challenge05-report.md)
+**在线体验**：部署中，即将上线 · **产品介绍 PDF**：[docs/知序产品介绍.pdf](docs/知序产品介绍.pdf) · **完整技术报告**：[docs/submission/challenge05-report.md](docs/submission/challenge05-report.md)
 
 ![知序工作台首页](docs/product-intro/hero.png)
 
