@@ -22,7 +22,7 @@
   .cover-head { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
   .cover-head svg { width: 44px; height: 44px; flex: none; }
   .tagline { font-size: 11.5pt; color: var(--muted); margin: 4px 0 12px; }
-  .links { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+  .links { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
   .links div { background: var(--soft); border: 1px solid var(--line); border-radius: 7px; padding: 7px 11px; }
   .links b { display: block; font-size: 8.3pt; color: var(--muted); font-weight: 600; }
   .links a, .links span { font-size: 9.6pt; word-break: break-all; }
@@ -68,7 +68,7 @@
 
   <div class="links">
     <div><b>开源仓库</b><a href="https://github.com/undemo/team-knowledge-harness">github.com/undemo/team-knowledge-harness</a></div>
-    <div><b>在线体验</b>{{ONLINE_LINK}}</div>
+    <div><b>在线体验</b>{{ONLINE_LINK}}</div><!--online-->
   </div>
 
   <img class="hero" src="../assets/hero.png" alt="知序工作台首页">
@@ -232,7 +232,7 @@
 
 
   <div class="foot">
-    开源仓库：<a href="https://github.com/undemo/team-knowledge-harness">github.com/undemo/team-knowledge-harness</a>　·　在线体验：{{ONLINE_LINK}}
+    开源仓库：<a href="https://github.com/undemo/team-knowledge-harness">github.com/undemo/team-knowledge-harness</a><span>　·　在线体验：{{ONLINE_LINK}}</span><!--online-->
   </div>
 </section>
 
