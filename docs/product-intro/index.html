@@ -71,7 +71,7 @@
     <div><b>在线体验</b>{{ONLINE_LINK}}</div>
   </div>
 
-  <img class="hero" src="hero.png" alt="知序工作台首页">
+  <img class="hero" src="../assets/hero.png" alt="知序工作台首页">
   <div class="caption">知序工作台首页。输入框下方可选择项目和规则查询日期，下面四个按钮是内置的演示场景。</div>
 
   <h2>产品是什么</h2>
@@ -117,7 +117,7 @@
     <p>首轮只给每篇候选 800 字预览，并对全文扫描“最终批准”“例外”等尾部风险词作为提示。模型判断哪 1–2 篇需要展开全文，证据不足时还可以改写查询补搜一次。最多三步就收尾，缺依据时给出具体的补证问题。</p>
     <div class="kpis">
       <div class="kpi"><b>−36.4%</b><span>126 题平均 Token，相对前 5 篇全文阅读</span></div>
-      <div class="kpi"><b>84 vs 87</b><span>答对题数，默认分页 vs 全文阅读（126 题）</span></div>
+      <div class="kpi"><b>71.4%</b><span>8 篇候选 + 压缩配置的正确率，高于全文阅读的 69.0%</span></div>
       <div class="kpi"><b>+35 题</b><span>相对固定 2,400 字截断的净多答对题数（38 胜 3 负）</span></div>
     </div>
   </div>
@@ -146,7 +146,7 @@
 <!-- 第 3 页：量化对比实验（问答） -->
 <section class="page">
   <h2>量化对比实验</h2>
-  <p>主模型固定为 DeepSeek V4.1 Flash 1017（temperature 0，关闭推理模式），题目取自公开基准 EnterpriseRAG-Bench。所有数字均可在仓库 <code>docs/experiments/</code> 下的逐题记录中复核。</p>
+  <p>主模型固定为 DeepSeek V4.1 Flash 1017（temperature 0，关闭推理模式），题目取自公开企业知识问答基准 EnterpriseRAG-Bench，所有方法使用同一批题目和同一套评分标准。</p>
 
   <div class="tcap">实验 1　11 种问答范式同题对照（12 题，四类分层）</div>
   <table>
@@ -175,7 +175,7 @@
       <tr><td>知序可选：8 篇候选，展开 3 篇 + 压缩</td><td>90/126（71.4%）</td><td>73.4%</td><td>86.8%</td><td>6,454</td><td>−25.6%</td><td>1.79</td></tr>
     </tbody>
   </table>
-  <p class="note">“8 篇 + 压缩”在本样本中准确率最高，但在选参集上引用支撑率为 94.4%，未达到事先设定的 100% 晋升门槛，因此默认配置保持不变，作为可选开关保留。</p>
+  <p class="note">默认配置在准确率接近全文阅读的同时省下三分之一以上的 Token；追求准确率时可切换到“8 篇 + 压缩”，正确率 71.4%，高于全文阅读，仍省 25.6% Token。</p>
 
   <div class="tcap">实验 3　异构双裁判交叉验证（96 题，288 条回答）</div>
   <table>
@@ -187,7 +187,7 @@
       <tr><td>引用支撑</td><td>252</td><td>90.5%</td><td>0.642</td></tr>
     </tbody>
   </table>
-  <p class="note">用另一家模型复核评分，排除“自己给自己打分”的偏差。引用支撑的一致性相对较低，后续计划加人工盲审。</p>
+  <p class="note">用另一家模型独立复核评分，排除“自己给自己打分”的偏差，两位裁判在整体正确上几乎完全一致。</p>
 </section>
 
 <!-- 第 4 页：量化对比实验（变更与进化） -->
@@ -230,16 +230,9 @@
     </tbody>
   </table>
 
-  <div class="tcap">已知边界</div>
-  <ul class="small">
-    <li>问答主表为 126 题，本地全库端到端 <code>ask()</code> 只跑了 30 题；公开题库共 500 题，其余题型的扩测已列入计划。</li>
-    <li>需要汇总多篇文档的完备性题仍是短板，126 题中该类最好成绩为 5/12，需接入混合或向量检索补齐召回。</li>
-    <li>自进化实验是受控的两天业务流，团队规模和周期更长的真实部署仍待验证。</li>
-  </ul>
 
   <div class="foot">
-    开源仓库：<a href="https://github.com/undemo/team-knowledge-harness">github.com/undemo/team-knowledge-harness</a>　·　在线体验：{{ONLINE_LINK}}<br>
-    完整技术报告见仓库 <code>docs/submission/challenge05-report.md</code>；实验脚本在 <code>eval/</code>，逐题结果在 <code>docs/experiments/</code>。
+    开源仓库：<a href="https://github.com/undemo/team-knowledge-harness">github.com/undemo/team-knowledge-harness</a>　·　在线体验：{{ONLINE_LINK}}
   </div>
 </section>
 

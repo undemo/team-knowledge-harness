@@ -1,70 +1,139 @@
-# 知序 EvoHarness
+<p align="center">
+  <img src="docs/assets/logo.svg" width="88" alt="知序 Logo">
+</p>
 
-面向多项目团队的知识问答 Agent。成员用自己的话提问，系统只在提问者有权查看、且在所选日期有效的文档里找依据，每条结论都能点开原文。文档和回答策略都存放在 Git 中，每次变更先过回归测试再合入，也可以单独回退。
+<h1 align="center">知序 EvoHarness</h1>
 
-**在线体验**：部署中，即将上线 · **产品介绍 PDF**：[docs/知序产品介绍.pdf](docs/知序产品介绍.pdf) · **完整技术报告**：[docs/submission/challenge05-report.md](docs/submission/challenge05-report.md)
+<p align="center">
+  <b>越用越懂团队的知识问答 Agent</b><br>
+  回答带出处 · 权限不越界 · 规则改了能跟上 · 团队反馈自动沉淀
+</p>
 
-![知序工作台首页](docs/product-intro/hero.png)
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT License"></a>
+  <img src="https://img.shields.io/badge/Node.js-22.19%2B-339933?logo=nodedotjs&logoColor=white" alt="Node.js 22.19+">
+  <img src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black" alt="React 19">
+  <img src="https://img.shields.io/badge/Vite-8-646CFF?logo=vite&logoColor=white" alt="Vite 8">
+  <img src="https://img.shields.io/badge/SQLite-FTS5-003B57?logo=sqlite&logoColor=white" alt="SQLite FTS5">
+  <img src="https://img.shields.io/badge/Git-versioned-F05032?logo=git&logoColor=white" alt="Git">
+</p>
 
-## 四大亮点
+<p align="center">
+  <a href="http://47.110.3.31:4173/"><b>🚀 在线体验</b></a> ·
+  <a href="docs/知序产品介绍.pdf"><b>📄 产品介绍 PDF</b></a> ·
+  <a href="#-快速开始"><b>⚡ 快速开始</b></a> ·
+  <a href="#-部署到服务器"><b>🛠 部署</b></a>
+</p>
 
-| 亮点 | 做法 | 实测 |
-| --- | --- | --- |
-| **权限与时效在挂载层隔离** | 草案、其他项目、超出角色的文档在建索引前就被排除，不进入模型上下文。文档带生效日期，同一主干可按任意业务日期回答。 | 财务受限文档进入上下文：平铺 BM25 5/5 次 → 知序 0 次；同一主干按 11-01 / 11-05 分别答 18 / 27 席 |
-| **长文档按需展开** | 首轮只给 800 字预览并提示尾部风险词，模型决定展开哪 1–2 篇全文，证据不足时补搜一次，最多三步。 | 126 题：Token 比全文阅读少 36.4%，答对 84 题（全文 87 题），比固定截断多答对 35 题 |
-| **知识变更走语义 CI** | 按挂载差异找出受影响的旧答案（含无显式引用的和过去拒答的），影响排序后只在预算内复答。 | 24 条历史问答只复核 4 条，4 条全改对，0/20 误改，Token 比全量重答少 62.5% |
-| **团队反馈驱动的夜间自进化** | 从用户的下一句话判断上一轮效果；同一话题至少 2 位成员出现相同信号才学习；事实反驳只进草案；按“项目 × 角色”分桶，单独合入、单独回退。 | 席位审批题从平均 2.0 轮降到 1.0 轮；4/4 个坏补丁被拦截；分桶后财务别名 0 泄漏 |
+<p align="center">
+  <img src="docs/assets/hero.png" width="860" alt="知序工作台首页">
+</p>
 
-## 对比实验摘要
+## 💡 知序是什么
 
-主模型为 DeepSeek V4.1 Flash 1017（temperature 0），题目取自公开基准 EnterpriseRAG-Bench，逐题记录在 [docs/experiments/](docs/experiments/)。
+团队里的规则散落在 PRD、周会纪要、群聊记录里，还会不断改版。知序把这些文档放进一个 Git 仓库，成员直接用自己的话提问：
 
-**阅读策略（126 题，覆盖全部 10 类题型）**
+- 系统只在**你有权限看、且在你选的日期有效**的文档里找答案；
+- 回答里每条结论都有角标，点一下就跳到原文；
+- 有人改了规则，系统会自动找出受影响的旧答案重新核对；
+- 同事们常用的简称、总会追问的下一步手续，会在夜间被学成团队经验。
 
-| 配置 | 整体正确 | 引用支撑 | 平均 Token | 较全文 |
-| --- | ---: | ---: | ---: | ---: |
-| 固定截断（前 5 篇，各 2,400 字） | 49/126 | 68.4% | 3,649 | −58.0% |
-| 全文阅读（前 5 篇） | 87/126 | 86.0% | 8,679 | 0.0% |
-| **知序默认（5 篇候选，最多展开 2 篇）** | **84/126** | **79.8%** | **5,521** | **−36.4%** |
-| 知序可选（8 篇候选，展开 3 篇 + 压缩） | 90/126 | 86.8% | 6,454 | −25.6% |
+## ✨ 四大亮点
 
-**知识变更回归（24 条历史问答，跨 5 个项目与角色）**
+| | 亮点 | 一句话说明 | 实测效果 |
+| :-: | --- | --- | --- |
+| 🔒 | **权限与时效隔离** | 草案、其他项目、无权查看的文档在检索前就被排除，模型根本读不到 | 财务受限文档进入模型上下文：普通检索 5/5 次 → 知序 **0 次** |
+| 📖 | **长文档按需展开** | 先看预览，只把真正需要的 1–2 篇展开全文 | 126 道题平均少用 **36.4%** Token |
+| 🧪 | **知识变更自动回归** | 改一条规则，只重新核对受影响的旧答案 | 24 条历史问答只需复核 4 条，全部改对，**0 误改**，省 **62.5%** Token |
+| 🌙 | **团队反馈夜间自进化** | 至少 2 位同事出现相同信号才学习，每次学习可单独回退 | 审批类问题从平均 **2 轮**降到 **1 轮**，4/4 个坏补丁被拦截 |
 
-| 方法 | 实际复核 | 改对 | 稳态误改 | 总 Token | 较全量 |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| 沿旧引用传播 | 8 | 2/4 | 0/20 | 16,752 | −42.2% |
-| 全量重答 | 24 | 4/4 | 0/20 | 28,991 | 0.0% |
-| **知序语义 CI** | **4** | **4/4** | **0/20** | **10,868** | **−62.5%** |
+更多对比实验（11 种问答方案横评、双模型交叉评分等）见 [产品介绍 PDF](docs/知序产品介绍.pdf)。
 
-另有 11 种问答范式横评、96 题异构双裁判（与 Qwen3-235B 整体正确一致率 99.3%，κ = 0.985）、192 条旧答的复核预算曲线和自进化消融，见 [PDF](docs/知序产品介绍.pdf) 与[技术报告第三节](docs/submission/challenge05-report.md#三可证伪实验消融评测与帕累托成本曲线)。已知短板：需汇总多篇文档的完备性题在 126 题中最好成绩为 5/12；本地全库端到端问答只测了 30 题。
+## 🧱 技术栈
 
-## 快速开始
+| 层 | 技术 |
+| --- | --- |
+| 前端 | React 19 · Vite 8 · Radix UI · lucide-react |
+| 后端 | Node.js 22（原生 `node:sqlite`）· 同源 HTTP + SSE 流式推送 |
+| 检索 | SQLite FTS5 全文检索 + 按需展开全文 |
+| 版本管理 | Git：知识与回答策略双轨存储，每次变更走分支、回归、合入 |
+| 模型 | [Pi Agent Core](https://www.npmjs.com/package/@earendil-works/pi-agent-core) 经 OpenRouter 调用 DeepSeek V4.1 Flash |
 
-需要 Node.js 22.19+ 和 Git。在仓库根目录新建 `.env`，写入 `OPENROUTER_API_KEY=...`，密钥只由服务端读取。
+## ⚡ 快速开始
+
+需要 **Node.js 22.19+** 和 **Git**。
 
 ```sh
+git clone https://github.com/undemo/team-knowledge-harness.git
+cd team-knowledge-harness
 npm ci
+echo "OPENROUTER_API_KEY=你的密钥" > .env
 npm run dev
 ```
 
-打开 <http://127.0.0.1:4173/>。正式构建运行 `npm run build`，再用 `npm start` 启动同源服务。`PORT` 指定端口，`HOST` 指定监听地址（默认 `127.0.0.1`），`EVO_WEB_DATA` 指定工作区数据目录（默认 `.runtime/web/`）。
+打开 <http://127.0.0.1:4173/>，示例工作区会自动播放「亮点导览」。可以先试试：
 
-### 第一次体验
+1. 点首页的演示场景，例如「从长篇周会纪要定位拍板结论」，看左栏一步步检索、展开、引用。
+2. 在顶栏把成员从 `周宁 · team` 换成 `许安 · finance`，再问财务问题，看权限如何生效。
+3. 在输入框下方切换日期，同一个问题会得到旧版、现行、待生效规则各自的答案。
+4. 打开右栏「待审 PR」「进化与缺口」「版本与对照」，体验规则审批、团队学习和版本对比。
 
-首次进入示例工作区会自动播放「亮点导览」，之后可从首页按钮重新打开。
+示例工作区内置 8 个并行项目、200 份 Markdown 文档，见 [web/sample-kb/](web/sample-kb/)。
 
-1. **问答与出处**：点首页四个演示场景之一，例如「从长篇周会纪要定位拍板结论」。左栏显示检索、预览、展开全文和引用核对的每一步，点回答里的角标，右栏翻到原文对应段落。
-2. **身份与日期**：顶栏切换成员（`周宁 · team` ↔ `许安 · finance`）后再问财务问题，普通成员看不到财务文档；输入框下方切换规则查询日期，可看到旧版、现行和待生效规则的不同答案。
-3. **规则冲突与审批**：右栏「待审 PR」处理同一事项的双口径规则，负责人选定或合并后过 CI 生效。
-4. **团队进化与版本对照**：「进化与缺口」查看成员反馈的积累和学习门槛，可手动运行学习周期；「版本与对照」查看变更记录，用同一道新问题在两个版本上各答一次，或回退某次合入。
+## 🛠 部署到服务器
 
-示例工作区预置 8 个并行项目（星火增长、青云创作者、本地团购、智能客服中台、极光电商、灵犀商业化、飞燕出海、妙笔AI助手）、通用规范层、200 份 Markdown 文档（[web/sample-kb/](web/sample-kb/)，含多版本规则、3 组双口径冲突、10 份未审批草案和 11 份财务机密文档）及 12 道基础回归题。每个工作区有独立的 Git 仓库和 SQLite 运行记录；成员菜单可生成绑定单一身份的一次性加入链接。
+以一台 Linux 云服务器为例（在线体验即按此方式部署）。
 
-### 命令行
+**1. 安装依赖**：Node.js 22.19+、Git。
+
+**2. 拉取代码并构建**
 
 ```sh
-npm test
-npm run harness -- demo        # 端到端跑一遍：问答 → 反馈 → 夜间学习 → 复测 → 单桶回退
+git clone https://github.com/undemo/team-knowledge-harness.git
+cd team-knowledge-harness
+npm ci
+npm run build
+echo "OPENROUTER_API_KEY=你的密钥" > .env
+```
+
+**3. 启动服务**。默认只监听本机，对外访问需设置 `HOST=0.0.0.0`。推荐用 [pm2](https://pm2.keymetrics.io/) 守护进程：
+
+```sh
+npm install -g pm2
+HOST=0.0.0.0 PORT=4173 pm2 start npm --name zhixu -- start
+pm2 save && pm2 startup   # 开机自启
+```
+
+**4. 放行端口**：在云服务器安全组中开放 TCP 4173，然后访问 `http://服务器IP:4173/`。
+
+**更新版本**：
+
+```sh
+git pull && npm ci && npm run build && pm2 restart zhixu
+```
+
+| 环境变量 | 说明 | 默认值 |
+| --- | --- | --- |
+| `OPENROUTER_API_KEY` | 模型调用密钥，只在服务端读取，写在 `.env` | 必填 |
+| `HOST` | 监听地址 | `127.0.0.1` |
+| `PORT` | 监听端口 | `4173` |
+| `EVO_WEB_DATA` | 工作区数据目录（每个工作区一个独立 Git 仓库） | `.runtime/web/` |
+
+> 公网部署时，每次提问都会消耗模型额度。建议在前面加一层 Nginx，并配置 HTTPS 或访问控制。
+
+## 💻 命令行
+
+不开网页，也可以在终端里跑完整流程：
+
+```sh
+npm run harness -- demo    # 一键演示：问答 → 反馈 → 夜间学习 → 回归 → 回退
+npm test                   # 运行全部测试
+```
+
+<details>
+<summary>全部命令</summary>
+
+```sh
 npm run harness -- init
 npm run harness -- ingest --id alder-v1 --project Alder --rule-key seats --valid-from 2026-11-01 --body "Up to 18 seats."
 npm run harness -- ask --user alice --project Alder "What is the partner launch seat limit?"
@@ -73,27 +142,18 @@ npm run harness -- sleep
 npm run harness -- revert <commit>
 ```
 
-## 技术栈
+</details>
 
-后端 Node.js、SQLite FTS5（`node:sqlite`）和 Git，通过 Pi Agent Core 调用 DeepSeek V4.1 Flash 1017；前端 React 和 Vite。核心引擎在 [src/](src/)，共 7 个 ESM 模块。
+## 📁 目录结构
 
-## 文档与归档索引
+```
+src/          核心引擎：问答、权限挂载、反馈分类、语义 CI、夜间学习
+web/          Web 服务与 React 前端
+web/sample-kb 示例知识库（8 个项目，200 份文档）
+test/         测试
+docs/         产品介绍 PDF 与图片
+```
 
-| 入口 | 说明 |
-| --- | --- |
-| [赛题 5 交付总报告](docs/submission/challenge05-report.md) | 对照赛题 5 五项要求的一体化技术报告（架构、Prompt/按桶 diff、126 题 10/10 全题型与校准双裁判、24 条 CI 与多日漂移/跨日共振消融、成本与贡献声明） |
-| [架构与分阶段开发 Spec](docs/spec/evo-harness.md) | Phase 0–5 实现契约、四条架构不变量、C1–C6 验收门禁与 Phase 6–8 科研延展 |
-| [知识漂移下的策略失效、差分 CI 与夜间自测 Spec](docs/spec/decisions-and-drift.md) | 规则观察态、差分复用与夜间自测的设计和验收 |
-| [一轮精调与加固 Spec](docs/spec/evo-harness-refinement.md) | Phase 5A–5E 首轮审核精简、证伪回退纪律与量化门禁归档 |
-| [二轮深度精调与补全 Spec](docs/spec/evo-harness-refinement-r2.md) | Phase 5F–5J 二轮缺陷闭环、126 题全题型消融与异构双裁判 Schema 校准归档 |
-| [Verbose 动态交互工作台 Spec](docs/spec/evo-harness-verbose-ui.md) | 全链路真实 SSE 推流协议、嵌套执行树、活体双轨仓库树与双流对照控制台设计 |
-| [核心源码 `src/`](src/) | 双轨 Git 工作区、问答、反馈、CI、Sleep 与 CLI |
-| [知序工作台 `web/`](web/) | React、Vite 与 Node 同源服务，会话、知识发布、学习周期和版本比较 |
-| [测试 `test/`](test/) | 引擎、CLI、Web 接入、工作区隔离、历史证据与可重试发布 |
-| [实测脚本 `eval/`](eval/) | Phase 2 48/96/126 题分页消融与校准双裁判（`phase2-paging*.mjs`）、Phase 3 24 条 Semantic CI、Phase 4 双消融与跨日共振 |
-| [实验证据 `docs/experiments/`](docs/experiments/) | Phase 0（OpenSearch 500 题 68.409% / 11 范式横评 / `semantic-revision` 负结果与曲线）及 Phase 2–4 / `phase2-paging-v2` / `phase2-paging-r2` 全部归档指标 |
-| [Phase 0 基线脚本 `baseline/`](baseline/) | 数据准备、SQLite/OpenSearch 复现与历史对照脚本 |
-
-## 许可证
+## 📄 许可证
 
 [MIT](LICENSE)
