@@ -1,3 +1,5 @@
+> 旧体验地址已无法访问，请使用[最新体验地址](http://120.26.175.26:4173/)打开知序。
+
 <p align="center">
   <img src="docs/assets/logo.svg" width="88" alt="知序 Logo">
 </p>
