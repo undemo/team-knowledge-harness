@@ -4,7 +4,10 @@
 <meta charset="utf-8">
 <title>知序 EvoHarness 产品介绍</title>
 <style>
-  @page { size: A4; margin: 15mm 15mm 14mm; }
+  @page { size: A4; margin: 15mm 15mm 16mm;
+    @bottom-right { content: counter(page) " / " counter(pages); font: 7.5pt "PingFang SC", sans-serif; color: #8a94a3; }
+    @bottom-left { content: "知序 EvoHarness 产品介绍"; font: 7.5pt "PingFang SC", sans-serif; color: #8a94a3; } }
+  @page :first { margin-bottom: 13mm; @bottom-left { content: none; } @bottom-right { content: none; } }
   :root { --brand: #1880ff; --ink: #17202c; --muted: #5b6676; --line: #dfe5ee; --soft: #f3f7fd; --good: #0f8a5f; }
   * { box-sizing: border-box; }
   html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
@@ -26,7 +29,7 @@
   .links div { background: var(--soft); border: 1px solid var(--line); border-radius: 7px; padding: 7px 11px; }
   .links b { display: block; font-size: 8.3pt; color: var(--muted); font-weight: 600; }
   .links a, .links span { font-size: 9.6pt; word-break: break-all; }
-  .hero { width: 84%; border-radius: 8px; border: 1px solid var(--line); display: block; margin: 4px auto; }
+  .hero { width: 74%; border-radius: 8px; border: 1px solid var(--line); display: block; margin: 4px auto; }
   .caption { font-size: 8pt; color: var(--muted); text-align: center; margin-bottom: 10px; }
   .section { margin-top: 12px; }
   ul { margin: 0 0 6px; padding-left: 17px; }
@@ -54,6 +57,68 @@
   .note { font-size: 8pt; color: var(--muted); margin: 2px 0 6px; }
   .pass { color: var(--good); font-weight: 600; }
   .foot { margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--line); font-size: 8pt; color: var(--muted); }
+
+  /* 新增章节 */
+  .part { font-size: 8pt; font-weight: 700; letter-spacing: 2px; color: var(--brand); margin-bottom: 2px; }
+  .lead { font-size: 10.6pt; color: var(--ink); margin: 2px 0 10px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; }
+  .card { border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; break-inside: avoid; }
+  .card h3 { color: var(--ink); }
+  .card .tag { display: inline-block; font-size: 7.6pt; font-weight: 600; color: var(--brand); background: #e6efff; border-radius: 4px; padding: 0 6px; margin-bottom: 4px; }
+  .card p:last-child, .card ul:last-child { margin-bottom: 0; }
+  .principle { display: grid; grid-template-columns: 30px 1fr; gap: 0 10px; padding: 8px 0; border-bottom: 1px dashed var(--line); }
+  .principle:last-child { border-bottom: none; }
+  .principle .n { font-size: 17pt; font-weight: 700; color: #b9d4ff; line-height: 1.1; }
+  .principle h3 { margin-bottom: 2px; }
+  .principle p { margin: 0; }
+  .arch { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin: 6px 0 4px; }
+  .arch .col { border-radius: 8px; padding: 8px 10px; background: var(--soft); border: 1px solid var(--line); }
+  .arch .col b { display: block; margin-bottom: 3px; }
+  .arch .col.day b { color: #0b6bd6; } .arch .col.night b { color: #6b4bd8; } .arch .col.gate b { color: var(--good); }
+  .arch ul { padding-left: 15px; font-size: 8.6pt; line-height: 1.5; }
+  .base { margin-top: 8px; border: 1.5px solid var(--brand); border-radius: 8px; padding: 8px 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; font-size: 8.6pt; line-height: 1.5; }
+  .base b { color: var(--brand); }
+  .pipe { display: flex; align-items: stretch; gap: 0; margin: 6px 0 4px; }
+  .pipe div { flex: 1; background: var(--soft); border: 1px solid var(--line); padding: 6px 7px; font-size: 8pt; line-height: 1.45; position: relative; }
+  .pipe div + div { border-left: none; }
+  .pipe div:first-child { border-radius: 7px 0 0 7px; } .pipe div:last-child { border-radius: 0 7px 7px 0; }
+  .pipe b { display: block; font-size: 8.6pt; color: var(--brand); }
+  .shot { display: block; border: 1px solid var(--line); border-radius: 7px; width: 100%; }
+  .feat { display: grid; grid-template-columns: 1.05fr 1fr; gap: 12px; align-items: start; margin-bottom: 12px; break-inside: avoid; }
+  .feat.rev { grid-template-columns: 1fr 1.05fr; }
+  .feat h3 { font-size: 11pt; }
+  .states { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; margin: 6px 0 10px; }
+  .states div { border: 1px solid var(--line); border-radius: 7px; padding: 6px 9px; font-size: 8.3pt; line-height: 1.5; }
+  .states b { display: block; font-size: 9.4pt; }
+  .s1 b { color: var(--good); } .s2 b { color: #0b6bd6; } .s3 b { color: #b26a00; } .s4 b { color: #c7372f; }
+  .timeline { position: relative; margin: 6px 0 0 6px; padding-left: 20px; border-left: 2px solid #cfe0fb; }
+  .step { position: relative; margin-bottom: 10px; break-inside: avoid; }
+  .step::before { content: ""; position: absolute; left: -27px; top: 3px; width: 12px; height: 12px; border-radius: 50%; background: #fff; border: 3px solid var(--brand); }
+  .step h3 { margin-bottom: 2px; }
+  .step .meta { font-size: 8pt; color: var(--muted); }
+  .step p { margin: 2px 0 0; }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 8px 0 4px; }
+  .stats div { background: var(--soft); border-radius: 7px; padding: 7px 10px; }
+  .stats b { display: block; font-size: 15pt; line-height: 1.2; }
+  .stats span { font-size: 8pt; color: var(--muted); }
+  .scene { border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; break-inside: avoid; }
+  .scene h3 { margin-bottom: 3px; }
+  .scene .who { font-size: 8pt; color: var(--muted); margin-bottom: 4px; }
+  .scene p { margin: 0; font-size: 9pt; }
+  .road { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; margin-top: 6px; }
+  .road > div { padding: 8px 11px; border: 1px solid var(--line); background: #fff; }
+  .road > div + div { border-left: none; }
+  .road > div:first-child { border-radius: 8px 0 0 8px; } .road > div:last-child { border-radius: 0 8px 8px 0; }
+  .road .stage { font-size: 8pt; font-weight: 700; color: var(--brand); }
+  .road h3 { margin: 1px 0 3px; }
+  .road ul { padding-left: 15px; font-size: 8.6pt; line-height: 1.5; margin: 0; }
+  .closing { margin-top: 12px; background: linear-gradient(135deg, #eaf3ff, #f4efff); border-radius: 10px; padding: 14px 18px; break-inside: avoid; }
+  .closing .big { font-size: 13pt; font-weight: 700; line-height: 1.5; margin-bottom: 6px; }
+  .closing p { margin: 0; }
+  table.plain th, table.plain td { text-align: left; white-space: normal; vertical-align: top; padding: 5px 7px; }
+  .toc { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px 10px; font-size: 8.4pt; margin: -4px 0 10px; color: var(--muted); }
+  .toc span b { color: var(--brand); margin-right: 4px; }
 </style>
 </head>
 <body>
@@ -71,6 +136,10 @@
     <div><b>在线体验</b>{{ONLINE_LINK}}</div><!--online-->
   </div>
 
+  <div class="toc">
+    <span><b>01</b>产品介绍</span><span><b>02</b>四大亮点</span><span><b>03</b>量化对比实验</span><span><b>04</b>设计思路</span>
+    <span><b>05</b>核心功能说明</span><span><b>06</b>实现过程</span><span><b>07</b>未来展望</span>
+  </div>
   <img class="hero" src="../assets/hero.png" alt="知序工作台首页">
   <div class="caption">知序工作台首页。输入框下方可选择项目和规则查询日期，下面四个按钮是内置的演示场景。</div>
 
@@ -233,6 +302,198 @@
 
   <div class="foot">
     开源仓库：<a href="https://github.com/undemo/team-knowledge-harness">github.com/undemo/team-knowledge-harness</a><span>　·　在线体验：{{ONLINE_LINK}}</span><!--online-->
+  </div>
+</section>
+
+<!-- 设计思路 -->
+<section class="page">
+  <div class="part">PART 04</div>
+  <h2>设计思路：把团队知识当作会变化、有边界的代码来管理</h2>
+  <p class="lead">团队知识有四个特征：它有归属，属于某个项目；有边界，只有特定角色能看；有时效，某天生效、某天作废；还会演化，被修订、出现冲突、在同事之间口口相传。通用 RAG 把这些特征压平成一个向量库，知序则把它们直接写进了系统结构。</p>
+
+  <div class="principle"><div class="n">1</div><div><h3>原文是唯一的真相源</h3><p>知识以 Markdown 原文存放在 Git 中，模型每次直接读原文，不做离线摘要。系统自己学到的东西（别名、流程指引、检索参数、回归用例）存在另一条独立的策略轨道里，两条轨道互不改写。</p></div></div>
+  <div class="principle"><div class="n">2</div><div><h3>安全边界交给代码，不交给提示词</h3><p>提示词约束可能被绕过，挂载层的过滤不会。草案、越权和过期文档在建索引之前就被移除，模型连“看到”的机会都没有。</p></div></div>
+  <div class="principle"><div class="n">3</div><div><h3>先读概要，再决定读多少</h3><p>像资深员工一样先扫开头，发现“最终拍板”“例外”这类信号再翻到全文，把阅读预算花在真正需要的地方。</p></div></div>
+  <div class="principle"><div class="n">4</div><div><h3>每一次变聪明，都要可验证、可回退</h3><p>知识更新和策略学习都走“分支 → 回归测试 → 合并”的流程，和软件工程管理代码一样。每次改动都有 diff，都能单独撤销。</p></div></div>
+  <div class="principle"><div class="n">5</div><div><h3>事实与偏好分离</h3><p>用户反馈可以改变“怎么答”，例如叫法和下一步提示；不能改变“答什么”，也就是规则事实本身。对事实的质疑一律转成草案，由负责人用权威材料裁决。</p></div></div>
+
+  <div class="tcap">整体架构：双轨 Git + 白天、夜间两个循环 + 语义 CI 门禁</div>
+  <div class="arch">
+    <div class="col day"><b>白天 · 在线问答</b><ul>
+      <li>按身份、项目、日期挂载可见文档</li>
+      <li>预览 → 按需展开 → 必要时补搜</li>
+      <li>输出四种状态，每条结论带引用</li>
+      <li>记录问答轨迹和下一句话的反馈信号</li></ul></div>
+    <div class="col night"><b>夜间 · 学习周期</b><ul>
+      <li>≥2 位成员共振的信号 → 团队别名、流程指引</li>
+      <li>事实异议 → 待审草案</li>
+      <li>新文档自动出题自测，漏引入题库</li>
+      <li>历史回答数值分歧 → 冲突草案</li></ul></div>
+    <div class="col gate"><b>门禁 · 语义 CI</b><ul>
+      <li>0 Token 静态检查：日期、路径、冲突、改门禁、缺溯源</li>
+      <li>影响排序，在预算内复答旧问题</li>
+      <li>双分支回归：0 退化、0 越权</li>
+      <li>合入 Git，可按单个范围撤销</li></ul></div>
+  </div>
+  <div class="base">
+    <div><b>知识轨 kb/</b>　通用层 base、项目层 projects、角色覆盖层 overlays。每份文档记录项目、可见角色、规则键、生效与失效日期、替代关系和负责人。</div>
+    <div><b>策略轨 harness/</b>　检索参数、团队别名、流程指引、回归用例四个 JSON 文件，全部按“项目 × 角色”分桶，夜间学习只能改这里。</div>
+  </div>
+
+  <div class="tcap">用实验倒推架构：写代码之前，先让数据说话</div>
+  <table class="plain">
+    <thead><tr><th>实验发现</th><th>由此做出的设计决定</th></tr></thead>
+    <tbody>
+      <tr><td>离线编译的 LLM Wiki 只答对 7/12，摘要会丢掉关键细节</td><td>保留原文作为唯一真相源，不做全量摘要编译</td></tr>
+      <tr><td>读全文答对 11/12，但 Token 是截断的 2.35 倍</td><td>首轮预览 + 风险信号提示，只展开必要的 1–2 篇</td></tr>
+      <tr><td>平铺检索把财务受限文档送进模型上下文 5/5 次</td><td>权限、项目、草案、生效期全部在挂载层拦截</td></tr>
+      <tr><td>规则更新后全量重答，把 4 条原本正确的答案改错</td><td>按影响排序，只在预算内复核，并设稳态防误改门禁</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- 核心功能说明（一） -->
+<section class="page">
+  <div class="part">PART 05</div>
+  <h2>核心功能说明</h2>
+  <p class="lead">知序工作台服务三类人：提问的成员、维护知识的负责人、管理团队的维护者。以下截图均来自工作台实际运行。</p>
+
+  <h3 style="font-size:11pt">① 每条结论都能点回原文</h3>
+  <p>成员用自己的话提问，左栏实时展示每一步：隔离了多少份不可见文档、精读了哪几篇、展开了哪篇全文、引用了几处、用时多少。点回答里的角标，右栏直接翻到原文，并高亮支撑结论的那一段。下图中，系统在七千多字的周会纪要里找到了文末的终审拍板。</p>
+  <img class="shot" src="../assets/feature-citation.png" alt="带出处的回答与原文高亮">
+  <div class="caption">左：实时执行流与回答；右：点击角标后定位到原文的终审结论段落</div>
+
+  <div class="tcap">四种回答状态，不硬答、不瞎猜</div>
+  <div class="states">
+    <div class="s1"><b>已回答</b>给出结论和可点开的来源</div>
+    <div class="s2"><b>待澄清</b>问题跨项目时，不调用模型，直接列出候选项目；用户点选后沿用原问题续答</div>
+    <div class="s3"><b>缺依据</b>说明缺少什么前提，给出具体的补证问题，并记入缺口账本</div>
+    <div class="s4"><b>有冲突</b>并列双方的数值、来源、生效日期和负责人，附上待确认的问题</div>
+  </div>
+
+  <div class="feat">
+    <div>
+      <h3>② 换个身份，看到的知识就不同</h3>
+      <p>顶栏切换成员身份，系统按新身份重新挂载文档。普通成员询问财务底价时，回答明确说明“当前身份无权查看 11 份财务专属文档，已自动隔离”。这些文档不在检索索引里，也不在模型上下文里。</p>
+      <p>输入框下方可切换规则查询日期（旧版 / 现行 / 待生效），同一个问题会按所选日期给出当时有效的规则。</p>
+    </div>
+    <img class="shot" src="../assets/feature-permission.png" alt="越权文档被自动隔离">
+  </div>
+</section>
+
+<!-- 核心功能说明（二） -->
+<section class="page">
+  <div class="feat rev">
+    <img class="shot" src="../assets/feature-conflict.png" alt="同项目两条冲突规则并列展示">
+    <div>
+      <h3>③ 规则打架时，摆出证据交给负责人</h3>
+      <p>同一事项存在两套同时生效的口径时，系统不会折中，而是并列两份原文、各自的生效日期和负责人。</p>
+      <p>成员点「提交冲突裁决」表达倾向；维护者在「待审 PR」中选定一套口径，或用「融合修订」写成新规则，校验通过后合入，冲突随之消失。</p>
+      <p>夜间学习还会扫描历史回答：同类问题的答案引用不同文档、数值不同，就自动起草一份冲突待审单。</p>
+    </div>
+  </div>
+
+  <div class="grid2">
+    <div class="card"><span class="tag">知识负责人</span><h3>④ 知识维护与发布</h3>
+      <p>「新建文档」或在原文上发起「成员修订」，用表单填写项目、可见角色、生效日和替代哪份规则。点「提交校验并发布」后自动运行语义 CI，列出被更新的旧答案、被补上依据的缺口，以及需要负责人确认的冲突。未来才生效的规则显示为“待生效”。</p></div>
+    <div class="card"><span class="tag">维护者</span><h3>⑤ 团队进化</h3>
+      <p>「进化与缺口」面板展示成员反馈的积累情况：团队别名、常见追问、独立成员数、是否达到学习门槛。点「整理反馈」运行一次学习周期，可以看到每个范围生成的提案、回归结果和合入状态。</p></div>
+    <div class="card"><span class="tag">维护者</span><h3>⑥ 版本与效果对照</h3>
+      <p>「变更记录」列出每一次知识、用例和策略变更；「校验进度」实时推送 CI 的每一步；「效果对照」用同一道新问题在两个版本上各答一次，并排比较。回答下方的「对比直接问模型」展示通用大模型与知序的差别。任何一次变更都可以「撤销变更」。</p></div>
+    <div class="card"><span class="tag">所有人</span><h3>⑦ 工作区与协作</h3>
+      <p>一键创建示例或空白工作区，每个工作区拥有独立的 Git 仓库和运行记录。成员菜单可生成邀请链接，让同事以指定身份加入。所有能力也提供命令行入口：init、ingest、ask、feedback、sleep、revert、demo。</p></div>
+  </div>
+
+  <div class="tcap">一次提问在系统里经历了什么</div>
+  <div class="pipe">
+    <div><b>① 确定范围</b>身份、项目、业务日期</div>
+    <div><b>② 挂载</b>排除草案、越权、过期文档</div>
+    <div><b>③ 检索</b>SQLite FTS5，叠加团队别名</div>
+    <div><b>④ 预览</b>每篇 800 字 + 全文信号扫描</div>
+    <div><b>⑤ 按需阅读</b>展开 1–2 篇全文或改写补搜</div>
+    <div><b>⑥ 作答</b>四态输出，引用逐条核对</div>
+    <div><b>⑦ 学习</b>记录轨迹，捕获下一句话信号</div>
+  </div>
+</section>
+
+<!-- 实现过程 -->
+<section class="page">
+  <div class="part">PART 06</div>
+  <h2>实现过程</h2>
+  <p class="lead">我们坚持“先做实验，再写代码”：每个关键设计先在公开基准上验证，再进入产品；每次调参都用事先定好的门禁判定是否采用。</p>
+
+  <div class="timeline">
+    <div class="step"><h3>第一步　基线复现与方案横评</h3>
+      <p>完整复现公开基准 EnterpriseRAG-Bench（51.2 万篇文档、500 道题）的 BM25 检索，Recall@10 为 68.409%，与作者公布值逐题一致。在同一批题上横评 11 种问答范式，包括 LLM Wiki、HippoRAG 2、图检索、向量 RAG、重排和工具 Agent，得出整套架构的硬约束。</p></div>
+    <div class="step"><h3>第二步　双轨 Git 存储与挂载层</h3>
+      <p>实现知识轨与策略轨、文档元数据解析、替代关系的层级校验和按日期挂载，确立四条架构不变量：挂载隔离、事实与偏好分离、反馈按范围隔离、能力保底合并。</p></div>
+    <div class="step"><h3>第三步　白天问答引擎</h3>
+      <p>实现渐进分页阅读、四态路由、零模型澄清与二轮续答。在覆盖全部 10 类题型的 126 道题上做参数消融，选参题集和扩展题集分开评估，并引入另一家模型做交叉评分。</p></div>
+    <div class="step"><h3>第四步　语义 CI</h3>
+      <p>知识变更一侧实现静态检查、挂载差异、分槽初筛、影响排序和结论比对；策略变更一侧实现溯源校验、权限探针和双分支回归。</p></div>
+    <div class="step"><h3>第五步　反馈信号与夜间学习</h3>
+      <p>实现下一句话信号分类、跨日共振聚合、按桶反思与整理、事实异议草案、新文档自动出题自测、历史回答分歧检测，以及与缺口账本同步的原子回退。</p></div>
+    <div class="step"><h3>第六步　Web 工作台</h3>
+      <p>React + Vite 前端与同源 Node 服务，用 SSE 实时推送执行过程；支持多工作区、成员身份、邀请、版本对照和治理台；编写了覆盖 8 个业务项目的 200 份示例文档。</p></div>
+  </div>
+
+  <div class="stats">
+    <div><b>8 个</b><span>核心引擎模块，约 4,400 行代码</span></div>
+    <div><b>60 项</b><span>自动化测试，覆盖引擎、CLI、Web 接口与隔离</span></div>
+    <div><b>6 个</b><span>专用提示词，temperature 0，严格 JSON 输出</span></div>
+    <div><b>200 份</b><span>示例文档，8 个并行业务项目</span></div>
+  </div>
+
+  <div class="grid3" style="margin-top:8px">
+    <div class="card"><h3>零重依赖</h3><p>检索用 Node.js 内置的 SQLite FTS5，不需要向量数据库或独立搜索服务，一台服务器即可部署。</p></div>
+    <div class="card"><h3>可插拔</h3><p>检索器通过 <code>ask({ retriever })</code> 接口热插拔，已在 51.2 万篇文档的本地库上验证；模型可替换。</p></div>
+    <div class="card"><h3>单一职责的提示词</h3><p>阅读器、影响排序、结论比对、信号分类、反思整理、回归裁判各用一个无状态提示词，互不干扰。</p></div>
+  </div>
+</section>
+
+<!-- 未来展望 -->
+<section class="page">
+  <div class="part">PART 07</div>
+  <h2>未来展望：让每个团队都拥有一位靠谱的“老同事”</h2>
+  <p class="lead">每个组织里都有一位大家都去请教的老同事：他清楚规则的来龙去脉，知道什么能说、什么不能说，规则一改他最先知道，团队里的黑话他都懂。知序的四大亮点，正是把这位老同事的四种能力变成了可复制、可审计的系统能力。</p>
+
+  <table class="plain">
+    <thead><tr><th style="width:18%">亮点</th><th style="width:22%">老同事的能力</th><th>未来能解决的问题</th></tr></thead>
+    <tbody>
+      <tr><td><b>权限与时效隔离</b></td><td>知道什么能说，记得当时的规定</td><td>金融、医疗、法务等强合规行业可以放心让 AI 接入敏感知识库，“谁在什么时间看到了什么”全部可追溯；处理客诉时，按用户下单当天的规则作答。</td></tr>
+      <tr><td><b>按需展开</b></td><td>知道该翻哪一页</td><td>面对百万级文档、超长合同和会议纪要，成本随“需要读多少”增长，而不随“有多少文档”增长，大型组织也用得起。</td></tr>
+      <tr><td><b>语义 CI</b></td><td>规则一改，最先知道影响了谁</td><td>运营、客服、电商这类规则天天在变的团队，每次改规则都能自动找出受影响的话术和历史答复，告诉负责人这次改动会波及哪些人、哪些问题。</td></tr>
+      <tr><td><b>团队自进化</b></td><td>懂团队黑话，知道下一步找谁</td><td>新人入职、跨团队协作时，团队的叫法和办事流程自动沉淀，新同事第一次提问就能拿到只有老员工才知道的下一步；组织经验不会因为人员流动而流失。</td></tr>
+    </tbody>
+  </table>
+
+  <div class="tcap">典型场景</div>
+  <div class="grid2">
+    <div class="scene"><h3>新员工的第一周</h3><div class="who">新人 · 导师 · HR</div><p>不用再挨个问老员工。新人按自己的权限提问，每个答案都附原文，团队黑话自动解释，并主动提示下一步该填什么表、找谁审批。</p></div>
+    <div class="scene"><h3>大促期间规则一天三变</h3><div class="who">运营 · 客服 · 商家支持</div><p>新规则带着生效日期发布，客服按“今天”或“用户下单那天”查到准确口径；改动发布前，受影响的标准话术就已自动复核完毕。</p></div>
+    <div class="scene"><h3>财务与法务的敏感信息</h3><div class="who">财务 · 法务 · 合规</div><p>机密文档只对有权限的角色挂载，从根上杜绝通过 AI 侧面打听；每次问答都有轨迹，审计时可以完整回放。</p></div>
+    <div class="scene"><h3>让知识库自己“体检”</h3><div class="who">知识负责人 · 管理者</div><p>冲突口径自动暴露给负责人，缺口账本告诉你“大家都在问、却没有文档”的问题。哪份文档最常被引用、哪条规则已经过期，一目了然。</p></div>
+  </div>
+
+  <div class="tcap">演进路线</div>
+  <div class="road">
+    <div><div class="stage">近期</div><h3>融入日常工作流</h3><ul>
+      <li>飞书、钉钉、Slack 机器人，在群里直接提问</li>
+      <li>从飞书文档、Confluence、Notion 自动同步知识</li>
+      <li>每日定时学习，冲突和草案自动通知负责人</li></ul></div>
+    <div><div class="stage">中期</div><h3>企业级规模</h3><ul>
+      <li>通过可插拔检索接口接入向量与混合检索，支撑百万级文档</li>
+      <li>个人偏好与团队经验分层学习</li>
+      <li>知识健康度看板：冲突、缺口、过期、引用热度</li></ul></div>
+    <div><div class="stage">长期</div><h3>越用越强的团队大脑</h3><ul>
+      <li>用积累的反馈信号训练团队专属小模型，把稳定经验沉淀进模型权重</li>
+      <li>按可证明的漏检上界自动分配回归预算</li>
+      <li>形成知识治理标准：版本、评审、测试、回滚</li></ul></div>
+  </div>
+
+  <div class="closing">
+    <div class="big">让团队知识像代码一样被管理，让 AI 像老同事一样可靠。</div>
+    <p>有版本、有评审、有测试、能回滚；知道边界、说得出处、跟得上变化、越用越懂团队。这就是知序。</p>
   </div>
 </section>
 
