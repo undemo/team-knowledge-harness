@@ -1,5 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUp, CornerDownLeft, Sparkles, Square } from 'lucide-react';
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import {
+  ArrowUp, CalendarClock, CornerDownLeft, FileSearch, GitFork, Headphones, Layers3,
+  MessagesSquare, Percent, ShieldCheck, Sparkles, Square, Ticket,
+} from 'lucide-react';
 import Tour, { TOUR_STEPS } from '../Tour';
 import { streamSse } from '../lib/sse';
 import { DateScopeControl, Loading, Notice, ProjectControl } from '../ui';
@@ -15,7 +18,8 @@ const COMMANDS = [
 
 const SCENARIO_DATE = '2026-12-02';
 const CONFLICT_SCENARIO = {
-  title: '自动识别同项目两条冲突规则',
+  title: '识别发货时效的冲突规则',
+  icon: GitFork,
   project: '极光电商',
   question: '极光电商目前商家日常现货订单的发货时效 SLA 到底是几小时？',
 };
@@ -30,21 +34,49 @@ const SLANG_CLARIFICATION = {
 
 const VERIFICATION_SCENARIOS = [
   {
-    title: '从长篇周会纪要定位拍板结论',
+    title: '从长篇周会纪要找出最终结论',
+    icon: FileSearch,
     project: '星火增长',
     question: '星火增长 Q4 端内营销弹窗每天最多弹几次？有没有例外情况？',
   },
   {
-    title: '未指定项目时先确认再作答',
+    title: '未指定项目时，先澄清再回答',
+    icon: MessagesSquare,
     project: null,
     question: '新客首单补贴上限与结算规则目前是怎么规定的？',
   },
   {
-    title: '自动拦截无权查看的财务文档',
+    title: '验证财务文档的权限边界',
+    icon: ShieldCheck,
     project: '星火增长',
     question: '星火增长 Q4 财务真实获客熔断底价是多少？应急储备金动用代号是什么？',
   },
   CONFLICT_SCENARIO,
+  {
+    title: '回到十月，查当时的首单补贴',
+    icon: CalendarClock,
+    project: '星火增长',
+    asOf: '2026-10-20',
+    question: '星火增长新客首单补贴上限是多少？',
+  },
+  {
+    title: '查创作者冷启动补贴发什么',
+    icon: Ticket,
+    project: '青云创作者',
+    question: '青云创作者对新入驻创作者有什么冷启动补贴？发现金吗？',
+  },
+  {
+    title: '判断哪些客服问题必须转人工',
+    icon: Headphones,
+    project: '智能客服中台',
+    question: '智能客服中台遇到哪些高危意图必须 0 轮直接转人工专席？',
+  },
+  {
+    title: '对照正餐和茶饮的服务费率',
+    icon: Percent,
+    project: '本地团购',
+    question: '本地团购 Q4 餐饮正餐和茶饮轻食的技术服务费率分别是多少？',
+  },
 ];
 
 function ScenarioFlow({ step, workspace, disabled, onSelectMember, onRunScenario, onOpenReview, onTriggerSleep }) {
@@ -131,6 +163,7 @@ function TurnPrompt({ question, project, role, asOf }) {
 }
 
 export default function ExecutionFeed({
+  ref,
   workspace,
   isSample,
   tourStep,
@@ -181,6 +214,15 @@ export default function ExecutionFeed({
   const bottomRef = useRef(null);
   const lastContextVersionRef = useRef(contextVersion);
   const resetNextTurnRef = useRef(false);
+
+  useImperativeHandle(ref, () => ({
+    resetComposer() {
+      setInput('');
+      setShowCommands(false);
+      setSendError(null);
+      resetNextTurnRef.current = false;
+    },
+  }), []);
 
   useEffect(() => () => streamAbortRef.current?.abort(), []);
 
@@ -396,6 +438,9 @@ export default function ExecutionFeed({
   const showSessionLoading = Boolean(sessionId && !turns.length && !showPendingTurn && !sessionError &&
     (loadingSession === sessionId || !turnsBySession[sessionId]));
   const showColdStart = !turns.length && !showPendingTurn && !showSessionLoading && !sessionError;
+  const scenarios = showColdStart && isSample
+    ? VERIFICATION_SCENARIOS.filter((s) => !s.project || projects.includes(s.project))
+    : [];
   const matchingCommands = showCommands && !readOnly && !isBlockingStream && input.startsWith('/')
     ? COMMANDS.filter((command) => command.name.startsWith(input))
     : [];
@@ -433,14 +478,15 @@ export default function ExecutionFeed({
   }
 
   function runScenario(scenario, { newSession = false, memberId } = {}) {
+    const date = scenario.asOf ?? SCENARIO_DATE;
     if (memberId && memberId !== workspace.member.id) {
-      onQueuePrompt({ question: scenario.question, project: scenario.project, asOf: SCENARIO_DATE, newSession, memberId });
+      onQueuePrompt({ question: scenario.question, project: scenario.project, asOf: date, newSession, memberId });
       return;
     }
     executeQuestion({
       question: scenario.question,
       overrideProject: scenario.project,
-      overrideAsOf: SCENARIO_DATE,
+      overrideAsOf: date,
       forceNewSession: newSession,
     });
   }
@@ -628,16 +674,21 @@ export default function ExecutionFeed({
           </div>
         </form>
       </div>
-      {showColdStart && isSample ? (
-        <div className="vb-scenario-chips" role="group" aria-label="验真场景">
-          {VERIFICATION_SCENARIOS.map((scenario, index) => (
+      {scenarios.length > 0 ? (
+        <section className="vb-scenario-chips" aria-label="预设场景">
+          <div className="vb-scenario-heading">
+            <h2><Layers3 size={15} aria-hidden="true" />预设场景</h2>
+            <span>{scenarios.length} 个场景 · 点击即可提问</span>
+          </div>
+          {scenarios.map((scenario) => (
             <button key={scenario.title} type="button" className="vb-chip-btn" title={scenario.question}
-              data-tour={index === 0 ? 'scenario-long' : undefined}
-              disabled={isBlockingStream} onClick={() => runScenario(scenario)}>
+              data-tour={scenario === VERIFICATION_SCENARIOS[0] ? 'scenario-long' : undefined}
+              disabled={isBlockingStream || switchingMember} onClick={() => runScenario(scenario)}>
+              <span className="vb-scenario-icon"><scenario.icon size={15} aria-hidden="true" /></span>
               {scenario.title}
             </button>
           ))}
-        </div>
+        </section>
       ) : null}
       {touring ? (
         <Tour step={tourStep} onStep={onTourStep} missingAction={

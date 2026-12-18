@@ -29,7 +29,7 @@ const VERSION_VIEWS = [
 ];
 
 const THEME_KEY = 'evo.verbose.theme.v1';
-const SESSION_DATE = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo' });
+const SESSION_DATE = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai' });
 
 function useTheme() {
   const [theme, setTheme] = useState(() => document.documentElement.dataset.theme);
@@ -174,6 +174,7 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
   const [actionError, setActionError] = useState(null);
   const [newSessions, setNewSessions] = useState([]);
   const [activeSessionId, setActiveSessionId] = useState(workspace.sessions[0]?.id ?? null);
+  const feedRef = useRef(null);
   const sessionCreationRef = useRef(null);
 
   // Split layout & Inspector state
@@ -396,6 +397,17 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
     }
   }, [clearSearchFocus]);
 
+  function returnToNewConversation() {
+    sessionCreationRef.current = null;
+    setActiveSessionId(null);
+    feedRef.current?.resetComposer();
+    setExternalPromptRequest(null);
+    setActionError(null);
+    setSidebarOpen(false);
+    setTourStep(null);
+    onGovernance(null);
+  }
+
   const handleOpenCompare = useCallback((seed) => {
     setGovernanceOpen(true);
     setInspectorTab('versions');
@@ -543,12 +555,13 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
               </button>
             </>
           ) : null}
-          <span className="vb-brand">
+          <button type="button" className="vb-brand vb-brand-home" title="返回新对话"
+            aria-label="知序，返回新对话" disabled={switchingMember} onClick={returnToNewConversation}>
             <span className="vb-brand-mark">
               <Layers3 size={13} strokeWidth={2} />
             </span>
             <span>知序</span>
-          </span>
+          </button>
 
         </div>
 
@@ -597,6 +610,7 @@ function Workbench({ workspace, workspaces, actions, theme, toggleTheme }) {
         <section className="vb-left-pane">
           <ExecutionFeed
             key={memberId}
+            ref={feedRef}
             workspace={workspace}
             isSample={isSample}
             tourStep={tourStep}
