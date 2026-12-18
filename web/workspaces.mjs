@@ -7,7 +7,13 @@ import { members, sampleProjects, seedSample } from './fixtures.mjs';
 
 export const uid = () => randomUUID();
 export const now = () => new Date().toISOString();
-export const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo' }).format(new Date());
+const chinaDate = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
+});
+export function today(date = new Date()) {
+  const { year, month, day } = Object.fromEntries(chinaDate.formatToParts(date).map(({ type, value }) => [type, value]));
+  return `${year}-${month}-${day}`;
+}
 export const hash = (value) => createHash('sha256').update(value).digest('hex');
 export const secret = () => randomBytes(32).toString('base64url');
 export function fail(status, message) { throw Object.assign(new Error(message), { status }); }

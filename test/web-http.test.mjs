@@ -6,7 +6,13 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createWebServer } from '../web/server.mjs';
+import { today, dateField } from '../web/workspaces.mjs';
 import { openWorkspace } from '../src/store.mjs';
+
+test('workspace dates use the API format on both sides of China midnight', () => {
+  assert.equal(dateField(today(new Date('2026-01-02T15:59:59Z'))), '2026-01-02');
+  assert.equal(dateField(today(new Date('2026-01-02T16:00:00Z'))), '2026-01-03');
+});
 
 async function server(t, complete) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'evo-web-http-'));
